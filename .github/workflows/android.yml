@@ -58,7 +58,9 @@ jobs:
       - name: Картинки и код MKW внутрь приложения
         run: |
           mkdir -p android/app/src/main/assets/site
-          cp mkw-*.webp android/app/src/main/assets/site/
+          cp mkw-*.webp appicon-*.webp android/app/src/main/assets/site/
+          # The event module is sourced from src/; keep its Firebase config modules beside it for offline WebView use.
+          cp src/mkw-newyear.js firebase-config.js shazam-config.js android/app/src/main/assets/site/
           # код сайта текущей версии — приложение открывается, не дожидаясь сети (новые версии сайта подтянутся сами)
           cp app.js app.css version.json android/app/src/main/assets/site/
           du -sh android/app/src/main/assets/site
