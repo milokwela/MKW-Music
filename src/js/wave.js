@@ -239,12 +239,30 @@ async function loadCommunity() {
     .map((t) => { const { by, ...clean } = t; return { t: clean, w: near(t) }; }).sort((a, b) => b.w - a.w).slice(0, 30).map((x) => x.t);
 }
 
-// популярные треки исполнителя (Deezer), запасной путь — поиск iTunes
+// Популярные треки исполнителя. Параллельные запросы к одному артисту используют общий результат,
+// чтобы очередь не отправляла одинаковые запросы повторно при нескольких источниках рекомендаций.
+const topMemo = new Map();
 async function topOf(artist, n) {
-  const own = (list) => list.filter((t) => artistsOf(t).some((x) => x.includes(artist) || artist.includes(x)));
-  const top = own(await artistTop(artist, Math.max(n, 10)).catch(() => []));
-  if (top.length >= Math.min(3, n)) return top.slice(0, n);
-  return own(await searchTracks(artist).catch(() => [])).slice(0, n);
+  const key = norm(artist);
+  if (!key) return [];
+  const old = topMemo.get(key);
+  if (old && old.until > Date.now()) return (await old.promise).slice(0, n);
+  const promise = (async () => {
+    const own = (list) => list.filter((t) => artistsOf(t).some((x) => x.includes(key) || key.includes(x)));
+    const top = own(await artistTop(artist, 25).catch(() => []));
+    if (top.length >= 3) return top;
+    const fallback = own(await searchTracks(artist).catch(() => []));
+    return top.length ? [...top, ...fallback.filter((t) => !top.some((x) => x.id === t.id))] : fallback;
+  })();
+  topMemo.set(key, { until: Date.now() + 8 * 60 * 1000, promise });
+  try {
+    const result = await promise;
+    if (topMemo.size > 100) topMemo.delete(topMemo.keys().next().value);
+    return result.slice(0, n);
+  } catch (e) {
+    topMemo.delete(key);
+    throw e;
+  }
 }
 
 async function discoverArtists(n) {
