@@ -255,3 +255,172 @@ body:has(#user-page.over-chat.open) #dock { z-index: 67; }
   body.on-chats::after { z-index: 2; background: var(--bg, #0e0c10) !important; }
   body.on-chats #chat-page { background: var(--bg, #0e0c10) !important; backdrop-filter: none !important; }
 }
+
+
+/* ===== MKW New Year event 2027: same plum glass, seasonal details only ===== */
+:root[data-newyear="1"] #winter-snow { opacity: .92; }
+:root[data-newyear="1"] #winter-sky i:nth-child(1) {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 36%, #85d8e8 64%), transparent);
+}
+:root[data-newyear="1"] #winter-sky i:nth-child(2) {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 55%, #a67bff 45%), transparent);
+}
+:root[data-newyear="1"] #winter-sky i:nth-child(3) {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 70%, #ff9fce 30%), transparent);
+}
+:root[data-newyear="1"] .hello .view-title {
+  text-shadow: 0 0 18px color-mix(in srgb, var(--primary) 38%, transparent);
+}
+:root[data-newyear="1"] .section-title::before {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+/* Seasonal cards are ordinary MKW glass cards: no replacement of the home layout. */
+.mkw-year-events {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+  color: var(--on-bg);
+}
+.mkw-event-card {
+  min-width: 0;
+  min-height: 114px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 21px;
+  border: 1px solid color-mix(in srgb, var(--outline) 24%, transparent);
+  background:
+    linear-gradient(132deg, color-mix(in srgb, var(--surface) 77%, var(--primary) 23%), color-mix(in srgb, var(--bg) 88%, #8c62c9 12%));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.075), 0 8px 26px rgba(0,0,0,.12);
+  overflow: hidden;
+  position: relative;
+}
+.mkw-event-card::before {
+  content: "";
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  right: -54px;
+  top: -98px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--primary) 32%, transparent), transparent 70%);
+  pointer-events: none;
+}
+.mkw-event-copy { display: grid; gap: 5px; min-width: 0; position: relative; z-index: 1; }
+.mkw-event-kicker, .mkw-event-ticket-kicker {
+  color: var(--primary);
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 850;
+  letter-spacing: .14em;
+}
+.mkw-event-title { font-size: 17px; line-height: 1.2; font-weight: 850; }
+.mkw-event-subtitle { max-width: 380px; color: var(--on-surface-var); font-size: 12px; line-height: 1.4; }
+.mkw-event-action {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 13px;
+  color: var(--on-primary);
+  background: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  position: relative;
+  z-index: 1;
+}
+.mkw-event-action:active { transform: scale(.97); }
+.mkw-event-future { background: linear-gradient(130deg, color-mix(in srgb, var(--surface) 78%, var(--primary) 22%), color-mix(in srgb, var(--surface-high) 78%, #8b70d9 22%)); }
+.mkw-event-countdown { min-height: 80px; align-items: center; }
+.mkw-countdown-value { font-size: 17px; font-weight: 900; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+
+.mkw-countdown-sheet, .mkw-future-sheet { display: grid; gap: 14px; padding: 4px 16px 24px; }
+.mkw-countdown-eyebrow { color: var(--primary); font-size: 11px; font-weight: 900; letter-spacing: .16em; text-align: center; }
+.mkw-countdown-big { padding: 20px 12px; border-radius: 22px; background: linear-gradient(130deg, color-mix(in srgb, var(--surface-high) 72%, var(--primary) 28%), var(--surface)); color: var(--on-bg); font-size: clamp(26px, 8vw, 42px); font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+.mkw-countdown-note, .mkw-future-description { margin: 0; color: var(--on-surface-var); font-size: 13px; line-height: 1.5; }
+.mkw-countdown-pin { width: 100%; }
+.mkw-future-ticket {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border-radius: 22px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 70%, var(--outline));
+  background:
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--primary) 20%, transparent), transparent 68%),
+    color-mix(in srgb, var(--surface) 90%, var(--primary) 10%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.12);
+}
+.mkw-future-ticket.owned { border-style: solid; }
+.mkw-future-ticket-kicker { color: var(--primary); font-size: 10px; font-weight: 900; letter-spacing: .16em; }
+.mkw-future-ticket-name { color: var(--on-bg); font-size: clamp(32px, 9vw, 48px); line-height: 1; font-weight: 950; letter-spacing: .1em; }
+.mkw-future-ticket-status { color: var(--on-surface-var); font-size: 11px; font-weight: 850; letter-spacing: .12em; }
+
+/* Wrapped story viewer */
+.mkw-wrapped-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: grid;
+  place-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  color: var(--on-bg);
+  background:
+    radial-gradient(ellipse at 18% 10%, color-mix(in srgb, var(--primary) 28%, transparent), transparent 48%),
+    radial-gradient(ellipse at 90% 30%, rgba(128,101,190,.2), transparent 42%),
+    color-mix(in srgb, var(--bg) 88%, #110a15 12%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.mkw-wrapped-loading { max-width: 300px; padding: 22px; border-radius: 20px; background: var(--surface); text-align: center; font-weight: 700; }
+.mkw-wrapped-close {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); right: 18px;
+  width: 42px; height: 42px; border: 1px solid color-mix(in srgb, var(--outline) 25%, transparent);
+  border-radius: 50%; color: var(--on-bg); background: color-mix(in srgb, var(--surface) 78%, transparent);
+  font-size: 27px; cursor: pointer; z-index: 3;
+}
+.mkw-wrapped-bars { position: absolute; top: max(16px, env(safe-area-inset-top)); left: 16px; right: 72px; display: flex; gap: 4px; z-index: 2; }
+.mkw-wrapped-bars i { height: 3px; flex: 1; border-radius: 5px; background: color-mix(in srgb, var(--on-bg) 22%, transparent); }
+.mkw-wrapped-bars i.done, .mkw-wrapped-bars i.active { background: var(--primary); }
+.mkw-wrapped-stage {
+  width: min(100%, 520px);
+  min-height: min(74dvh, 680px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  padding: 34px 22px;
+  border: 1px solid color-mix(in srgb, var(--outline) 22%, transparent);
+  border-radius: 30px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 10%, color-mix(in srgb, var(--primary) 23%, transparent), transparent 54%),
+    linear-gradient(150deg, color-mix(in srgb, var(--surface-high) 74%, var(--primary) 26%), var(--surface));
+  box-shadow: 0 22px 70px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+  overflow: hidden;
+}
+.mkw-wrapped-eyebrow { color: var(--primary); font-size: 11px; font-weight: 950; letter-spacing: .18em; }
+.mkw-wrapped-title { max-width: 420px; font-size: clamp(22px, 5vw, 34px); font-weight: 850; line-height: 1.15; }
+.mkw-wrapped-value { max-width: 100%; overflow-wrap: anywhere; color: var(--on-bg); font-size: clamp(34px, 9vw, 68px); font-weight: 950; line-height: 1.04; letter-spacing: -.035em; text-shadow: 0 5px 28px color-mix(in srgb, var(--primary) 24%, transparent); }
+.mkw-wrapped-caption { max-width: 380px; color: var(--on-surface-var); font-size: 14px; line-height: 1.5; }
+.mkw-wrapped-brand { margin-top: auto; color: color-mix(in srgb, var(--on-bg) 55%, transparent); font-size: 11px; font-weight: 900; letter-spacing: .22em; }
+.mkw-wrapped-controls { position: absolute; top: 50%; left: 16px; right: 16px; display: flex; justify-content: space-between; pointer-events: none; }
+.mkw-wrapped-control { width: 42px; height: 42px; border: 1px solid color-mix(in srgb, var(--outline) 30%, transparent); border-radius: 50%; color: var(--on-bg); background: color-mix(in srgb, var(--surface) 82%, transparent); font-size: 28px; cursor: pointer; pointer-events: auto; }
+.mkw-wrapped-share { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border: 0; border-radius: 999px; padding: 13px 22px; color: var(--on-primary); background: var(--primary); font: inherit; font-size: 13px; font-weight: 900; cursor: pointer; box-shadow: 0 7px 22px color-mix(in srgb, var(--primary) 22%, transparent); }
+@media (max-width: 560px) {
+  .mkw-year-events { grid-template-columns: 1fr; }
+  .mkw-event-card { min-height: 104px; padding: 14px; border-radius: 18px; }
+  .mkw-event-action { padding: 9px 11px; }
+  .mkw-wrapped-overlay { padding-left: 9px; padding-right: 9px; }
+  .mkw-wrapped-stage { min-height: 72dvh; padding: 30px 18px; border-radius: 24px; }
+  .mkw-wrapped-controls { top: auto; bottom: 76px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mkw-event-card, .mkw-wrapped-stage { scroll-behavior: auto; }
+}

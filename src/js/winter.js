@@ -5,6 +5,28 @@ import { stSrc } from './stickers.js';
 import { quality, awake } from './quality.js';
 
 const KEY = 'mkw.winter';
+const AUTO_END_KEY = 'mkw.winter.autoEnded.2027';
+const AUTO_END = new Date(2027, 0, 3, 0, 0, 0).getTime();
+let autoEndTimer = 0, autoEndDone = false;
+function scheduleAutoEnd() {
+  if (autoEndDone) return;
+  try {
+    if (localStorage.getItem(AUTO_END_KEY) === '1') { autoEndDone = true; return; }
+  } catch { /* localStorage may be unavailable */ }
+  if (Date.now() >= AUTO_END) {
+    autoEndDone = true;
+    try { localStorage.setItem(AUTO_END_KEY, '1'); } catch { /* ignore */ }
+    setWinter(false);
+    return;
+  }
+  if (!autoEndTimer) {
+    autoEndTimer = setTimeout(() => {
+      autoEndTimer = 0; autoEndDone = true;
+      try { localStorage.setItem(AUTO_END_KEY, '1'); } catch { /* ignore */ }
+      setWinter(false);
+    }, AUTO_END - Date.now());
+  }
+}
 export const winterOn = () => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } };
 
 const root = document.documentElement;
@@ -121,9 +143,10 @@ export function applyWinter() {
 export function setWinter(on) { try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* ignore */ } applyWinter(); }
 
 export function initWinter() {
+  scheduleAutoEnd();
   applyWinter();
   window.addEventListener('resize', () => { if (cvs) size(); });
-  document.addEventListener('visibilitychange', run);
+  document.addEventListener('visibilitychange', () => { scheduleAutoEnd(); run(); });
   document.addEventListener('scroll', () => rest(220), { capture: true, passive: true });
   document.addEventListener('touchmove', () => rest(220), { passive: true });
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#bottom-nav, .ptab, #lib-tabs')) rest(480); }, { capture: true, passive: true });

@@ -7,6 +7,7 @@ V=$1; D="${OUT:-$ROOT/dist}"
 cd "$ROOT/src"
 rm -rf "$D" && mkdir -p "$D"
 cp css/*.css js/*.js assets/*.png assets/*.jpg assets/*.svg assets/*.webp manifest.webmanifest firestore.rules $D/
+cp "$ROOT/src/mkw-newyear.js" "$D/mkw-newyear.js"
 sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\.13\.[0-9]/v=$V/g" > $D/index.html
 cd $D
 sed -i 's#assets/##g' manifest.webmanifest *.js
@@ -19,7 +20,7 @@ echo "{\"v\":\"$(grep -o "VERSION = '[^']*" $ROOT/src/js/changelog.js | cut -d"'
 for f in *.js; do node --check $f || echo BAD $f; done
 
 # ---- 0.31: один файл скриптов и один файл стилей (быстрый старт на телефоне) ----
-EB="${ESBUILD:-npx esbuild}"
+EB="${ESBUILD:-npx --yes esbuild@0.28.2}"
 SRC=$(mktemp -d); cp $ROOT/src/js/*.js $SRC/; sed -i "s#assets/##g" $SRC/*.js
 $EB $SRC/app.js --bundle --format=esm --minify --target=es2020 --legal-comments=none --log-level=warning \
   --external:'https://*' --external:./config.js --external:./keys.js --external:./firebase-config.js --external:./shazam-config.js \
@@ -43,7 +44,7 @@ if (links.length) {
 fs.writeFileSync(p, s);
 JS
 # ---- 0.35.8: в сайт кладём только то, что реально грузится ----
-( cd $D && for f in *.js; do case $f in app.js|sw.js|lame.min.js) ;; *) rm -f "$f";; esac; done
+( cd $D && for f in *.js; do case $f in app.js|sw.js|lame.min.js|mkw-newyear.js) ;; *) rm -f "$f";; esac; done
   for f in *.css; do [ "$f" = app.css ] || rm -f "$f"; done
   rm -f ic4-*.png mkw-180.png mkw-192.png mkw-512.png mkw-maskable-512.png logo.jpg cat.jpg )
 node --check $D/app.js && echo "bundle ok: $(wc -c < $D/app.js) js, $(wc -c < $D/app.css) css"
