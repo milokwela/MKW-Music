@@ -175,12 +175,12 @@ function onUser(user) {
     offlineStart();
     setTimeout(startNotify, 2500);
     setTimeout(showIncoming, 600);
-    setTimeout(showIconUpdate, 2600);
+    if (!window.mkwDesktop?.isDesktop) setTimeout(showIconUpdate, 2600);
     setTimeout(showNews, 3700);
     // обращение «MKW в бете» — один раз, когда не открыто другое окно
     const beta = () => { if (isSheetOpen() || document.querySelector('.nw, .inc, .rc, .beta-pop')) { setTimeout(beta, 6000); return; } maybeShowBetaNote(); };
     setTimeout(beta, 12000);
-    setTimeout(offerInstall, 9000);
+    if (!window.mkwDesktop?.isDesktop) setTimeout(offerInstall, 9000);
     welcomeNew();
     setTimeout(() => showFounderNote(user.nick), 3200);
     // Новогоднее приветствие и опрос показываются после стартовых окон, только один раз.
@@ -229,7 +229,7 @@ function boot() {
   initWinter();
   try { if (localStorage.getItem('mkw.debug') === '1') window.__mkw = { player, waveDebug, quality: qualityDebug, inbox: openInbox }; } catch { /* ignore */ }
   initAuthForm();
-  initApkHandoff();
+  if (!window.mkwDesktop?.isDesktop) initApkHandoff();
   initNav();
   initLiquidNav();
   initSearch();

@@ -6,6 +6,9 @@ on:
     paths:
       - 'desktop/**'
       - '.github/workflows/windows-desktop.yml'
+      - 'src/js/app.js'
+      - 'src/js/profile.js'
+      - 'src/js/install.js'
   workflow_dispatch:
 
 permissions:

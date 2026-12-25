@@ -3,84 +3,222 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const {
-  app,
-  BrowserWindow,
-  Tray,
-  Menu,
-  nativeImage,
-  ipcMain,
-  globalShortcut,
-  shell,
-  session
+  app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, globalShortcut,
+  shell, session, screen
 } = require('electron');
 
 const APP_URL = 'https://mkwmusic.ru/';
 const APP_HOSTS = new Set(['mkwmusic.ru', 'www.mkwmusic.ru']);
 const APP_ORIGIN = 'https://mkwmusic.ru';
-const WINDOW_MIN_WIDTH = 900;
-const WINDOW_MIN_HEIGHT = 620;
+const MIN_WIDTH = 960;
+const MIN_HEIGHT = 640;
 
+const DEFAULT_SETTINGS = Object.freeze({
+  islandEnabled: true,
+  showWhenPaused: false,
+  islandSize: 'regular',
+  islandPosition: 'center',
+  islandX: null,
+  islandY: null,
+  autoStart: false
+});
+
+let desktopSettings = { ...DEFAULT_SETTINGS };
 let mainWindow = null;
+let islandWindow = null;
+let settingsWindow = null;
 let tray = null;
 let quitting = false;
+let islandMoveTimer = null;
+let mediaState = { hasTrack: false, playing: false, title: '', artist: '', artwork: '' };
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
-
 const hasSingleInstance = app.requestSingleInstanceLock();
-if (!hasSingleInstance) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
-}
+if (!hasSingleInstance) app.quit();
+else app.on('second-instance', showMainWindow);
 
 function isAppUrl(rawUrl) {
   try {
     const url = new URL(rawUrl);
     return url.protocol === 'https:' && APP_HOSTS.has(url.hostname);
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 function getIcon() {
   const iconPath = path.join(__dirname, 'icon.png');
   if (fs.existsSync(iconPath)) return nativeImage.createFromPath(iconPath);
-  return nativeImage.createFromDataURL(
-    'data:image/svg+xml;base64,' +
-    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="18" fill="#17121c"/><path d="M32 9 38 25 55 32 38 39 32 55 25 39 9 32 25 25Z" fill="#ed78b3"/></svg>').toString('base64')
-  );
+  return nativeImage.createFromDataURL('data:image/svg+xml;base64,' +
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="18" fill="#17121c"/><path d="M32 9 38 25 55 32 38 39 32 55 25 39 9 32 25 25Z" fill="#ed78b3"/></svg>').toString('base64'));
+}
+
+function settingsPath() { return path.join(app.getPath('userData'), 'desktop-settings.json'); }
+
+function normalizeSettings(input = {}) {
+  const next = { ...DEFAULT_SETTINGS };
+  if (typeof input.islandEnabled === 'boolean') next.islandEnabled = input.islandEnabled;
+  if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
+  if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
+  if (['left', 'center', 'right', 'custom'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
+  if (Number.isFinite(input.islandX)) next.islandX = Math.round(input.islandX);
+  if (Number.isFinite(input.islandY)) next.islandY = Math.round(input.islandY);
+  if (typeof input.autoStart === 'boolean') next.autoStart = input.autoStart;
+  return next;
+}
+
+function loadDesktopSettings() {
+  try { desktopSettings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), 'utf8'))); }
+  catch { desktopSettings = { ...DEFAULT_SETTINGS }; }
+  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
+}
+
+function persistSettings() {
+  try {
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify(desktopSettings, null, 2), 'utf8');
+  } catch (error) { console.error('Не удалось сохранить настройки Windows:', error); }
+}
+
+function isTrustedSender(event) {
+  return [mainWindow, settingsWindow, islandWindow].some((win) =>
+    win && !win.isDestroyed() && event.sender.id === win.webContents.id);
 }
 
 function sendMediaAction(action) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('mkw:media-control', action);
+  if (['toggle', 'next', 'previous'].includes(action)) mainWindow.webContents.send('mkw:media-control', action);
 }
 
-function updateWindowState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('mkw:window-state', {
-    maximized: mainWindow.isMaximized(),
-    fullscreen: mainWindow.isFullScreen()
-  });
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
-function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: WINDOW_MIN_WIDTH,
-    minHeight: WINDOW_MIN_HEIGHT,
+function islandDimensions() {
+  if (desktopSettings.islandSize === 'compact') return { width: 340, height: 74 };
+  if (desktopSettings.islandSize === 'wide') return { width: 540, height: 94 };
+  return { width: 440, height: 82 };
+}
+
+function islandBounds() {
+  const size = islandDimensions();
+  const reference = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : screen.getPrimaryDisplay().workArea;
+  const area = screen.getDisplayMatching(reference).workArea;
+  const width = Math.min(size.width, area.width - 24);
+  let x = area.x + Math.round((area.width - width) / 2);
+  let y = area.y + 16;
+  if (desktopSettings.islandPosition === 'left') x = area.x + 16;
+  if (desktopSettings.islandPosition === 'right') x = area.x + area.width - width - 16;
+  if (desktopSettings.islandPosition === 'custom' && Number.isFinite(desktopSettings.islandX) && Number.isFinite(desktopSettings.islandY)) {
+    x = Math.max(area.x + 8, Math.min(desktopSettings.islandX, area.x + area.width - width - 8));
+    y = Math.max(area.y + 8, Math.min(desktopSettings.islandY, area.y + area.height - size.height - 8));
+  }
+  return { x, y, width, height: size.height };
+}
+
+function resizeIsland() {
+  if (!islandWindow || islandWindow.isDestroyed()) return;
+  const bounds = islandBounds();
+  islandWindow.setBounds(bounds, false);
+  islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
+}
+
+function shouldShowIsland() {
+  if (!desktopSettings.islandEnabled || !mediaState.hasTrack) return false;
+  return mediaState.playing || desktopSettings.showWhenPaused;
+}
+
+function updateIslandVisibility() {
+  if (!islandWindow || islandWindow.isDestroyed()) return;
+  if (!shouldShowIsland()) { islandWindow.hide(); return; }
+  resizeIsland();
+  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', mediaState);
+  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  if (!islandWindow.isVisible()) islandWindow.showInactive();
+}
+
+function updateMediaState(input = {}) {
+  mediaState = {
+    hasTrack: input.hasTrack === true,
+    playing: input.playing === true,
+    title: typeof input.title === 'string' ? input.title.slice(0, 180) : '',
+    artist: typeof input.artist === 'string' ? input.artist.slice(0, 180) : '',
+    artwork: typeof input.artwork === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(input.artwork) ? input.artwork : ''
+  };
+  if (islandWindow && !islandWindow.isDestroyed()) updateIslandVisibility();
+}
+
+function applySettings(patch) {
+  const safePatch = {};
+  if (patch && typeof patch === 'object') {
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (Object.prototype.hasOwnProperty.call(patch, key)) safePatch[key] = patch[key];
+    }
+  }
+  desktopSettings = normalizeSettings({ ...desktopSettings, ...safePatch });
+  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
+  persistSettings();
+  resizeIsland();
+  updateIslandVisibility();
+  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
+  return { ...desktopSettings };
+}
+
+function createIslandWindow() {
+  if (islandWindow && !islandWindow.isDestroyed()) return;
+  const bounds = islandBounds();
+  islandWindow = new BrowserWindow({
+    ...bounds,
     show: false,
     frame: false,
-    thickFrame: true,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'island-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  islandWindow.on('move', () => {
+    if (desktopSettings.islandPosition !== 'custom' || !islandWindow || islandWindow.isDestroyed()) return;
+    const [x, y] = islandWindow.getPosition();
+    desktopSettings.islandX = x;
+    desktopSettings.islandY = y;
+    if (islandMoveTimer) clearTimeout(islandMoveTimer);
+    islandMoveTimer = setTimeout(() => { islandMoveTimer = null; persistSettings(); }, 180);
+  });
+  islandWindow.on('closed', () => { islandWindow = null; });
+  islandWindow.webContents.on('did-finish-load', updateIslandVisibility);
+  islandWindow.loadFile(path.join(__dirname, 'island.html')).catch((error) => console.error('Остров:', error));
+}
+
+function createMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) return;
+  mainWindow = new BrowserWindow({
+    width: 1500,
+    height: 960,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    show: false,
+    frame: true,
+    title: 'MKW Music',
     backgroundColor: '#09080c',
     autoHideMenuBar: true,
-    title: 'MKW Music',
     icon: getIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -91,201 +229,175 @@ function createWindow() {
       spellcheck: true
     }
   });
-
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAppUrl(url)) {
-      setImmediate(() => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(url);
-      });
-    } else {
+    if (isAppUrl(url)) setImmediate(() => mainWindow && !mainWindow.isDestroyed() && mainWindow.loadURL(url));
+    else {
       try {
         const parsed = new URL(url);
-        if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) {
-          void shell.openExternal(url);
-        }
-      } catch {
-        // Ignore unsupported or malformed URLs.
-      }
+        if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) void shell.openExternal(url);
+      } catch {}
     }
     return { action: 'deny' };
   });
-
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isAppUrl(url)) return;
     event.preventDefault();
     try {
       const parsed = new URL(url);
-      if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) {
-        void shell.openExternal(url);
-      }
-    } catch {
-      // Ignore unsupported or malformed URLs.
+      if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) void shell.openExternal(url);
+    } catch {}
+  });
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      event.preventDefault();
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    } else if (input.control && input.key === ',') {
+      event.preventDefault();
+      openSettingsWindow();
     }
   });
-
-  mainWindow.on('maximize', updateWindowState);
-  mainWindow.on('unmaximize', updateWindowState);
-  mainWindow.on('enter-full-screen', updateWindowState);
-  mainWindow.on('leave-full-screen', updateWindowState);
+  mainWindow.on('move', () => {
+    if (desktopSettings.islandPosition !== 'custom') updateIslandVisibility();
+  });
   mainWindow.once('ready-to-show', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.show();
-    mainWindow.focus();
-    updateWindowState();
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    if (islandWindow && !islandWindow.isDestroyed()) islandWindow.hide();
   });
-
   mainWindow.loadURL(APP_URL).catch((error) => {
     console.error('Не удалось открыть MKW Music:', error);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
   });
 }
 
+function openSettingsWindow() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show();
+    settingsWindow.focus();
+    return;
+  }
+  settingsWindow = new BrowserWindow({
+    width: 620,
+    height: 760,
+    minWidth: 560,
+    minHeight: 640,
+    show: false,
+    frame: true,
+    resizable: true,
+    title: 'Настройки MKW Music для Windows',
+    backgroundColor: '#111015',
+    autoHideMenuBar: true,
+    icon: getIcon(),
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'settings-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+  settingsWindow.removeMenu();
+  settingsWindow.once('ready-to-show', () => settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.show());
+  settingsWindow.on('closed', () => { settingsWindow = null; });
+  settingsWindow.loadFile(path.join(__dirname, 'settings.html')).catch((error) => console.error('Настройки:', error));
+}
+
 function createTray() {
   if (tray) return;
   tray = new Tray(getIcon().resize({ width: 16, height: 16 }));
   tray.setToolTip('MKW Music');
-
-  const rebuildMenu = () => {
-    const startupEnabled = Boolean(app.getLoginItemSettings().openAtLogin);
-    tray.setContextMenu(Menu.buildFromTemplate([
-      {
-        label: 'Открыть MKW Music',
-        click: () => {
-          if (!mainWindow) createWindow();
-          else {
-            if (mainWindow.isMinimized()) mainWindow.restore();
-            mainWindow.show();
-            mainWindow.focus();
-          }
-        }
-      },
-      { type: 'separator' },
-      { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
-      { label: 'Воспроизвести / пауза', click: () => sendMediaAction('toggle') },
-      { label: 'Следующий трек', click: () => sendMediaAction('next') },
-      { type: 'separator' },
-      {
-        label: 'Запускать вместе с Windows',
-        type: 'checkbox',
-        checked: startupEnabled,
-        click: (item) => {
-          app.setLoginItemSettings({ openAtLogin: item.checked });
-          rebuildMenu();
-        }
-      },
-      { type: 'separator' },
-      {
-        label: 'Выйти',
-        click: () => {
-          quitting = true;
-          app.quit();
-        }
-      }
-    ]));
-  };
-
-  rebuildMenu();
-  tray.on('double-click', () => {
-    if (!mainWindow) createWindow();
-    else {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Открыть MKW Music', click: showMainWindow },
+    { label: 'Настройки Windows', click: openSettingsWindow },
+    { type: 'separator' },
+    { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
+    { label: 'Воспроизвести / пауза', click: () => sendMediaAction('toggle') },
+    { label: 'Следующий трек', click: () => sendMediaAction('next') },
+    { type: 'separator' },
+    {
+      label: 'Выключить системный остров',
+      type: 'checkbox',
+      checked: !desktopSettings.islandEnabled,
+      click: (item) => applySettings({ islandEnabled: !item.checked })
+    },
+    { type: 'separator' },
+    { label: 'Выйти', click: () => { quitting = true; app.quit(); } }
+  ]));
+  tray.on('double-click', showMainWindow);
 }
 
-ipcMain.on('mkw:window', (event, command) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return;
-  switch (command) {
-    case 'minimize':
-      mainWindow.minimize();
-      break;
-    case 'maximize':
-      if (mainWindow.isMaximized()) mainWindow.unmaximize();
-      else mainWindow.maximize();
-      break;
-    case 'close':
-      mainWindow.close();
-      break;
-    case 'fullscreen':
-      mainWindow.setFullScreen(!mainWindow.isFullScreen());
-      break;
-    default:
-      break;
-  }
+ipcMain.on('mkw:settings:close', (event) => {
+  if (settingsWindow && event.sender.id === settingsWindow.webContents.id) settingsWindow.close();
+});
+ipcMain.on('mkw:open-settings', (event) => {
+  if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
+  openSettingsWindow();
+});
+ipcMain.on('mkw:track-state', (event, state) => {
+  if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
+  updateMediaState(state);
+});
+ipcMain.on('mkw:media-control', (event, action) => {
+  if (isTrustedSender(event)) sendMediaAction(action);
+});
+ipcMain.on('mkw:island:drag-start', (event) => {
+  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
+  desktopSettings.islandPosition = 'custom';
+  persistSettings();
+});
+ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? { ...desktopSettings } : { ...DEFAULT_SETTINGS });
+ipcMain.handle('mkw:settings:set', (event, patch) => isTrustedSender(event) ? applySettings(patch) : { ...desktopSettings });
+ipcMain.handle('mkw:window:action', (event, action) => {
+  if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return false;
+  if (action === 'minimize') mainWindow.minimize();
+  else if (action === 'maximize') mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
+  else if (action === 'fullscreen') mainWindow.setFullScreen(!mainWindow.isFullScreen());
+  else if (action === 'close') mainWindow.close();
+  else return false;
+  return true;
 });
 
-ipcMain.handle('mkw:startup:get', (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
-  return Boolean(app.getLoginItemSettings().openAtLogin);
-});
-
-ipcMain.handle('mkw:startup:set', (event, enabled) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
-  app.setLoginItemSettings({ openAtLogin: enabled === true });
-  return Boolean(app.getLoginItemSettings().openAtLogin);
-});
-
-const allowedPermissions = new Set([
-  'media',
-  'notifications',
-  'clipboard-sanitized-write',
-  'fullscreen'
-]);
-
+const allowedPermissions = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
 app.whenReady().then(() => {
+  loadDesktopSettings();
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     let origin = '';
-    try {
-      origin = new URL(details.requestingUrl || '').origin;
-    } catch {
-      callback(false);
-      return;
-    }
+    try { origin = new URL(details.requestingUrl || '').origin; }
+    catch { callback(false); return; }
     callback(origin === APP_ORIGIN && allowedPermissions.has(permission));
   });
-
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     let origin = '';
-    try {
-      origin = new URL(requestingOrigin || '').origin;
-    } catch {
-      return false;
-    }
+    try { origin = new URL(requestingOrigin || '').origin; }
+    catch { return false; }
     return origin === APP_ORIGIN && allowedPermissions.has(permission);
   });
 
-  createWindow();
+  createMainWindow();
+  createIslandWindow();
   createTray();
-
   globalShortcut.register('MediaPlayPause', () => sendMediaAction('toggle'));
   globalShortcut.register('MediaNextTrack', () => sendMediaAction('next'));
   globalShortcut.register('MediaPreviousTrack', () => sendMediaAction('previous'));
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-    else if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  globalShortcut.register('CommandOrControl+,', openSettingsWindow);
+  screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
+  screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
+  screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
+  app.on('activate', showMainWindow);
 });
 
 app.on('before-quit', () => {
   quitting = true;
   globalShortcut.unregisterAll();
-  if (tray) {
-    tray.destroy();
-    tray = null;
-  }
+  if (tray) { tray.destroy(); tray = null; }
 });
-
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !quitting) app.quit();
 });
