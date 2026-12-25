@@ -220,6 +220,7 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
     const expected = lastTime + (lastPlaying ? (now - lastAt) / 1000 : 0);
     const seeked = !newTrack && playing && lastPlaying && lastAt > 0 && Math.abs(time - expected) > 3.5;
     const resumed = !newTrack && playing && !lastPlaying;
+    const playbackChanged = !newTrack && playing !== lastPlaying;
 
     if (newTrack || seeked || resumed) anchorMs = now - time * 1000;
     trackKey = nextTrackKey;
@@ -228,7 +229,7 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
     lastAt = now;
     lastPlaying = playing;
 
-    if (newTrack || seeked || resumed || lastSignature === '') publish();
+    if (newTrack || seeked || resumed || playbackChanged || lastSignature === '') publish();
     if (enabled && !ready) connect();
   }
 
