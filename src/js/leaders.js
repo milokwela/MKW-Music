@@ -161,21 +161,33 @@ export async function communityTaste() {
   return v;
 }
 
-// «Сейчас слушают в MKW»: любимые треки из открытых профилей слушателей. Кэш на 6 часов, чтобы беречь лимит.
+// «Сейчас слушают в MKW»: сначала мгновенно отдаём локальный кэш, а обновление делаем в фоне.
+const COMMUNITY_TRACKS_KEY = 'mkw.community.tracks.v1';
+let communityRefresh = null;
+async function refreshCommunityTracks() {
+  const snap = await getDocs(query(collection(db, 'profiles'), limit(80)));
+  const seen = new Set();
+  const rows = snap.docs.map((d) => d.data()).sort((a, b) => (Number(b.sec) || 0) - (Number(a.sec) || 0));
+  const tracks = [];
+  for (const profile of rows) for (const track of (profile.favTracks || [])) {
+    const key = `${String(track.title || '').toLowerCase()}|${String(track.artist || '').toLowerCase()}`;
+    if (!track || !track.title || seen.has(key)) continue;
+    seen.add(key);
+    tracks.push({ ...track, by: profile.nick || '' });
+  }
+  const list = tracks.slice(0, 60);
+  try { localStorage.setItem(COMMUNITY_TRACKS_KEY, JSON.stringify({ v: list, at: srvNow() })); } catch { /* ignore */ }
+  return list;
+}
 export async function communityTracks() {
-  const KEY = 'mkw.community.tracks.v1';
-  try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c && srvNow() - c.at < 6 * 3600000 && c.v.length) return c.v; } catch { /* ignore */ }
-  let v = [];
-  try {
-    const s = await getDocs(query(collection(db, 'profiles'), limit(80)));
-    const seen = new Set();
-    const rows = s.docs.map((d) => d.data()).sort((a, b) => (Number(b.sec) || 0) - (Number(a.sec) || 0));
-    for (const p of rows) for (const t of (p.favTracks || [])) {
-      const k = `${String(t.title || '').toLowerCase()}|${String(t.artist || '').toLowerCase()}`;
-      if (!t || !t.title || seen.has(k)) continue; seen.add(k); v.push({ ...t, by: p.nick || '' });
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(COMMUNITY_TRACKS_KEY) || 'null'); } catch { /* ignore */ }
+  if (cached && Array.isArray(cached.v) && cached.v.length) {
+    if (srvNow() - Number(cached.at || 0) >= 6 * 3600000 && !communityRefresh) {
+      communityRefresh = refreshCommunityTracks().catch(() => cached.v).finally(() => { communityRefresh = null; });
     }
-  } catch { return []; }
-  v = v.slice(0, 60);
-  try { localStorage.setItem(KEY, JSON.stringify({ v, at: srvNow() })); } catch { /* ignore */ }
-  return v;
+    return cached.v;
+  }
+  if (!communityRefresh) communityRefresh = refreshCommunityTracks().catch(() => []).finally(() => { communityRefresh = null; });
+  return communityRefresh;
 }
