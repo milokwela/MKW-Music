@@ -485,3 +485,61 @@ body:has(#user-page.over-chat.open) #dock { z-index: 67; }
   .mkw-wrapped-track-row { padding: 6px 8px; }
   .mkw-wrapped-month-chart { height: 112px; gap: 2px; }
 }
+
+
+/* MKW Wrapped 2026 — cinematic page transitions, shared link and mystery ticket */
+.mkw-wrapped-overlay { opacity: 0; transform: scale(.985); transition: opacity .34s ease, transform .42s cubic-bezier(.2,.8,.2,1); }
+.mkw-wrapped-overlay.is-visible { opacity: 1; transform: none; }
+.mkw-wrapped-stage { perspective: 1100px; transform-style: preserve-3d; touch-action: pan-y; }
+.mkw-wrapped-stage.is-entering[data-direction='next'] { animation: mkwWrappedFlipNext .55s cubic-bezier(.2,.78,.2,1) both; }
+.mkw-wrapped-stage.is-entering[data-direction='prev'] { animation: mkwWrappedFlipPrev .55s cubic-bezier(.2,.78,.2,1) both; }
+@keyframes mkwWrappedFlipNext { from { opacity: 0; transform: perspective(1000px) translateX(52px) rotateY(-12deg) scale(.96); filter: blur(7px); } to { opacity: 1; transform: perspective(1000px) translateX(0) rotateY(0) scale(1); filter: blur(0); } }
+@keyframes mkwWrappedFlipPrev { from { opacity: 0; transform: perspective(1000px) translateX(-52px) rotateY(12deg) scale(.96); filter: blur(7px); } to { opacity: 1; transform: perspective(1000px) translateX(0) rotateY(0) scale(1); filter: blur(0); } }
+.mkw-wrapped-art, .mkw-wrapped-art-tile, .mkw-wrapped-track-cover { animation: mkwWrappedArtIn .52s cubic-bezier(.18,.8,.2,1) both; }
+@keyframes mkwWrappedArtIn { from { opacity: 0; transform: translateY(14px) scale(.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.mkw-wrapped-bars i { position: relative; overflow: hidden; }
+.mkw-wrapped-bars i.active::after { content: ''; position: absolute; inset: 0; width: 0; background: var(--primary); animation: mkwWrappedProgress 8s linear forwards; }
+@keyframes mkwWrappedProgress { to { width: 100%; } }
+.mkw-wrapped-share[hidden] { display: none !important; }
+.mkw-wrapped-share-result {
+  position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; overflow-y: auto; padding: max(54px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+  color: var(--on-bg); background: color-mix(in srgb, var(--bg) 94%, #050308);
+  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); animation: mkwSharePanelIn .34s ease both;
+}
+@keyframes mkwSharePanelIn { from { opacity: 0; transform: translateY(20px) scale(.985); } to { opacity: 1; transform: none; } }
+.mkw-wrapped-share-kicker { color: var(--primary); font-size: 10px; font-weight: 950; letter-spacing: .18em; text-align: center; }
+.mkw-wrapped-share-result h2 { margin: 0; font-size: clamp(22px, 5vw, 30px); text-align: center; }
+.mkw-wrapped-share-preview { width: min(44vw, 210px); max-height: 34vh; object-fit: contain; border-radius: 17px; box-shadow: 0 16px 38px rgba(0,0,0,.32); }
+.mkw-wrapped-share-link { width: min(100%, 520px); padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--outline) 45%, transparent); border-radius: 14px; background: var(--surface); color: var(--on-bg); font: inherit; font-size: 12px; }
+.mkw-wrapped-share-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; width: min(100%, 520px); }
+.mkw-wrapped-open-link, .mkw-wrapped-public-home { color: var(--primary); font-size: 13px; font-weight: 800; text-decoration: none; }
+.mkw-wrapped-save-photo { width: min(100%, 520px); }
+.mkw-wrapped-share-close { border: 0; padding: 8px 18px; border-radius: 999px; background: color-mix(in srgb, var(--on-bg) 9%, transparent); color: var(--on-bg); font: inherit; font-weight: 800; }
+.mkw-wrapped-share-note { max-width: 420px; color: var(--on-surface-var); font-size: 13px; text-align: center; }
+.mkw-wrapped-public-overlay {
+  position: fixed; inset: 0; z-index: 10060; display: flex; justify-content: center; align-items: center; overflow-y: auto;
+  padding: max(20px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom));
+  color: var(--on-bg); background: radial-gradient(ellipse at 18% 8%, color-mix(in srgb, var(--primary) 25%, transparent), transparent 48%), #08070c;
+  opacity: 0; transition: opacity .35s ease;
+}
+.mkw-wrapped-public-overlay.is-visible { opacity: 1; }
+.mkw-wrapped-public-card { width: min(100%, 560px); display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px; border: 1px solid rgba(255,255,255,.12); border-radius: 28px; background: linear-gradient(150deg, rgba(255,255,255,.09), rgba(255,255,255,.035)); box-shadow: 0 24px 80px rgba(0,0,0,.35); }
+.mkw-wrapped-public-card h1 { margin: 0; text-align: center; font-size: clamp(22px, 5vw, 32px); }
+.mkw-wrapped-public-image { display: block; width: min(100%, 390px); max-height: 66dvh; object-fit: contain; border-radius: 18px; box-shadow: 0 14px 40px rgba(0,0,0,.3); }
+.mkw-wrapped-public-save { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.mkw-wrapped-public-home { padding: 6px; }
+.mkw-future-mystery-ticket { min-height: 190px; place-content: center; overflow: hidden; position: relative; }
+.mkw-future-mystery-ticket::after { content: '?'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 180px; line-height: 1; font-weight: 950; color: color-mix(in srgb, var(--primary) 16%, transparent); transform: rotate(-12deg); pointer-events: none; animation: mkwMysteryGlow 3.8s ease-in-out infinite; }
+.mkw-future-mystery-ticket > * { position: relative; z-index: 1; }
+.mkw-future-mystery-ticket .mkw-future-ticket-name { font-size: clamp(70px, 18vw, 110px); text-shadow: 0 0 30px color-mix(in srgb, var(--primary) 48%, transparent); }
+@keyframes mkwMysteryGlow { 0%, 100% { opacity: .35; transform: rotate(-12deg) scale(.96); } 50% { opacity: .85; transform: rotate(4deg) scale(1.05); } }
+.mkw-future-mystery .mkw-future-description { text-align: center; }
+@media (max-width: 560px) {
+  .mkw-wrapped-share-result { justify-content: flex-start; padding-top: max(64px, env(safe-area-inset-top)); }
+  .mkw-wrapped-share-preview { width: min(52vw, 190px); max-height: 28vh; }
+  .mkw-wrapped-public-card { padding: 15px; border-radius: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mkw-wrapped-overlay, .mkw-wrapped-public-overlay, .mkw-wrapped-stage, .mkw-wrapped-art, .mkw-wrapped-art-tile, .mkw-wrapped-track-cover, .mkw-future-mystery-ticket::after { transition: none !important; animation: none !important; }
+}
