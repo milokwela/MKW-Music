@@ -1,6 +1,6 @@
 {
   "name": "mkw-music-desktop",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Native Windows player with a configurable music island and desktop settings",
   "private": true,
   "main": "main.cjs",
@@ -10,6 +10,9 @@
     "start": "electron .",
     "prepare:icon": "node prepare-icon.cjs",
     "dist:win": "npm run prepare:icon && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -24,9 +27,15 @@
       "output": "dist",
       "buildResources": "."
     },
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/milokwela/MKW-Music/releases/download/windows-beta"
+    },
     "files": [
       "main.cjs",
       "preload.cjs",
+      "discord.cjs",
+      "updater.cjs",
       "island.html",
       "island-preload.cjs",
       "settings.html",
