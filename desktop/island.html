@@ -98,8 +98,7 @@ $('timeline').addEventListener('pointerdown',(event)=>{
 $('timeline').addEventListener('pointermove',(event)=>{if(dragging)seekFromPointer(event);});
 $('timeline').addEventListener('pointerup',(event)=>{
   if(!dragging)return; dragging=false;
-  if(lastState?.preview){anchorPosition=dragValue;anchorAt=performance.now();lastState={...lastState,time:dragValue};}
-  else window.mkwIsland?.seek(dragValue);
+  window.mkwIsland?.seek(dragValue);
   event.preventDefault();
 });
 $('timeline').addEventListener('pointercancel',()=>{dragging=false;});
