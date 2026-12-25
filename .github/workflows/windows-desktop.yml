@@ -32,15 +32,25 @@ jobs:
           cache-dependency-path: desktop/package.json
 
       - name: Install dependencies
-        run: npm install --prefix desktop --no-audit --no-fund
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        working-directory: desktop
+        run: |
+          node --check main.cjs
+          node --check preload.cjs
+          node --check prepare-icon.cjs
 
       - name: Build installer
-        run: npm run dist:win --prefix desktop
+        working-directory: desktop
+        run: npm run dist:win
 
       - name: Verify installer
+        working-directory: desktop
         shell: pwsh
         run: |
-          $files = Get-ChildItem "desktop/dist/MKW-Music-Setup-*.exe"
+          $files = Get-ChildItem "dist/MKW-Music-Setup-*.exe"
           if (-not $files -or $files.Count -eq 0) {
             throw "NSIS installer was not produced."
           }
