@@ -55,6 +55,7 @@
       ],
       "icon": "icon.ico",
       "requestedExecutionLevel": "asInvoker",
+      "verifyUpdateCodeSignature": false,
       "artifactName": "MKW-Music-Setup-${version}-x64.${ext}"
     },
     "nsis": {
