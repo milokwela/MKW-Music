@@ -114,9 +114,9 @@ function showMainWindow() {
 }
 
 function islandDimensions() {
-  if (desktopSettings.islandSize === 'compact') return { width: 360, height: 82 };
-  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 102 };
-  return { width: 460, height: 90 };
+  if (desktopSettings.islandSize === 'compact') return { width: 360, height: 86 };
+  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 106 };
+  return { width: 460, height: 96 };
 }
 
 function islandBounds() {
