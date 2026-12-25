@@ -310,11 +310,62 @@ service cloud.firestore {
     }
     match /joined/{uid} {
       allow read: if request.auth != null;
+      // Старый формат month сохраняется до инициализации общего счётчика.
       allow create: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['month'])
         && request.resource.data.month is string
-        && request.resource.data.month.matches('[0-9]{4}-[0-9]{2}');
-      allow update, delete: if false;
+        && request.resource.data.month.matches('[0-9]{4}-[0-9]{2}')
+        && (
+          request.resource.data.keys().hasOnly(['month'])
+          || (
+            request.resource.data.keys().hasOnly(['month', 'number', 'registeredAt'])
+            && request.resource.data.number is int
+            && request.resource.data.number > 0
+            && request.resource.data.registeredAt is timestamp
+            && exists(/databases/$(database)/documents/meta/registrations)
+            && request.resource.data.number == get(/databases/$(database)/documents/meta/registrations).data.count + 1
+            && request.resource.data.number == getAfter(/databases/$(database)/documents/meta/registrations).data.count
+          )
+        );
+      allow update: if request.auth != null && request.auth.uid == uid
+        && resource.data.keys().hasOnly(['month'])
+        && request.resource.data.keys().hasOnly(['month', 'number', 'registeredAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['number', 'registeredAt'])
+        && request.resource.data.number is int
+        && request.resource.data.registeredAt is timestamp
+        && request.resource.data.number == get(/databases/$(database)/documents/meta/registrations).data.count + 1
+        && request.resource.data.number == getAfter(/databases/$(database)/documents/meta/registrations).data.count;
+      allow delete: if false;
+    }
+    // Общий счётчик регистраций. Инициализирует его только создатель;
+    // далее +1 допускается только вместе с выдачей того же номера в joined/{uid}.
+    match /meta/registrations {
+      allow read: if request.auth != null;
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count is int
+        && request.resource.data.count >= 0;
+      allow update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count is int
+        && request.resource.data.count == resource.data.count + 1
+        && getAfter(/databases/$(database)/documents/joined/$(request.auth.uid)).data.number == request.resource.data.count;
+      allow delete: if false;
+    }
+    // Публичные карточки Wrapped: открывается только конкретная ссылка, список ссылок недоступен.
+    match /wrappedShares/{shareId} {
+      allow get: if shareId.matches('[a-f0-9]{32}');
+      allow list: if false;
+      allow create: if request.auth != null
+        && shareId.matches('[a-f0-9]{32}')
+        && request.resource.data.keys().hasOnly(['uid', 'image', 'year', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.year == 2026
+        && request.resource.data.image is string
+        && request.resource.data.image.size() <= 800000
+        && request.resource.data.image.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}')
+        && request.resource.data.createdAt is timestamp;
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
       // Счётчик прослушиваний трека на MKW за месяц: tplays/{месяц}_{трек}. Только +1 за раз, только вошедшим.
     match /tplays/{id} {
