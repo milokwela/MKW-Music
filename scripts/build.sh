@@ -8,7 +8,7 @@ cd "$ROOT/src"
 rm -rf "$D" && mkdir -p "$D"
 cp css/*.css js/*.js assets/*.png assets/*.jpg assets/*.svg assets/*.webp manifest.webmanifest firestore.rules $D/
 cp "$ROOT/src/mkw-newyear.js" "$D/mkw-newyear.js"
-sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\.13\.[0-9]/v=$V/g" > $D/index.html
+sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g; s#mkw-newyear.js?v=[^\"]*#mkw-newyear.js?v=$V#g" > $D/index.html
 cd $D
 sed -i 's#assets/##g' manifest.webmanifest *.js
 sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g" *.js
