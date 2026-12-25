@@ -2,9 +2,11 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const { createDiscordPresence } = require('./discord.cjs');
+const { createUpdater } = require('./updater.cjs');
 const {
   app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, globalShortcut,
-  shell, session, screen
+  shell, session, screen, Notification
 } = require('electron');
 
 const APP_URL = 'https://mkwmusic.ru/';
@@ -12,15 +14,20 @@ const APP_HOSTS = new Set(['mkwmusic.ru', 'www.mkwmusic.ru']);
 const APP_ORIGIN = 'https://mkwmusic.ru';
 const MIN_WIDTH = 960;
 const MIN_HEIGHT = 640;
+const DISCORD_APPLICATION_ID = '1566880916784029786';
 
 const DEFAULT_SETTINGS = Object.freeze({
   islandEnabled: true,
   showWhenPaused: false,
+  showProgress: true,
   islandSize: 'regular',
   islandPosition: 'center',
   islandX: null,
   islandY: null,
-  autoStart: false
+  autoStart: false,
+  startMinimized: false,
+  autoUpdate: true,
+  discordEnabled: true
 });
 
 let desktopSettings = { ...DEFAULT_SETTINGS };
@@ -29,8 +36,12 @@ let islandWindow = null;
 let settingsWindow = null;
 let tray = null;
 let quitting = false;
+let launchHidden = false;
 let islandMoveTimer = null;
-let mediaState = { hasTrack: false, playing: false, title: '', artist: '', artwork: '' };
+let updater = null;
+let discordPresence = null;
+let discordStatus = { connected: false, message: 'Ожидание Discord' };
+let mediaState = { hasTrack: false, trackId: '', playing: false, title: '', artist: '', artwork: '', time: 0, duration: 0 };
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
 const hasSingleInstance = app.requestSingleInstanceLock();
@@ -57,17 +68,23 @@ function normalizeSettings(input = {}) {
   const next = { ...DEFAULT_SETTINGS };
   if (typeof input.islandEnabled === 'boolean') next.islandEnabled = input.islandEnabled;
   if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
+  if (typeof input.showProgress === 'boolean') next.showProgress = input.showProgress;
   if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
   if (['left', 'center', 'right', 'custom'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
   if (Number.isFinite(input.islandX)) next.islandX = Math.round(input.islandX);
   if (Number.isFinite(input.islandY)) next.islandY = Math.round(input.islandY);
   if (typeof input.autoStart === 'boolean') next.autoStart = input.autoStart;
+  if (typeof input.startMinimized === 'boolean') next.startMinimized = input.startMinimized;
+  if (typeof input.autoUpdate === 'boolean') next.autoUpdate = input.autoUpdate;
+  if (typeof input.discordEnabled === 'boolean') next.discordEnabled = input.discordEnabled;
   return next;
 }
 
 function loadDesktopSettings() {
   try { desktopSettings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), 'utf8'))); }
   catch { desktopSettings = { ...DEFAULT_SETTINGS }; }
+  const loginSettings = app.getLoginItemSettings();
+  launchHidden = Boolean(loginSettings.wasOpenedAtLogin && desktopSettings.startMinimized);
   app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
 }
 
@@ -97,9 +114,9 @@ function showMainWindow() {
 }
 
 function islandDimensions() {
-  if (desktopSettings.islandSize === 'compact') return { width: 340, height: 74 };
-  if (desktopSettings.islandSize === 'wide') return { width: 540, height: 94 };
-  return { width: 440, height: 82 };
+  if (desktopSettings.islandSize === 'compact') return { width: 360, height: 82 };
+  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 102 };
+  return { width: 460, height: 90 };
 }
 
 function islandBounds() {
@@ -134,19 +151,24 @@ function updateIslandVisibility() {
   if (!islandWindow || islandWindow.isDestroyed()) return;
   if (!shouldShowIsland()) { islandWindow.hide(); return; }
   resizeIsland();
-  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', mediaState);
+  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
   islandWindow.setAlwaysOnTop(true, 'floating', 1);
   if (!islandWindow.isVisible()) islandWindow.showInactive();
 }
 
 function updateMediaState(input = {}) {
+  const num = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   mediaState = {
     hasTrack: input.hasTrack === true,
+    trackId: typeof input.trackId === 'string' ? input.trackId.slice(0, 160) : '',
     playing: input.playing === true,
     title: typeof input.title === 'string' ? input.title.slice(0, 180) : '',
     artist: typeof input.artist === 'string' ? input.artist.slice(0, 180) : '',
-    artwork: typeof input.artwork === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(input.artwork) ? input.artwork : ''
+    artwork: typeof input.artwork === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(input.artwork) ? input.artwork : '',
+    time: num(input.time),
+    duration: num(input.duration)
   };
+  if (discordPresence) discordPresence.update(mediaState);
   if (islandWindow && !islandWindow.isDestroyed()) updateIslandVisibility();
 }
 
@@ -157,13 +179,22 @@ function applySettings(patch) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) safePatch[key] = patch[key];
     }
   }
+  const previous = desktopSettings;
   desktopSettings = normalizeSettings({ ...desktopSettings, ...safePatch });
   app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
+  if (discordPresence && previous.discordEnabled !== desktopSettings.discordEnabled) {
+    discordPresence.setEnabled(desktopSettings.discordEnabled);
+  }
+  if (updater && previous.autoUpdate !== desktopSettings.autoUpdate) updater.setEnabled(desktopSettings.autoUpdate);
   persistSettings();
   resizeIsland();
   updateIslandVisibility();
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
-  return { ...desktopSettings };
+  return {
+    ...desktopSettings,
+    updateState: updater ? updater.getState() : null,
+    discordState: { ...discordStatus }
+  };
 }
 
 function createIslandWindow() {
@@ -262,7 +293,9 @@ function createMainWindow() {
     if (desktopSettings.islandPosition !== 'custom') updateIslandVisibility();
   });
   mainWindow.once('ready-to-show', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (launchHidden) { mainWindow.hide(); return; }
+    mainWindow.show(); mainWindow.focus();
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -317,6 +350,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Открыть MKW Music', click: showMainWindow },
     { label: 'Настройки Windows', click: openSettingsWindow },
+    { label: 'Проверить обновления', click: () => updater && updater.check() },
     { type: 'separator' },
     { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
     { label: 'Воспроизвести / пауза', click: () => sendMediaAction('toggle') },
@@ -353,8 +387,20 @@ ipcMain.on('mkw:island:drag-start', (event) => {
   desktopSettings.islandPosition = 'custom';
   persistSettings();
 });
-ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? { ...desktopSettings } : { ...DEFAULT_SETTINGS });
+ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? {
+  ...desktopSettings,
+  updateState: updater ? updater.getState() : null,
+  discordState: { ...discordStatus }
+} : { ...DEFAULT_SETTINGS });
 ipcMain.handle('mkw:settings:set', (event, patch) => isTrustedSender(event) ? applySettings(patch) : { ...desktopSettings });
+ipcMain.handle('mkw:updates:check', (event) => {
+  if (!isTrustedSender(event) || !updater) return false;
+  return updater.check();
+});
+ipcMain.handle('mkw:updates:install', (event) => {
+  if (!isTrustedSender(event) || !updater) return false;
+  return updater.install();
+});
 ipcMain.handle('mkw:window:action', (event, action) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return false;
   if (action === 'minimize') mainWindow.minimize();
@@ -368,6 +414,25 @@ ipcMain.handle('mkw:window:action', (event, action) => {
 const allowedPermissions = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
 app.whenReady().then(() => {
   loadDesktopSettings();
+  updater = createUpdater({
+    app,
+    Notification,
+    onState: (state) => {
+      for (const win of [mainWindow, settingsWindow]) {
+        if (win && !win.isDestroyed()) win.webContents.send('mkw:updates:state', state);
+      }
+    }
+  });
+  discordPresence = createDiscordPresence({
+    clientId: DISCORD_APPLICATION_ID,
+    pid: process.pid,
+    onStatus: (status) => {
+      discordStatus = status;
+      if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:discord:state', status);
+    }
+  });
+  updater.setEnabled(desktopSettings.autoUpdate);
+  discordPresence.setEnabled(desktopSettings.discordEnabled);
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     let origin = '';
@@ -389,6 +454,9 @@ app.whenReady().then(() => {
   globalShortcut.register('MediaNextTrack', () => sendMediaAction('next'));
   globalShortcut.register('MediaPreviousTrack', () => sendMediaAction('previous'));
   globalShortcut.register('CommandOrControl+,', openSettingsWindow);
+  globalShortcut.register('Alt+Shift+Space', () => sendMediaAction('toggle'));
+  globalShortcut.register('Alt+Shift+Left', () => sendMediaAction('previous'));
+  globalShortcut.register('Alt+Shift+Right', () => sendMediaAction('next'));
   screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
@@ -397,6 +465,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   quitting = true;
+  if (updater) updater.close();
+  if (discordPresence) discordPresence.close();
   globalShortcut.unregisterAll();
   if (tray) { tray.destroy(); tray = null; }
 });
