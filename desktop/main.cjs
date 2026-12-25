@@ -266,7 +266,9 @@ function createMainWindow() {
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
-    if (islandWindow && !islandWindow.isDestroyed()) islandWindow.hide();
+    if (islandWindow && !islandWindow.isDestroyed()) islandWindow.close();
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
+    if (process.platform !== 'darwin' && !quitting) app.quit();
   });
   mainWindow.loadURL(APP_URL).catch((error) => {
     console.error('Не удалось открыть MKW Music:', error);
