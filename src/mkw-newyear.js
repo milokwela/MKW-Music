@@ -152,8 +152,11 @@ function renderPassCard() {
   if (!card) return;
   const sub = $('.mkw-event-subtitle', card);
   const btn = $('button', card);
-  if (sub) sub.textContent = passSubtitle();
-  if (btn) btn.textContent = ticketState === 'claimed' ? 'Посмотреть билет' : 'Условия получения';
+  const nextSubtitle = passSubtitle();
+  const nextButton = ticketState === 'claimed' ? 'Посмотреть билет' : 'Условия получения';
+  // Avoid replacing identical text nodes: the global observer must not observe its own writes.
+  if (sub && sub.textContent !== nextSubtitle) sub.textContent = nextSubtitle;
+  if (btn && btn.textContent !== nextButton) btn.textContent = nextButton;
 }
 function renderPinnedTimer() {
   const wrap = $('#mkw-year-events');
@@ -174,7 +177,8 @@ function renderPinnedTimer() {
     card.append(open); wrap.append(card);
   }
   const value = $('.mkw-countdown-value', card);
-  if (value) value.textContent = timerLabel();
+  const nextValue = timerLabel();
+  if (value && value.textContent !== nextValue) value.textContent = nextValue;
 }
 
 function mountSettings() {
@@ -510,9 +514,34 @@ function checkAndMount() {
     mountSettings();
   }
 }
+let mountCheckQueued = false;
+const MOUNT_TARGETS = '#recap-entry, #wave-moods, #wave-btn, .set-group, .set-card';
+
+function hasMountTarget(node) {
+  if (!(node instanceof Element)) return false;
+  return node.matches(MOUNT_TARGETS) || !!node.querySelector(MOUNT_TARGETS);
+}
+
+function scheduleMountCheck() {
+  if (mountCheckQueued) return;
+  mountCheckQueued = true;
+  requestAnimationFrame(() => {
+    mountCheckQueued = false;
+    checkAndMount();
+  });
+}
+
 function observeApp() {
-  if (homeObserver) return;
-  homeObserver = new MutationObserver(() => checkAndMount());
+  if (homeObserver || !document.body) return;
+  homeObserver = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      // Ignore our own cards and their text updates. This breaks the observer -> render -> observer loop.
+      if (target?.closest?.('#mkw-year-events, .mkw-newyear-setting, .mkw-future-setting, #mkw-home-countdown')) return false;
+      return [...record.addedNodes, ...record.removedNodes].some(hasMountTarget);
+    });
+    if (relevant) scheduleMountCheck();
+  });
   homeObserver.observe(document.body, { childList: true, subtree: true });
 }
 onAuthStateChanged(auth, async (user) => {
@@ -535,5 +564,4 @@ setInterval(() => {
   renderPinnedTimer();
   if (signedUser && Date.now() >= EVENT_START && Date.now() < EVENT_END) checkTicket();
 }, 30000);
-setInterval(() => { if (signedUser) { makeHomeEvents(); mountSettings(); } }, 2500);
 applyHolidayMode();

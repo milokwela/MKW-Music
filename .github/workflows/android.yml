@@ -63,7 +63,7 @@ jobs:
           mkdir -p android/app/src/main/assets/site
           cp mkw-*.webp appicon-*.webp android/app/src/main/assets/site/
           # Keep the seasonal event module and its config modules beside the offline WebView bundle.
-          cp "$WEB/mkw-newyear.js" firebase-config.js shazam-config.js android/app/src/main/assets/site/
+          cp "$WEB/mkw-newyear.js" config.js keys.js firebase-config.js shazam-config.js android/app/src/main/assets/site/
           # Bundle is built from src/ in this same workflow, so it cannot lag behind a parallel Pages build.
           cp "$WEB/app.js" "$WEB/app.css" "$WEB/version.json" android/app/src/main/assets/site/
           node --check android/app/src/main/assets/site/mkw-newyear.js
