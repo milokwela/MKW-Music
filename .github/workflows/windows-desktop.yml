@@ -44,9 +44,15 @@ jobs:
         run: |
           node --check main.cjs
           node --check preload.cjs
+          node --check island-preload.cjs
+          node --check settings-preload.cjs
           node --check discord.cjs
           node --check updater.cjs
           node --check prepare-icon.cjs
+          node --experimental-default-type=module --check ../src/js/app.js
+          node --experimental-default-type=module --check ../src/js/profile.js
+          node --experimental-default-type=module --check ../src/js/changelog.js
+          node --experimental-default-type=module --check ../src/js/player.js
 
       - name: Build installer
         working-directory: desktop
