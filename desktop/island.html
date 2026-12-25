@@ -23,16 +23,16 @@ button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8
 #toggle svg{width:18px;height:18px;fill:currentColor;stroke:none}
 .state{position:absolute;width:5px;height:5px;right:12px;top:9px;border-radius:50%;background:#f48aba;opacity:0;box-shadow:0 0 9px #f48aba}
 body.playing .state{opacity:1}
-.timeline{position:absolute;left:13px;right:13px;bottom:5px;height:3px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;pointer-events:none}
-.timeline i{display:block;width:0;height:100%;border-radius:inherit;background:#f38dbb;transition:width .35s linear}
+.timeline{position:absolute;left:13px;right:13px;bottom:5px;height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer;-webkit-app-region:no-drag;touch-action:none;padding:2px}
+.timeline i{display:block;width:0;height:100%;border-radius:inherit;background:#f38dbb;transition:width .12s linear;pointer-events:none}
 body.no-progress .island{padding-bottom:9px}
 body.no-progress .timeline{display:none}
-body.compact .island{gap:8px;padding:7px 9px 12px;border-radius:22px}
-body.compact .cover{width:38px;height:38px;border-radius:12px}
+body.compact .island{gap:8px;padding:6px 9px 12px;border-radius:20px}
+body.compact .cover{width:34px;height:34px;border-radius:10px}
 body.compact .title{font-size:11px}
 body.compact .artist{font-size:9px}
-body.compact button{width:29px;height:29px}
-body.compact .timeline{left:10px;right:10px;bottom:4px}
+body.compact button{width:27px;height:27px}
+body.compact .timeline{left:10px;right:10px;bottom:3px}
 body.wide .island{padding:11px 16px 15px;gap:14px;border-radius:28px}
 body.wide .cover{width:58px;height:58px;border-radius:16px}
 body.wide .title{font-size:14px}
@@ -51,7 +51,7 @@ body.wide .timeline{left:16px;right:16px;bottom:6px}
     <button id="next" type="button" aria-label="Следующий трек" title="Следующий трек"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l11 7-11 7Z"/></svg></button>
   </div>
   <i class="state"></i>
-  <div class="timeline" aria-hidden="true"><i id="timelineFill"></i></div>
+  <div class="timeline" id="timeline" role="slider" aria-label="Перемотка трека" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="timelineFill"></i></div>
 </main>
 <script>
 const $=(id)=>document.getElementById(id);
@@ -62,7 +62,11 @@ function formatTime(value){
   const mm=String(m).padStart(2,'0'),ss=String(s).padStart(2,'0');
   return h?String(h).padStart(2,'0')+':'+mm+':'+ss:mm+':'+ss;
 }
+let lastState=null, anchorPosition=0, anchorAt=0, dragging=false, dragValue=0;
 function paint(state){
+  lastState=state;
+  anchorPosition=Math.max(0,Number(state.time)||0);
+  anchorAt=performance.now();
   $('title').textContent=state.title||'MKW Music';
   $('artist').textContent=state.artist||'Воспроизведение';
   $('cover').src=state.artwork||defaultCover;
@@ -77,8 +81,40 @@ function paint(state){
   const duration=Math.max(0,Number(state.duration)||0);
   const time=Math.max(0,Math.min(duration||Number.MAX_SAFE_INTEGER,Number(state.time)||0));
   $('clock').textContent=formatTime(time)+' / '+formatTime(duration);
-  $('timelineFill').style.width=(duration?Math.min(100,time/duration*100):0)+'%';
+  const percent=duration?Math.min(100,time/duration*100):0;
+  $('timelineFill').style.width=percent+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(percent)));
 }
+function seekFromPointer(event){
+  if(!lastState || !(Number(lastState.duration)>0)) return;
+  const rect=$('timeline').getBoundingClientRect();
+  const fraction=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
+  dragValue=fraction*Number(lastState.duration);
+  $('timelineFill').style.width=(fraction*100)+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(fraction*100)));
+  $('clock').textContent=formatTime(dragValue)+' / '+formatTime(lastState.duration);
+}
+$('timeline').addEventListener('pointerdown',(event)=>{
+  if(!lastState || !(Number(lastState.duration)>0))return;
+  dragging=true; $('timeline').setPointerCapture(event.pointerId); seekFromPointer(event); event.preventDefault();
+});
+$('timeline').addEventListener('pointermove',(event)=>{if(dragging)seekFromPointer(event);});
+$('timeline').addEventListener('pointerup',(event)=>{
+  if(!dragging)return; dragging=false;
+  window.mkwIsland?.seek(dragValue);
+  event.preventDefault();
+});
+$('timeline').addEventListener('pointercancel',()=>{dragging=false;});
+window.setInterval(()=>{
+  if(!lastState || dragging)return;
+  const duration=Math.max(0,Number(lastState.duration)||0);
+  const pos=Math.max(0,anchorPosition+(lastState.playing?(performance.now()-anchorAt)/1000:0));
+  const time=duration?Math.min(duration,pos):pos;
+  $('clock').textContent=formatTime(time)+' / '+formatTime(duration);
+  const percent=duration?Math.min(100,time/duration*100):0;
+  $('timelineFill').style.width=percent+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(percent)));
+},100);
 function setSize(value){
   document.body.classList.remove('compact','wide');
   if(value==='compact')document.body.classList.add('compact');

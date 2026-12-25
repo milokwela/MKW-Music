@@ -13,6 +13,18 @@ contextBridge.exposeInMainWorld('mkwDesktop', {
   },
   sendMediaAction: (action) => ipcRenderer.send('mkw:media-control', action),
   reportPlayback: (state) => ipcRenderer.send('mkw:track-state', state),
+  onMediaVolume: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, delta) => callback(delta);
+    ipcRenderer.on('mkw:media-volume', listener);
+    return () => ipcRenderer.removeListener('mkw:media-volume', listener);
+  },
+  onMediaSeek: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, seconds) => callback(seconds);
+    ipcRenderer.on('mkw:media-seek', listener);
+    return () => ipcRenderer.removeListener('mkw:media-seek', listener);
+  },
   onMediaControl: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, action) => callback(action);
@@ -76,14 +88,17 @@ function mountDesktopMode() {
     document.querySelector('#mini-player'),
     document.querySelector('#mini-title'),
     document.querySelector('#mini-artist'),
-    document.querySelector('#mini-art'),
-    document.body
+    document.querySelector('#mini-art')
   ].filter(Boolean);
   if (window.MutationObserver) {
-    const observer = new MutationObserver(emitTrackState);
-    for (const node of nodes) observer.observe(node, {
+    // Не наблюдаем весь body с subtree: анимированные элементы сайта создавали
+    // тысячи лишних callback'ов и со временем забивали главный поток (в т.ч. wheel).
+    const playerObserver = new MutationObserver(emitTrackState);
+    for (const node of nodes) playerObserver.observe(node, {
       subtree: true, childList: true, characterData: true, attributes: true
     });
+    const bodyObserver = new MutationObserver(emitTrackState);
+    bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   document.addEventListener('keydown', (event) => {
     if (event.key === 'F11') {

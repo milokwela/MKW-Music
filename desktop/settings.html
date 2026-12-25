@@ -35,6 +35,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 .update-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
 .discord-line{padding:13px 16px;color:var(--muted);font-size:11px;border-top:1px solid var(--line)}
 .discord-line.ok{color:var(--ok)}
+.pc-changelog{padding:16px 18px}.pc-changelog h3{margin:0 0 5px;font-size:13px}.pc-changelog p{margin:0 0 10px;color:var(--muted);font-size:11px}.pc-changelog ul{margin:0 0 14px;padding-left:17px;color:#e3dce7;font-size:11px}.pc-changelog li{margin:4px 0}.pc-changelog .ver{color:#f3a5ca;font-weight:800}.shortcut-note{padding:14px 16px;color:var(--muted);font-size:11px;line-height:1.75;border-top:1px solid var(--line)}
 .hint{margin:15px 3px 0;color:var(--muted);font-size:11px}
 #status{min-height:17px;color:#f0a9ca;font-size:11px;margin:9px 3px 0}
 .actions{display:flex;justify-content:flex-end;gap:10px;padding-top:22px}
@@ -42,12 +43,33 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 </style>
 </head>
 <body>
-<h1>Настройки Windows</h1>
+<h1>Настройки Windows <span id="desktopVersion" class="version">Windows</span></h1>
 <p class="sub">Отдельное управление десктопной версией MKW Music. Эти параметры не меняют телефон и сайт.</p>
+
+<div class="section">Что нового в Windows</div>
+<div class="card pc-changelog">
+  <h3><span class="ver">Windows 0.4.0</span> · 26 декабря 2026</h3>
+  <p>Отдельные функции настольной версии — без мобильных и браузерных обновлений.</p>
+  <ul>
+    <li>Глобальные клавиши Windows и управление громкостью с клавиатуры.</li>
+    <li>Сворачивание по крестику в системный трей и быстрое возвращение в приложение.</li>
+    <li>Необязательные уведомления о новых треках.</li>
+    <li>Полоса воспроизведения на значке MKW в панели задач.</li>
+    <li>Собственные обновления и журнал Windows-версии.</li>
+  </ul>
+  <h3><span class="ver">Windows 0.3.0</span></h3>
+  <ul>
+    <li>Предпросмотр острова и перемотка мышью.</li>
+    <li>Компактное положение по центру верхней части экрана.</li>
+    <li>Оптимизация наблюдения за интерфейсом для снижения лишней нагрузки.</li>
+    <li>Улучшено распознавание перемотки для Discord Rich Presence.</li>
+  </ul>
+</div>
 
 <div class="section">Системный остров</div>
 <div class="card">
   <div class="row"><div class="copy"><b>Показывать остров</b><small>Плавающее окно Windows с обложкой и управлением музыкой.</small></div><button class="switch" id="islandEnabled" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Предпросмотр острова</b><small>Показывает демонстрационный трек и перемотку, даже когда музыка не запущена.</small></div><button class="switch" id="islandPreview" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Показывать на паузе</b><small>По умолчанию появляется только при воспроизведении.</small></div><button class="switch" id="showWhenPaused" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Полоса времени</b><small>Время трека и прогресс прямо внутри острова.</small></div><button class="switch" id="showProgress" type="button" role="switch" aria-checked="true"><i></i></button></div>
   <div class="row"><div class="copy"><b>Расположение</b><small>Можно перетащить сам остров мышкой — положение сохранится.</small></div><select id="islandPosition"><option value="left">Слева сверху</option><option value="center">По центру сверху</option><option value="right">Справа сверху</option><option value="custom">Моё положение</option></select></div>
@@ -58,6 +80,15 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 <div class="card">
   <div class="row"><div class="copy"><b>Показывать, что я слушаю</b><small>Название песни, исполнитель и временная шкала в Discord.</small></div><button class="switch" id="discordEnabled" type="button" role="switch" aria-checked="true"><i></i></button></div>
   <div class="discord-line" id="discordStatus">Проверяем Discord…</div>
+</div>
+
+<div class="section">Управление Windows</div>
+<div class="card">
+  <div class="row"><div class="copy"><b>Горячие клавиши Windows</b><small>Работают, даже когда MKW Music свёрнут или открыта другая программа.</small></div><button class="switch" id="globalHotkeys" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Закрытие в системный трей</b><small>Крестик прячет приложение в область уведомлений. Полный выход — через меню значка MKW.</small></div><button class="switch" id="minimizeToTray" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Уведомления о новых треках</b><small>Windows покажет название и исполнителя при переключении композиции.</small></div><button class="switch" id="trackNotifications" type="button" role="switch" aria-checked="false"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Прогресс на панели задач</b><small>Полоса воспроизведения на значке MKW в панели задач Windows.</small></div><button class="switch" id="taskbarProgress" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="shortcut-note">Мультимедийные клавиши — воспроизведение и переключение треков<br>Alt + Shift + Space — пауза / воспроизведение<br>Alt + Shift + ← / → — предыдущий / следующий трек<br>Alt + Shift + ↑ / ↓ — громкость<br>Ctrl + Alt + M — показать MKW Music<br>Ctrl + , — настройки Windows</div>
 </div>
 
 <div class="section">Обновления Windows</div>
@@ -84,7 +115,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 <div id="status" role="status" aria-live="polite"></div>
 <div class="actions"><button class="btn" id="reset" type="button">Сбросить остров</button><button class="btn primary" id="done" type="button">Готово</button></div>
 <script>
-const toggleKeys=['islandEnabled','showWhenPaused','showProgress','discordEnabled','autoUpdate','autoStart','startMinimized'];
+const toggleKeys=['islandEnabled','islandPreview','showWhenPaused','showProgress','discordEnabled','autoUpdate','autoStart','startMinimized','globalHotkeys','minimizeToTray','trackNotifications','taskbarProgress'];
 const selectKeys=['islandPosition','islandSize'];
 const state={};
 let saving=false;
@@ -111,6 +142,7 @@ function paint(settings){
   for(const key of selectKeys) document.getElementById(key).value=settings[key];
   if(settings.updateState)paintUpdateState(settings.updateState);
   if(settings.discordState)paintDiscordState(settings.discordState);
+  if(settings.desktopVersion)document.getElementById('desktopVersion').textContent='Windows '+settings.desktopVersion;
 }
 async function save(patch){
   if(saving)return;
@@ -131,7 +163,7 @@ document.getElementById('checkUpdates').addEventListener('click',async()=>{
 });
 document.getElementById('installUpdate').addEventListener('click',()=>window.mkwSettings.installUpdate());
 document.getElementById('reset').addEventListener('click',()=>save({
-  islandPosition:'center',islandX:null,islandY:null,islandSize:'regular',islandEnabled:true,showProgress:true
+  islandPosition:'center',islandX:null,islandY:null,islandSize:'compact',islandEnabled:true,islandPreview:false,showProgress:true
 }));
 document.getElementById('done').addEventListener('click',()=>window.mkwSettings.close());
 window.mkwSettings?.onChange(paint);

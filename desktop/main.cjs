@@ -18,16 +18,21 @@ const DISCORD_APPLICATION_ID = '1566880916784029786';
 
 const DEFAULT_SETTINGS = Object.freeze({
   islandEnabled: true,
+  islandPreview: false,
   showWhenPaused: false,
   showProgress: true,
-  islandSize: 'regular',
+  islandSize: 'compact',
   islandPosition: 'center',
   islandX: null,
   islandY: null,
   autoStart: false,
   startMinimized: false,
   autoUpdate: true,
-  discordEnabled: true
+  discordEnabled: true,
+  minimizeToTray: true,
+  trackNotifications: false,
+  taskbarProgress: true,
+  globalHotkeys: true
 });
 
 let desktopSettings = { ...DEFAULT_SETTINGS };
@@ -42,6 +47,9 @@ let updater = null;
 let discordPresence = null;
 let discordStatus = { connected: false, message: 'Ожидание Discord' };
 let mediaState = { hasTrack: false, trackId: '', playing: false, title: '', artist: '', artwork: '', time: 0, duration: 0 };
+let previewStartedAt = Date.now();
+let previewOffset = 74;
+let lastNotifiedTrackId = ''; 
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
 const hasSingleInstance = app.requestSingleInstanceLock();
@@ -67,6 +75,7 @@ function settingsPath() { return path.join(app.getPath('userData'), 'desktop-set
 function normalizeSettings(input = {}) {
   const next = { ...DEFAULT_SETTINGS };
   if (typeof input.islandEnabled === 'boolean') next.islandEnabled = input.islandEnabled;
+  if (typeof input.islandPreview === 'boolean') next.islandPreview = input.islandPreview;
   if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
   if (typeof input.showProgress === 'boolean') next.showProgress = input.showProgress;
   if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
@@ -77,6 +86,10 @@ function normalizeSettings(input = {}) {
   if (typeof input.startMinimized === 'boolean') next.startMinimized = input.startMinimized;
   if (typeof input.autoUpdate === 'boolean') next.autoUpdate = input.autoUpdate;
   if (typeof input.discordEnabled === 'boolean') next.discordEnabled = input.discordEnabled;
+  if (typeof input.minimizeToTray === 'boolean') next.minimizeToTray = input.minimizeToTray;
+  if (typeof input.trackNotifications === 'boolean') next.trackNotifications = input.trackNotifications;
+  if (typeof input.taskbarProgress === 'boolean') next.taskbarProgress = input.taskbarProgress;
+  if (typeof input.globalHotkeys === 'boolean') next.globalHotkeys = input.globalHotkeys;
   return next;
 }
 
@@ -105,6 +118,63 @@ function sendMediaAction(action) {
   if (['toggle', 'next', 'previous'].includes(action)) mainWindow.webContents.send('mkw:media-control', action);
 }
 
+function sendVolumeDelta(delta) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const value = Number(delta);
+  if (!Number.isFinite(value)) return;
+  mainWindow.webContents.send('mkw:media-volume', Math.max(-0.2, Math.min(0.2, value)));
+}
+
+function registerGlobalShortcuts() {
+  globalShortcut.unregisterAll();
+  if (!desktopSettings.globalHotkeys) return;
+  const entries = [
+    ['MediaPlayPause', () => sendMediaAction('toggle')],
+    ['MediaNextTrack', () => sendMediaAction('next')],
+    ['MediaPreviousTrack', () => sendMediaAction('previous')],
+    ['CommandOrControl+,', openSettingsWindow],
+    ['Alt+Shift+Space', () => sendMediaAction('toggle')],
+    ['Alt+Shift+Left', () => sendMediaAction('previous')],
+    ['Alt+Shift+Right', () => sendMediaAction('next')],
+    ['Alt+Shift+Up', () => sendVolumeDelta(0.05)],
+    ['Alt+Shift+Down', () => sendVolumeDelta(-0.05)],
+    ['CommandOrControl+Alt+M', showMainWindow]
+  ];
+  for (const [accelerator, callback] of entries) {
+    try { if (!globalShortcut.register(accelerator, callback)) console.warn('Не удалось зарегистрировать горячую клавишу:', accelerator); }
+    catch (error) { console.warn('Ошибка горячей клавиши:', accelerator, error); }
+  }
+}
+
+function updateTaskbarProgress() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!desktopSettings.taskbarProgress || !mediaState.hasTrack || !(mediaState.duration > 0)) {
+    mainWindow.setProgressBar(-1);
+    return;
+  }
+  const progress = Math.max(0, Math.min(1, mediaState.time / mediaState.duration));
+  mainWindow.setProgressBar(progress, { mode: mediaState.playing ? 'normal' : 'paused' });
+}
+
+function updateTrayTitle() {
+  if (!tray) return;
+  const name = mediaState.hasTrack ? `${mediaState.title || 'MKW Music'}${mediaState.artist ? ' · ' + mediaState.artist : ''}` : 'MKW Music';
+  tray.setToolTip(name.slice(0, 120));
+}
+
+function notifyTrack() {
+  if (!mediaState.hasTrack || !mediaState.trackId || !mediaState.playing) return;
+  const changed = Boolean(lastNotifiedTrackId && lastNotifiedTrackId !== mediaState.trackId);
+  if (changed && desktopSettings.trackNotifications) {
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title: mediaState.title || 'Новый трек', body: mediaState.artist || 'MKW Music', silent: true }).show();
+      }
+    } catch (error) { console.warn('Уведомление о треке недоступно:', error); }
+  }
+  lastNotifiedTrackId = mediaState.trackId;
+}
+
 function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
   if (!mainWindow) return;
@@ -114,9 +184,9 @@ function showMainWindow() {
 }
 
 function islandDimensions() {
-  if (desktopSettings.islandSize === 'compact') return { width: 360, height: 86 };
-  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 106 };
-  return { width: 460, height: 96 };
+  if (desktopSettings.islandSize === 'compact') return { width: 340, height: 70 };
+  if (desktopSettings.islandSize === 'wide') return { width: 500, height: 82 };
+  return { width: 420, height: 76 };
 }
 
 function islandBounds() {
@@ -125,7 +195,7 @@ function islandBounds() {
   const area = screen.getDisplayMatching(reference).workArea;
   const width = Math.min(size.width, area.width - 24);
   let x = area.x + Math.round((area.width - width) / 2);
-  let y = area.y + 16;
+  let y = area.y + 8;
   if (desktopSettings.islandPosition === 'left') x = area.x + 16;
   if (desktopSettings.islandPosition === 'right') x = area.x + area.width - width - 16;
   if (desktopSettings.islandPosition === 'custom' && Number.isFinite(desktopSettings.islandX) && Number.isFinite(desktopSettings.islandY)) {
@@ -142,8 +212,23 @@ function resizeIsland() {
   islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
 }
 
+function islandDisplayState() {
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) {
+    const duration = 218;
+    const time = (previewOffset + (Date.now() - previewStartedAt) / 1000) % duration;
+    return {
+      hasTrack: true, trackId: 'mkw-preview', playing: true,
+      title: 'Ночной город', artist: 'MKW Music · Предпросмотр', artwork: '',
+      time, duration, showProgress: true, preview: true
+    };
+  }
+  return { ...mediaState, showProgress: desktopSettings.showProgress, preview: false };
+}
+
 function shouldShowIsland() {
-  if (!desktopSettings.islandEnabled || !mediaState.hasTrack) return false;
+  if (!desktopSettings.islandEnabled) return false;
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) return true;
+  if (!mediaState.hasTrack) return false;
   return mediaState.playing || desktopSettings.showWhenPaused;
 }
 
@@ -151,8 +236,8 @@ function updateIslandVisibility() {
   if (!islandWindow || islandWindow.isDestroyed()) return;
   if (!shouldShowIsland()) { islandWindow.hide(); return; }
   resizeIsland();
-  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
-  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', islandDisplayState());
+  islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   if (!islandWindow.isVisible()) islandWindow.showInactive();
 }
 
@@ -170,11 +255,14 @@ function updateMediaState(input = {}) {
     duration: num(input.duration)
   };
   if (discordPresence) discordPresence.update(mediaState);
+  updateTaskbarProgress();
+  updateTrayTitle();
+  notifyTrack();
   if (!islandWindow || islandWindow.isDestroyed()) return;
   const visible = shouldShowIsland();
   if (visible !== wasVisible) updateIslandVisibility();
   else if (visible && !islandWindow.webContents.isLoading()) {
-    islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
+    islandWindow.webContents.send('mkw:island:state', islandDisplayState());
   }
 }
 
@@ -187,17 +275,24 @@ function applySettings(patch) {
   }
   const previous = desktopSettings;
   desktopSettings = normalizeSettings({ ...desktopSettings, ...safePatch });
+  if (!previous.islandPreview && desktopSettings.islandPreview) { previewOffset = 74; previewStartedAt = Date.now(); }
   app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart, args: desktopSettings.startMinimized ? ['--hidden'] : [] });
   if (discordPresence && previous.discordEnabled !== desktopSettings.discordEnabled) {
     discordPresence.setEnabled(desktopSettings.discordEnabled);
   }
+  if (previous.trackNotifications !== desktopSettings.trackNotifications) {
+    lastNotifiedTrackId = mediaState.trackId || '';
+  }
   if (updater && previous.autoUpdate !== desktopSettings.autoUpdate) updater.setEnabled(desktopSettings.autoUpdate);
+  if (previous.globalHotkeys !== desktopSettings.globalHotkeys) registerGlobalShortcuts();
+  updateTaskbarProgress();
   persistSettings();
   resizeIsland();
   updateIslandVisibility();
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
   return {
     ...desktopSettings,
+    desktopVersion: app.getVersion(),
     updateState: updater ? updater.getState() : null,
     discordState: { ...discordStatus }
   };
@@ -218,7 +313,7 @@ function createIslandWindow() {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    focusable: true,
+    focusable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
     webPreferences: {
@@ -229,7 +324,7 @@ function createIslandWindow() {
       webSecurity: true
     }
   });
-  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   islandWindow.on('move', () => {
     if (desktopSettings.islandPosition !== 'custom' || !islandWindow || islandWindow.isDestroyed()) return;
@@ -267,6 +362,12 @@ function createMainWindow() {
     }
   });
   mainWindow.removeMenu();
+  mainWindow.on('close', (event) => {
+    if (!quitting && desktopSettings.minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAppUrl(url)) setImmediate(() => mainWindow && !mainWindow.isDestroyed() && mainWindow.loadURL(url));
     else {
@@ -334,7 +435,7 @@ function openSettingsWindow() {
     backgroundColor: '#111015',
     autoHideMenuBar: true,
     icon: getIcon(),
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    parent: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'settings-preload.cjs'),
       contextIsolation: true,
@@ -356,7 +457,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Открыть MKW Music', click: showMainWindow },
     { label: 'Настройки Windows', click: openSettingsWindow },
-    { label: 'Проверить обновления', click: () => updater && updater.check() },
+    { label: 'Проверить обновления Windows', click: () => updater && updater.check() },
     { type: 'separator' },
     { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
     { label: 'Воспроизвести / пауза', click: () => sendMediaAction('toggle') },
@@ -369,7 +470,7 @@ function createTray() {
       click: (item) => applySettings({ islandEnabled: !item.checked })
     },
     { type: 'separator' },
-    { label: 'Выйти', click: () => { quitting = true; app.quit(); } }
+    { label: 'Выйти полностью', click: () => { quitting = true; app.quit(); } }
   ]));
   tray.on('double-click', showMainWindow);
 }
@@ -388,6 +489,23 @@ ipcMain.on('mkw:track-state', (event, state) => {
 ipcMain.on('mkw:media-control', (event, action) => {
   if (isTrustedSender(event)) sendMediaAction(action);
 });
+ipcMain.on('mkw:island:seek', (event, seconds) => {
+  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0) return;
+  if (desktopSettings.islandPreview) {
+    previewOffset = Math.min(value, 217.9);
+    previewStartedAt = Date.now();
+    updateIslandVisibility();
+    return;
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('mkw:media-seek', Math.min(value, mediaState.duration || value));
+});
+ipcMain.on('mkw:media-volume-adjust', (event, delta) => {
+  if (!isTrustedSender(event)) return;
+  sendVolumeDelta(delta);
+});
 ipcMain.on('mkw:island:drag-start', (event) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
   desktopSettings.islandPosition = 'custom';
@@ -395,6 +513,7 @@ ipcMain.on('mkw:island:drag-start', (event) => {
 });
 ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? {
   ...desktopSettings,
+  desktopVersion: app.getVersion(),
   updateState: updater ? updater.getState() : null,
   discordState: { ...discordStatus }
 } : { ...DEFAULT_SETTINGS });
@@ -456,13 +575,7 @@ app.whenReady().then(() => {
   createMainWindow();
   createIslandWindow();
   createTray();
-  globalShortcut.register('MediaPlayPause', () => sendMediaAction('toggle'));
-  globalShortcut.register('MediaNextTrack', () => sendMediaAction('next'));
-  globalShortcut.register('MediaPreviousTrack', () => sendMediaAction('previous'));
-  globalShortcut.register('CommandOrControl+,', openSettingsWindow);
-  globalShortcut.register('Alt+Shift+Space', () => sendMediaAction('toggle'));
-  globalShortcut.register('Alt+Shift+Left', () => sendMediaAction('previous'));
-  globalShortcut.register('Alt+Shift+Right', () => sendMediaAction('next'));
+  registerGlobalShortcuts();
   screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());

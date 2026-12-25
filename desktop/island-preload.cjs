@@ -15,11 +15,12 @@ contextBridge.exposeInMainWorld('mkwIsland', {
     return () => ipcRenderer.removeListener('mkw:island:size', listener);
   },
   action: (name) => ipcRenderer.send('mkw:media-control', name),
+  seek: (seconds) => ipcRenderer.send('mkw:island:seek', seconds),
   dragStart: () => ipcRenderer.send('mkw:island:drag-start')
 });
 
 window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('pointerdown', (event) => {
-    if (!event.target.closest('button')) window.mkwIsland?.dragStart();
+    if (!event.target.closest('button, #timeline')) window.mkwIsland?.dragStart();
   }, true);
 });

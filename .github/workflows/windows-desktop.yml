@@ -44,9 +44,15 @@ jobs:
         run: |
           node --check main.cjs
           node --check preload.cjs
+          node --check island-preload.cjs
+          node --check settings-preload.cjs
           node --check discord.cjs
           node --check updater.cjs
           node --check prepare-icon.cjs
+          node --experimental-default-type=module --check ../src/js/app.js
+          node --experimental-default-type=module --check ../src/js/profile.js
+          node --experimental-default-type=module --check ../src/js/changelog.js
+          node --experimental-default-type=module --check ../src/js/player.js
 
       - name: Build installer
         working-directory: desktop
@@ -91,4 +97,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --notes "Windows 10/11 beta 0.3.0: автообновление, Discord Rich Presence с таймлайном трека и улучшенный системный остров."
+          gh release edit windows-beta --notes "Windows 10/11 beta 0.4.0: отдельные функции Windows, горячие клавиши, tray, уведомления, taskbar progress и собственный журнал изменений."
