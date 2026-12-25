@@ -29,6 +29,7 @@ let islandWindow = null;
 let settingsWindow = null;
 let tray = null;
 let quitting = false;
+let islandMoveTimer = null;
 let mediaState = { hasTrack: false, playing: false, title: '', artist: '', artwork: '' };
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
@@ -198,7 +199,8 @@ function createIslandWindow() {
     const [x, y] = islandWindow.getPosition();
     desktopSettings.islandX = x;
     desktopSettings.islandY = y;
-    persistSettings();
+    if (islandMoveTimer) clearTimeout(islandMoveTimer);
+    islandMoveTimer = setTimeout(() => { islandMoveTimer = null; persistSettings(); }, 180);
   });
   islandWindow.on('closed', () => { islandWindow = null; });
   islandWindow.webContents.on('did-finish-load', updateIslandVisibility);
