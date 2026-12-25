@@ -21,6 +21,7 @@ import { qualityMode, setQualityMode, qualityInfo, device, awake } from './quali
 import { feedbackCard } from './feedback.js';
 import { telemetryOn, setTelemetry, openTelemetryInfo } from './telemetry.js';
 import { isOwnerMe, openInbox, unreadCount } from './inbox.js';
+import { openDevPanel } from './onboarding.js';
 import { logOut, changePassword, changeNick, authErrorText } from './auth.js';
 import { connectionCountry } from './geo.js';
 import { goOffline, publishCard, publishProfile, myCard, getProfile, topListeners, hiddenFromBoard, setHidden, myUid } from './leaders.js';
@@ -1165,6 +1166,7 @@ export function buildProfile(nick) {
         row('Сменить пароль', '', chev(), openPasswordSheet, 'shield'),
         row('Выйти', '', h('span', { class: 'chev' }, icon('logout')), () => logOut())),
       isOwnerMe() ? group('Разработчик',
+        row('Посещения и опросы', 'Профили посетителей по дням и ответы на опрос', chev(), openDevPanel, 'chart'),
         row('Сообщения', 'Ошибки, оценки и статистика от слушателей', h('span', { class: 'ib-right' }, refs.inboxN = h('span', { class: 'ib-n', hidden: '' }), chev()), openInbox, 'chat')) : null),
     h('div', { class: 'ppane', 'data-pane': 'about', hidden: '' },
       // приложение: только версии приложения; список версий сайта — на сайте
