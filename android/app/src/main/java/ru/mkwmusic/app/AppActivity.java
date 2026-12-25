@@ -351,6 +351,7 @@ public class AppActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 pageReady = isOurs(url == null ? null : Uri.parse(url));
+                if (pageReady && refreshWebCacheForVersion(v)) return;
                 if (pageReady && !offlineShown && offline().online()) shell().saveIndex(SITE_ROOT);
                 if (pageReady) v.postDelayed(AppActivity.this::prefetchSite, 20000);
                 // токен уведомлений устройства — страница сохранит его в аккаунте, и звонки дойдут даже до закрытого MKW
@@ -1406,7 +1407,26 @@ public class AppActivity extends Activity {
     }
 
     private String startUrl(Intent intent) {
-        return HOME;
+        // Use a distinct navigation URL for each native/site build, bypassing older WebView page entries.
+        return HOME + "?mkwapp=" + Uri.encode(versionName()) + "&wv=" + Uri.encode(bundledVersion());
+    }
+
+    /** Clear only WebView HTTP resources once per shipped bundle; never touch auth, IndexedDB or localStorage. */
+    private boolean refreshWebCacheForVersion(WebView view) {
+        String bundle = bundledVersion();
+        if (bundle.isEmpty()) return false;
+        String stamp = versionName() + "/" + bundle;
+        if (stamp.equals(prefs().getString("web-cache-stamp", ""))) return false;
+        prefs().edit().putString("web-cache-stamp", stamp).apply();
+        try { view.clearCache(true); } catch (Exception e) { Log.w(TAG, "clear WebView cache", e); }
+        Log.i(TAG, "Refreshing WebView assets for " + stamp);
+        view.postDelayed(() -> {
+            if (web == view) {
+                try { view.loadUrl(startUrl(getIntent())); }
+                catch (Exception e) { Log.w(TAG, "reload fresh web shell", e); }
+            }
+        }, 120);
+        return true;
     }
 
     private static String clip(String s, int n) {
