@@ -65,37 +65,29 @@ fs.writeFileSync(target, sw);
 JS
   node --check "$D/mkw-newyear.js"
   node --check "$D/sw.js"
-  # Rewrite only the module URL, stopping at either kind of JavaScript/HTML quote.
+  # Replace a plain marker in the static loader; never rewrite or truncate HTML attributes.
   node - "$D/index.html" "$V" <<'JS'
 const fs = require('fs');
 const [file, version] = process.argv.slice(2);
 let html = fs.readFileSync(file, 'utf8');
-let changed = 0;
-html = html.replace(/mkw-newyear\.js\?v=[^'"]*/g, () => {
-  changed += 1;
-  return `mkw-newyear.js?v=${version}`;
-});
-if (!changed) throw new Error('MKW New Year module URL not found in HTML');
-fs.writeFileSync(file, html);
-JS
-  grep -q "mkw-newyear.js?v=$V" "$D/index.html"
-  # Guard the static Wrapped button against a truncated inline handler.
-  node - "$D/index.html" "$V" <<'JS'
-const fs = require('fs');
-const [file, version] = process.argv.slice(2);
-const html = fs.readFileSync(file, 'utf8');
+const marker = '__MKW_WRAPPED_VERSION__';
+const count = html.split(marker).length - 1;
+if (count !== 1) throw new Error('Expected exactly one Wrapped version marker, found ' + count);
+html = html.replace(marker, version);
 const start = html.indexOf('id="mkw-wrapped-open"');
-if (start < 0) throw new Error('Static MKW Wrapped button is missing');
-const end = html.indexOf('>', start);
-if (end < 0) throw new Error('MKW Wrapped button tag is incomplete');
-const tag = html.slice(start, end + 1);
-for (const required of [
-  `await import('./mkw-newyear.js?v=${version}')`,
-  'window.MKWOpenWrapped();',
-  'catch(e)',
-]) {
-  if (!tag.includes(required)) throw new Error('MKW Wrapped button handler is truncated: missing ' + required);
+const tagEnd = html.indexOf('>', start);
+if (start < 0 || tagEnd < 0) throw new Error('Static MKW Wrapped button is missing or incomplete');
+const tag = html.slice(start, tagEnd + 1);
+if (tag.includes('onclick=')) throw new Error('Wrapped button must not contain an inline handler');
+const loaderStart = html.indexOf("button.addEventListener('click'", tagEnd);
+const loaderEnd = html.indexOf('</script>', loaderStart);
+if (loaderStart < 0 || loaderEnd < 0) throw new Error('Wrapped click loader is missing');
+const loader = html.slice(loaderStart, loaderEnd);
+for (const required of ['await modulePromise;', 'window.MKWOpenWrapped();']) {
+  if (!loader.includes(required)) throw new Error('Wrapped loader is incomplete: missing ' + required);
 }
+if (!html.includes("./mkw-newyear.js?v=" + version)) throw new Error('Wrapped module version was not updated');
+fs.writeFileSync(file, html);
 JS
   cp -a "$D"/. "$ROOT"/
   echo "Published MKW Music $V to repository root."

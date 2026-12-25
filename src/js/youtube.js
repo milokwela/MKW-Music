@@ -1,6 +1,4 @@
 // Поиск видео на YouTube для трека и загрузка IFrame Player API.
-import { db } from './firebase.js';
-import { doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import { YOUTUBE_API_KEY } from './config.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 
@@ -79,73 +77,62 @@ export function canonKey(track) {
   if (k.length < 3) return '';
   return `k_${fnv(k, 0x811c9dc5)}${fnv(k, 0x2b992ddf)}`;
 }
-async function cacheGet(key) {
-  try { const snap = await getDoc(doc(db, 'trackCache', key)); return snap.exists() ? snap.data().youtubeId || null : null; } catch { return null; }
-}
-// записать выбор для всех; если кто-то успел раньше — берём его выбор, чтобы у всех было одинаково
-async function cachePut(key, id) {
-  try { await setDoc(doc(db, 'trackCache', key), { youtubeId: id, cachedAt: Date.now() }); return id; }
-  catch { return (await cacheGet(key)) || id; }
-}
-
-// Возвращает id видео (11 символов) или null.
+// YouTube ID кэшируется локально. Предварительная загрузка больше не обращается к Firestore.
+const findPending = new Map();
 export async function findYouTubeId(track) {
-  const m = loadMemo();
-  const ck = canonKey(track);
-  if (ck && m[ck]) return m[ck];
-  if (m[track.id] && !ck) return m[track.id];
-
-  // Общий кэш (выбор, одинаковый у всех) и поиск идут одновременно: раньше два чтения базы и поиск стояли в очереди,
-  // и новый трек «думал» лишние 1–2 секунды. Кэш важнее: если он ответил — берём его, поиск просто не пригодится.
-  if (m[track.id]) { if (ck) { m[ck] = m[track.id]; saveMemo(); cachePut(ck, m[track.id]); } return m[track.id]; }
-  const q = `${track.artist} - ${track.title}`;
-  const cached = Promise.all([ck ? cacheGet(ck) : null, cacheGet(track.id)]).then(([a, b]) => a || b || null).catch(() => null);
-  // поиск стартует с форой 250 мс: если кэш успел — лишнего запроса к серверу нет
-  let searchP = null;
-  const search = () => (searchP || (searchP = searchFree(q).catch(() => [])));
-  const fast = await Promise.race([cached, new Promise((r) => setTimeout(() => r(undefined), 250))]);
-  let hit = fast;
-  if (fast === undefined) { search(); hit = await Promise.race([cached, new Promise((r) => setTimeout(() => r(null), 2500))]); }
-  if (hit) { m[track.id] = hit; if (ck) { m[ck] = hit; cachePut(ck, hit); } saveMemo(); return hit; }
-  // 1) без ключа и без лимита: сервер MKW или зеркала
-  try {
-    const items = await search();
-    if (items.length) {
-      let id = pickFree(items, track);
-      // кэш мог ответить, пока шёл поиск — тогда берём общий выбор
-      const late = await Promise.race([cached, new Promise((r) => setTimeout(() => r(null), 0))]);
-      if (late) id = late; else if (ck) id = await Promise.race([cachePut(ck, id), new Promise((r) => setTimeout(() => r(id), 1200))]);
-      m[track.id] = id; if (ck) m[ck] = id; saveMemo();
-      setDoc(doc(db, 'trackCache', track.id), { youtubeId: id, cachedAt: Date.now() }).catch(() => {});
+  if (!track || !track.id || !track.title || !track.artist) return null;
+  const memo = loadMemo();
+  const canonical = canonKey(track);
+  const cached = (canonical && memo[canonical]) || memo[track.id];
+  if (cached) {
+    memo[track.id] = cached;
+    if (canonical) memo[canonical] = cached;
+    return cached;
+  }
+  const pendingKey = canonical || String(track.id);
+  if (findPending.has(pendingKey)) return findPending.get(pendingKey);
+  const task = (async () => {
+    const q = `${track.artist} - ${track.title}`;
+    const freeItems = await searchFree(q).catch(() => []);
+    if (freeItems.length) {
+      const id = pickFree(freeItems, track);
+      memo[track.id] = id;
+      if (canonical) memo[canonical] = id;
+      saveMemo();
       return id;
     }
-  } catch { /* дальше — ключ */ }
-  // 2) запасной путь: официальный API с ключом (100 единиц квоты за поиск)
-  if (!YOUTUBE_API_KEY || quotaOut) return null;
-  const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10'
-    + `&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) {
-      if (res.status === 403 || res.status === 429) quotaOut = true;
-      return null;
-    }
-    const data = await res.json();
-    const items = (data.items || []).filter((i) => i.id && i.id.videoId);
-    if (!items.length) return null;
-    let id = await pickBest(items, track);
-    if (ck) id = await cachePut(ck, id);
-    m[track.id] = id; if (ck) m[ck] = id;
-    saveMemo();
-    setDoc(doc(db, 'trackCache', track.id), { youtubeId: id, cachedAt: Date.now() }).catch(() => {});
-    return id;
-  } catch {
-    return null;
+    if (!YOUTUBE_API_KEY || quotaOut) return null;
+    const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10'
+      + `&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        if (res.status === 403 || res.status === 429) quotaOut = true;
+        return null;
+      }
+      const data = await res.json();
+      const items = (data.items || []).filter((item) => item.id && item.id.videoId);
+      if (!items.length) return null;
+      const id = await pickBest(items, track);
+      memo[track.id] = id;
+      if (canonical) memo[canonical] = id;
+      saveMemo();
+      return id;
+    } catch { return null; }
+  })();
+  findPending.set(pendingKey, task);
+  try { return await task; }
+  finally { findPending.delete(pendingKey); }
+}
+
+export async function prefetchYouTubeIds(tracks) {
+  const todo = (tracks || []).filter((track) => track && track.id && track.title && track.artist && !track.ytId && !peekYouTubeId(track)).slice(0, 6);
+  // Маленькие параллельные пачки не перегружают сеть и не блокируют отрисовку главной.
+  for (let i = 0; i < todo.length; i += 2) {
+    await Promise.allSettled(todo.slice(i, i + 2).map(findYouTubeId));
   }
 }
 
-// Из нескольких видео выбираем то, что точнее совпадает с треком: по длительности (тогда и текст идёт в такт),
-// «аудио»-версии и каналы «- Topic» лучше клипов с вступлениями; live / cover / remix — только если они в названии трека.
 const ISO = (d) => { const m = String(d || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
 async function pickBest(items, track) {
   let durs = {};

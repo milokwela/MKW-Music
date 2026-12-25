@@ -224,7 +224,7 @@ setTimeout(function(){var e=document.getElementById('mkw-splash');if(e){e.classL
             <b class="mkw-event-title">Итоги года 2026</b>
             <small class="mkw-event-subtitle">Твои треки, исполнители и музыкальные моменты за весь год</small>
           </div>
-          <button class="mkw-event-action" id="mkw-wrapped-open" type="button" aria-label="Открыть личные итоги MKW за 2026 год" onclick="(async()=>{try{if(typeof window.MKWOpenWrapped!=='function'){await import('./mkw-newyear.js?v=0.54.7');}if(typeof window.MKWOpenWrapped!=='function'){throw new Error(window.__mkwNewYearError||'Wrapped opener is not available');}window.MKWOpenWrapped();}catch(e){console.error('MKW Wrapped open failed',e);alert('Не удалось загрузить итоги. Проверь подключение и нажми ещё раз.');}})()">Открыть итоги</button>
+          <button class="mkw-event-action" id="mkw-wrapped-open" type="button" aria-label="Открыть личные итоги MKW за 2026 год" >Открыть итоги</button>
         </section>
       </div>
       <div id="friends-strip" hidden></div>
@@ -344,14 +344,45 @@ document.getElementById('bf-clr').onclick=function(){var go=function(){location.
 try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e){}},15000)})();
 </script>
 <script type="module" src="js/app.js?v=0.13.0"></script>
-<script type="module">
-/* Load the Wrapped controller immediately; its entry is already present in HTML. */
-import("./mkw-newyear.js?v=0.54.6").then(() => {
-  window.__mkwNewYearLoaded = true;
-}).catch((error) => {
-  window.__mkwNewYearError = String(error && (error.message || error));
-  console.error('MKW New Year module:', error);
-});
-</script>
+<script>
+(() => {
+  const button = document.getElementById('mkw-wrapped-open');
+  if (!button) return;
+  const moduleUrl = './mkw-newyear.js?v=__MKW_WRAPPED_VERSION__';
+  const loadModule = (retry = false) => import(retry ? moduleUrl + '&retry=' + Date.now() : moduleUrl);
+  let modulePromise = loadModule();
+  modulePromise.then(() => { window.__mkwNewYearLoaded = true; }).catch((error) => {
+    window.__mkwNewYearError = String(error && (error.message || error));
+    console.error('MKW New Year module:', error);
+  });
+  let busy = false;
+  button.addEventListener('click', async () => {
+    if (busy) return;
+    if (typeof window.MKWOpenWrapped === 'function') {
+      window.MKWOpenWrapped();
+      return;
+    }
+    busy = true;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Загружаем итоги…';
+    try {
+      if (!modulePromise) modulePromise = loadModule(true);
+      await modulePromise;
+      if (typeof window.MKWOpenWrapped !== 'function') throw new Error(window.__mkwNewYearError || 'Wrapped opener is not available');
+      window.MKWOpenWrapped();
+    } catch (error) {
+      modulePromise = null;
+      window.__mkwNewYearError = String(error && (error.message || error));
+      console.error('MKW Wrapped open failed:', error);
+      alert('Не удалось загрузить итоги. Проверь подключение и нажми ещё раз.');
+    } finally {
+      busy = false;
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
+})();
+</script></script>
 </body>
 </html>
