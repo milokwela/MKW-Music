@@ -8,6 +8,7 @@ on:
       - '.github/workflows/windows-desktop.yml'
       - 'src/js/app.js'
       - 'src/js/profile.js'
+      - 'src/js/player.js'
       - 'src/js/install.js'
   workflow_dispatch:
 
@@ -43,6 +44,8 @@ jobs:
         run: |
           node --check main.cjs
           node --check preload.cjs
+          node --check discord.cjs
+          node --check updater.cjs
           node --check prepare-icon.cjs
 
       - name: Build installer
@@ -56,6 +59,9 @@ jobs:
           $files = Get-ChildItem "dist/MKW-Music-Setup-*.exe"
           if (-not $files -or $files.Count -eq 0) {
             throw "NSIS installer was not produced."
+          }
+          if (-not (Test-Path "dist/latest.yml")) {
+            throw "Auto-update manifest latest.yml was not produced."
           }
           $files | ForEach-Object {
             Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
@@ -84,4 +90,5 @@ jobs:
               --prerelease \
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
-          gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe --clobber
+          gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
+          gh release edit windows-beta --notes "Windows 10/11 beta 0.3.0: автообновление, Discord Rich Presence с таймлайном трека и улучшенный системный остров."
