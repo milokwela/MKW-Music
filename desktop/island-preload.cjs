@@ -21,6 +21,6 @@ contextBridge.exposeInMainWorld('mkwIsland', {
 
 window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('pointerdown', (event) => {
-    if (!event.target.closest('button')) window.mkwIsland?.dragStart();
+    if (!event.target.closest('button, #timeline')) window.mkwIsland?.dragStart();
   }, true);
 });
