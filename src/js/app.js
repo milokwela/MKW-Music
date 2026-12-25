@@ -170,7 +170,7 @@ function onUser(user) {
     resetLibrary();
     showView('search');
     player.warmUp();
-    setTimeout(initHome, 1500);
+    initHome();
     offlineStart();
     setTimeout(startNotify, 2500);
     setTimeout(showIncoming, 600);
