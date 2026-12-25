@@ -91,4 +91,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --notes "Windows 10/11 beta 0.3.1: предпросмотр острова, перемотка мышью, компактное центрированное положение, улучшение Discord timeline."
+          gh release edit windows-beta --notes "Windows 10/11 beta 0.4.0: отдельные функции Windows, горячие клавиши, tray, уведомления, taskbar progress и собственный журнал изменений."
