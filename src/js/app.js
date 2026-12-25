@@ -235,6 +235,10 @@ function boot() {
   initSearch();
   initLibrary();
   initPlayerUI();
+  if (window.mkwDesktop?.onMediaSeek) window.mkwDesktop.onMediaSeek((seconds) => {
+    const value = Number(seconds);
+    if (Number.isFinite(value) && value >= 0) player.seek(value);
+  });
   initPlayer2();
   initOffline();
   initLyrics();
