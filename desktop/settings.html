@@ -48,6 +48,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 <div class="section">Системный остров</div>
 <div class="card">
   <div class="row"><div class="copy"><b>Показывать остров</b><small>Плавающее окно Windows с обложкой и управлением музыкой.</small></div><button class="switch" id="islandEnabled" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Предпросмотр острова</b><small>Показывает демонстрационный трек и перемотку, даже когда музыка не запущена.</small></div><button class="switch" id="islandPreview" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Показывать на паузе</b><small>По умолчанию появляется только при воспроизведении.</small></div><button class="switch" id="showWhenPaused" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Полоса времени</b><small>Время трека и прогресс прямо внутри острова.</small></div><button class="switch" id="showProgress" type="button" role="switch" aria-checked="true"><i></i></button></div>
   <div class="row"><div class="copy"><b>Расположение</b><small>Можно перетащить сам остров мышкой — положение сохранится.</small></div><select id="islandPosition"><option value="left">Слева сверху</option><option value="center">По центру сверху</option><option value="right">Справа сверху</option><option value="custom">Моё положение</option></select></div>
@@ -84,7 +85,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 <div id="status" role="status" aria-live="polite"></div>
 <div class="actions"><button class="btn" id="reset" type="button">Сбросить остров</button><button class="btn primary" id="done" type="button">Готово</button></div>
 <script>
-const toggleKeys=['islandEnabled','showWhenPaused','showProgress','discordEnabled','autoUpdate','autoStart','startMinimized'];
+const toggleKeys=['islandEnabled','islandPreview','showWhenPaused','showProgress','discordEnabled','autoUpdate','autoStart','startMinimized'];
 const selectKeys=['islandPosition','islandSize'];
 const state={};
 let saving=false;
@@ -131,7 +132,7 @@ document.getElementById('checkUpdates').addEventListener('click',async()=>{
 });
 document.getElementById('installUpdate').addEventListener('click',()=>window.mkwSettings.installUpdate());
 document.getElementById('reset').addEventListener('click',()=>save({
-  islandPosition:'center',islandX:null,islandY:null,islandSize:'regular',islandEnabled:true,showProgress:true
+  islandPosition:'center',islandX:null,islandY:null,islandSize:'regular',islandEnabled:true,islandPreview:false,showProgress:true
 }));
 document.getElementById('done').addEventListener('click',()=>window.mkwSettings.close());
 window.mkwSettings?.onChange(paint);
