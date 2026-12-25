@@ -1,6 +1,6 @@
 // Service Worker MKW Music: приложение открывается мгновенно и даже без сети.
 // HTML — сначала из сети (чтобы обновления приходили сразу), файлы с ?v= — из кэша (они не меняются).
-const CACHE = 'mkw-v0.54.4';
+const CACHE = 'mkw-v0.54.5';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
