@@ -18,6 +18,7 @@ const DISCORD_APPLICATION_ID = '1566880916784029786';
 
 const DEFAULT_SETTINGS = Object.freeze({
   islandEnabled: true,
+  islandPreview: false,
   showWhenPaused: false,
   showProgress: true,
   islandSize: 'regular',
@@ -67,6 +68,7 @@ function settingsPath() { return path.join(app.getPath('userData'), 'desktop-set
 function normalizeSettings(input = {}) {
   const next = { ...DEFAULT_SETTINGS };
   if (typeof input.islandEnabled === 'boolean') next.islandEnabled = input.islandEnabled;
+  if (typeof input.islandPreview === 'boolean') next.islandPreview = input.islandPreview;
   if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
   if (typeof input.showProgress === 'boolean') next.showProgress = input.showProgress;
   if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
@@ -114,9 +116,9 @@ function showMainWindow() {
 }
 
 function islandDimensions() {
-  if (desktopSettings.islandSize === 'compact') return { width: 360, height: 86 };
-  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 106 };
-  return { width: 460, height: 96 };
+  if (desktopSettings.islandSize === 'compact') return { width: 340, height: 70 };
+  if (desktopSettings.islandSize === 'wide') return { width: 500, height: 82 };
+  return { width: 420, height: 76 };
 }
 
 function islandBounds() {
@@ -125,7 +127,7 @@ function islandBounds() {
   const area = screen.getDisplayMatching(reference).workArea;
   const width = Math.min(size.width, area.width - 24);
   let x = area.x + Math.round((area.width - width) / 2);
-  let y = area.y + 16;
+  let y = area.y + 8;
   if (desktopSettings.islandPosition === 'left') x = area.x + 16;
   if (desktopSettings.islandPosition === 'right') x = area.x + area.width - width - 16;
   if (desktopSettings.islandPosition === 'custom' && Number.isFinite(desktopSettings.islandX) && Number.isFinite(desktopSettings.islandY)) {
@@ -142,8 +144,19 @@ function resizeIsland() {
   islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
 }
 
+function islandDisplayState() {
+  if (desktopSettings.islandPreview) return {
+    hasTrack: true, trackId: 'mkw-preview', playing: true,
+    title: 'Ночной город', artist: 'MKW Music · Предпросмотр', artwork: '',
+    time: 74, duration: 218, showProgress: true, preview: true
+  };
+  return { ...mediaState, showProgress: desktopSettings.showProgress, preview: false };
+}
+
 function shouldShowIsland() {
-  if (!desktopSettings.islandEnabled || !mediaState.hasTrack) return false;
+  if (!desktopSettings.islandEnabled) return false;
+  if (desktopSettings.islandPreview) return true;
+  if (!mediaState.hasTrack) return false;
   return mediaState.playing || desktopSettings.showWhenPaused;
 }
 
@@ -151,7 +164,7 @@ function updateIslandVisibility() {
   if (!islandWindow || islandWindow.isDestroyed()) return;
   if (!shouldShowIsland()) { islandWindow.hide(); return; }
   resizeIsland();
-  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
+  if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', islandDisplayState());
   islandWindow.setAlwaysOnTop(true, 'floating', 1);
   if (!islandWindow.isVisible()) islandWindow.showInactive();
 }
@@ -174,7 +187,7 @@ function updateMediaState(input = {}) {
   const visible = shouldShowIsland();
   if (visible !== wasVisible) updateIslandVisibility();
   else if (visible && !islandWindow.webContents.isLoading()) {
-    islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
+    islandWindow.webContents.send('mkw:island:state', islandDisplayState());
   }
 }
 
@@ -387,6 +400,12 @@ ipcMain.on('mkw:track-state', (event, state) => {
 });
 ipcMain.on('mkw:media-control', (event, action) => {
   if (isTrustedSender(event)) sendMediaAction(action);
+});
+ipcMain.on('mkw:island:seek', (event, seconds) => {
+  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0 || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('mkw:media-seek', Math.min(value, mediaState.duration || value));
 });
 ipcMain.on('mkw:island:drag-start', (event) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
