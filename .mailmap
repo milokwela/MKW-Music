@@ -1,0 +1,3 @@
+# Normalize Claude co-author trailers to the repository owner's GitHub identity.
+# This changes contributor attribution without rewriting commits or file contents.
+MiloKwel <milokwela@gmail.com> Claude <noreply@anthropic.com>
