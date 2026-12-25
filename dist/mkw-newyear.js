@@ -6,9 +6,9 @@ import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js?v=0.54.2';
+import { firebaseConfig } from './firebase-config.js?v=0.54.3';
 
-import { RECOGNIZE_URL } from './shazam-config.js?v=0.54.2';
+import { RECOGNIZE_URL } from './shazam-config.js?v=0.54.3';
 
 const app = getApps().find((item) => item.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -325,17 +325,35 @@ async function collectYear(uid) {
   const clean = rows.filter((t) => Number.isFinite(Number(t.playedAt)) && t.title && t.artist);
   const tracks = new Map(), artists = new Map(), months = Array(12).fill(0), parts = [0, 0, 0, 0];
   for (const t of clean) {
-    const key = `${safeText(t.artist, 120)}|${safeText(t.title, 160)}`;
-    tracks.set(key, (tracks.get(key) || 0) + 1);
+    const key = safeText(t.artist, 120) + '|' + safeText(t.title, 160);
+    const track = tracks.get(key) || { count: 0, sample: t };
+    track.count += 1;
+    if (!track.sample?.artwork && t.artwork) track.sample = t;
+    tracks.set(key, track);
     const artistParts = safeText(t.artist, 160).split(/\s*(?:,|;| feat\.? | ft\.? | & | x )\s*/i).filter(Boolean);
-    for (const a of artistParts) artists.set(a, (artists.get(a) || 0) + 1);
+    for (const a of artistParts) {
+      const artist = artists.get(a) || { name: a, count: 0 };
+      artist.count += 1;
+      artists.set(a, artist);
+    }
     const d = new Date(Number(t.playedAt));
     months[d.getMonth()] += 1;
     const h = d.getHours();
     parts[h < 6 ? 0 : h < 12 ? 1 : h < 18 ? 2 : 3] += 1;
   }
-  const topTrack = [...tracks.entries()].sort((a, b) => b[1] - a[1])[0];
-  const topArtist = [...artists.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topTracks = [...tracks.entries()]
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, 5)
+    .map(([key, item]) => ({
+      key,
+      count: item.count,
+      title: safeText(item.sample?.title || key.split('|').slice(1).join('|'), 160),
+      artist: safeText(item.sample?.artist || key.split('|')[0], 120),
+      artwork: typeof item.sample?.artwork === 'string' ? item.sample.artwork : '',
+    }));
+  const topArtists = [...artists.values()].sort((a, b) => b.count - a.count).slice(0, 5);
+  const topTrack = topTracks[0] || null;
+  const topArtist = topArtists[0] || null;
   const monthNames = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
   const bestMonth = months.indexOf(Math.max(0, ...months));
   const partNames = ['ночью', 'утром', 'днём', 'вечером'];
@@ -343,36 +361,92 @@ async function collectYear(uid) {
   try {
     const diary = JSON.parse(localStorage.getItem('mkw.diary') || '{}');
     for (const [day, sec] of Object.entries(diary)) {
-      if (day >= `${YEAR}-01-01` && day <= `${YEAR}-12-31`) localSeconds += Math.max(0, Number(sec) || 0);
+      if (day >= YEAR + '-01-01' && day <= YEAR + '-12-31') localSeconds += Math.max(0, Number(sec) || 0);
     }
   } catch { /* local listening diary is optional */ }
   return {
-    year: YEAR,
-    plays: clean.length,
-    uniqueTracks: tracks.size,
-    uniqueArtists: artists.size,
-    topTrack: topTrack ? { key: topTrack[0], count: topTrack[1] } : null,
-    topArtist: topArtist ? { name: topArtist[0], count: topArtist[1] } : null,
+    year: YEAR, plays: clean.length, uniqueTracks: tracks.size, uniqueArtists: artists.size,
+    topTrack, topTracks, topArtist, topArtists, months, parts,
     bestMonth: clean.length ? monthNames[bestMonth] : '—',
     bestPart: clean.length ? partNames[parts.indexOf(Math.max(...parts))] : '—',
-    localSeconds,
-    start, end,
+    localSeconds, start, end,
   };
+}
+
+async function loadWrappedArtistImages(data) {
+  if (!mkwWorker || !data?.topArtists?.length) return;
+  await Promise.all(data.topArtists.slice(0, 5).map(async (artist) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const response = await nativeFetch(mkwWorker + '/artist?name=' + encodeURIComponent(artist.name), { signal: controller.signal });
+      if (!response.ok) return;
+      const info = await response.json();
+      const picture = info && (info.picture || info.picture_xl);
+      if (typeof picture === 'string' && /^https?:\/\//i.test(picture)) artist.picture = picture;
+    } catch { /* album art remains as a visual fallback */ }
+    finally { clearTimeout(timeout); }
+  }));
 }
 
 function buildWrappedSlides(d) {
   const time = d.localSeconds > 0
-    ? `${Math.floor(d.localSeconds / 3600)} ч ${Math.floor(d.localSeconds % 3600 / 60)} мин`
+    ? Math.floor(d.localSeconds / 3600) + ' ч ' + Math.floor(d.localSeconds % 3600 / 60) + ' мин'
     : 'пока нет данных';
+  const topTrack = d.topTrack, topArtist = d.topArtist;
+  const monthLabels = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
   return [
-    { eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так', value: d.plays.toLocaleString('ru-RU'), caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW' },
-    { eyebrow: 'ВРЕМЯ В МУЗЫКЕ', title: d.localSeconds ? 'Сколько времени ты был с музыкой' : 'Музыкальное время', value: time, caption: d.localSeconds ? 'По дневнику прослушивания на этом устройстве' : 'На этом устройстве дневник времени за год не сохранился; не будем придумывать цифры.' },
-    { eyebrow: 'ТВОЙ ИСПОЛНИТЕЛЬ', title: 'Чаще всего звучал', value: d.topArtist?.name || 'Пока без лидера', caption: d.topArtist ? `${d.topArtist.count} ${plural(d.topArtist.count, 'включение', 'включения', 'включений')}` : 'В истории пока мало данных' },
-    { eyebrow: 'ТВОЙ ТРЕК', title: 'Песня, к которой ты возвращался', value: d.topTrack?.key.split('|')[1] || 'Пока без лидера', caption: d.topTrack ? `${d.topTrack.key.split('|')[0]} · ${d.topTrack.count} ${plural(d.topTrack.count, 'раз', 'раза', 'раз')}` : 'В истории пока мало данных' },
-    { eyebrow: 'ТВОИ ОТКРЫТИЯ', title: 'Разнообразие твоего года', value: d.uniqueArtists.toLocaleString('ru-RU'), caption: `${plural(d.uniqueArtists, 'исполнитель', 'исполнителя', 'исполнителей')} · ${d.uniqueTracks} разных треков` },
-    { eyebrow: 'ТВОЙ РИТМ', title: 'Твоя музыкальная привычка', value: d.bestPart, caption: `Самый активный месяц — ${d.bestMonth}. Спасибо, что был с MKW.` },
+    {
+      type: 'intro',
+      images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 4),
+      eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так',
+      value: d.plays.toLocaleString('ru-RU'),
+      caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW',
+    },
+    {
+      type: 'track', image: topTrack?.artwork,
+      eyebrow: 'ТВОЙ ТРЕК ГОДА', title: 'К этой песне ты возвращался чаще всего',
+      value: topTrack?.title || 'Пока без лидера',
+      caption: topTrack ? topTrack.artist + ' · ' + topTrack.count + ' ' + plural(topTrack.count, 'раз', 'раза', 'раз') : 'В истории пока мало данных',
+    },
+    {
+      type: 'artist', image: topArtist?.picture || topTrack?.artwork, imageShape: 'circle',
+      eyebrow: 'ТВОЙ ИСПОЛНИТЕЛЬ', title: 'Чаще всего звучал',
+      value: topArtist?.name || 'Пока без лидера',
+      caption: topArtist ? topArtist.count + ' ' + plural(topArtist.count, 'включение', 'включения', 'включений') : 'В истории пока мало данных',
+    },
+    {
+      type: 'tracks', eyebrow: 'ТВОЙ ПЛЕЙЛИСТ',
+      title: 'Пять треков, которые ты выбирал чаще',
+      value: (d.topTracks || []).length + ' любимых',
+      caption: 'Твой личный топ по истории прослушиваний',
+      tracks: d.topTracks || [],
+    },
+    {
+      type: 'months', eyebrow: 'МУЗЫКАЛЬНЫЙ ГОД',
+      title: 'Как звучали твои месяцы',
+      value: d.plays.toLocaleString('ru-RU'),
+      caption: 'Больше всего музыки — в ' + d.bestMonth + '.',
+      chart: d.months || Array(12).fill(0), monthLabels,
+    },
+    {
+      type: 'discovery',
+      images: (d.topArtists || []).slice(0, 3).map((a) => a.picture || d.topTrack?.artwork).filter(Boolean),
+      eyebrow: 'ТВОИ ОТКРЫТИЯ', title: 'Сколько разной музыки было рядом',
+      value: d.uniqueArtists.toLocaleString('ru-RU'),
+      caption: plural(d.uniqueArtists, 'исполнитель', 'исполнителя', 'исполнителей') + ' и ' + d.uniqueTracks + ' разных треков в твоей истории.',
+    },
+    {
+      type: 'final',
+      images: (d.topTracks || []).slice(0, 3).map((t) => t.artwork).filter(Boolean),
+      eyebrow: 'MKW · WRAPPED 2026',
+      title: 'Спасибо, что этот год звучал вместе с нами',
+      value: time,
+      caption: 'Твой ритм — чаще всего ' + d.bestPart + '. До новых музыкальных открытий!',
+    },
   ];
 }
+
 let storyTimer = 0, storyIndex = 0, currentSlides = [], storyRoot = null;
 function closeWrapped() {
   clearInterval(storyTimer); storyTimer = 0;
@@ -398,6 +472,7 @@ function openWrapped() {
   (async () => {
     try {
       const data = await collectYear(signedUser.uid);
+      await loadWrappedArtistImages(data);
       currentSlides = buildWrappedSlides(data);
       storyRoot.querySelector('.mkw-wrapped-loading')?.remove();
       const stage = el('div', 'mkw-wrapped-stage');
@@ -435,13 +510,59 @@ function showSlide(index) {
   const stage = $('.mkw-wrapped-stage', storyRoot);
   if (!stage) return;
   const s = currentSlides[index];
-  stage.replaceChildren(
+  const content = [];
+  const validImage = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
+  const images = (s.images || []).filter(validImage).slice(0, 4);
+  if (images.length) {
+    const row = el('div', 'mkw-wrapped-art-row');
+    images.forEach((src) => {
+      const image = el('img', 'mkw-wrapped-art-tile');
+      image.src = src; image.alt = ''; image.loading = 'eager'; image.referrerPolicy = 'no-referrer';
+      row.append(image);
+    });
+    content.push(row);
+  } else if (validImage(s.image)) {
+    const image = el('img', 'mkw-wrapped-art' + (s.imageShape === 'circle' ? ' circle' : ''));
+    image.src = s.image; image.alt = ''; image.loading = 'eager'; image.referrerPolicy = 'no-referrer';
+    content.push(image);
+  }
+  content.push(
     el('div', 'mkw-wrapped-eyebrow', s.eyebrow),
     el('div', 'mkw-wrapped-title', s.title),
     el('div', 'mkw-wrapped-value', s.value),
     el('div', 'mkw-wrapped-caption', s.caption),
-    el('div', 'mkw-wrapped-brand', 'MKW ✦ 2026'),
   );
+  if (Array.isArray(s.tracks) && s.tracks.length) {
+    const list = el('div', 'mkw-wrapped-track-list');
+    s.tracks.forEach((track, rank) => {
+      const row = el('div', 'mkw-wrapped-track-row');
+      if (validImage(track.artwork)) {
+        const image = el('img', 'mkw-wrapped-track-cover');
+        image.src = track.artwork; image.alt = ''; image.loading = 'eager';
+        row.append(image);
+      } else row.append(el('span', 'mkw-wrapped-track-rank', String(rank + 1)));
+      const meta = el('span', 'mkw-wrapped-track-meta');
+      meta.append(el('b', '', track.title), el('small', '', track.artist));
+      row.append(meta, el('b', 'mkw-wrapped-track-count', track.count + '×'));
+      list.append(row);
+    });
+    content.push(list);
+  }
+  if (Array.isArray(s.chart)) {
+    const chart = el('div', 'mkw-wrapped-month-chart');
+    const max = Math.max(1, ...s.chart);
+    s.chart.forEach((count, i) => {
+      const item = el('div', 'mkw-wrapped-month-item');
+      const bar = el('i', 'mkw-wrapped-month-bar');
+      bar.style.height = Math.max(5, Math.round((count / max) * 100)) + '%';
+      item.append(bar, el('small', '', s.monthLabels?.[i] || ''));
+      chart.append(item);
+    });
+    content.push(chart);
+  }
+  content.push(el('div', 'mkw-wrapped-brand', 'MKW ✦ 2026'));
+  stage.dataset.kind = s.type || '';
+  stage.replaceChildren(...content);
   [...$('.mkw-wrapped-bars', storyRoot).children].forEach((b, i) => {
     b.classList.toggle('done', i < index);
     b.classList.toggle('active', i === index);
@@ -450,6 +571,18 @@ function showSlide(index) {
   if (storyIndex < currentSlides.length - 1) {
     storyTimer = setTimeout(() => showSlide(storyIndex + 1), 8000);
   }
+}
+
+function loadWrappedCanvasImage(src) {
+  return new Promise((resolve) => {
+    if (typeof src !== 'string' || !/^https?:\/\//i.test(src)) { resolve(null); return; }
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = src;
+    setTimeout(() => resolve(null), 5000);
+  });
 }
 
 async function shareWrapped(d) {
@@ -473,6 +606,11 @@ async function shareWrapped(d) {
   ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
   ctx.font = '900 82px system-ui'; ctx.fillText('MKW', 540, 180);
   ctx.font = '700 52px system-ui'; ctx.fillText('WRAPPED 2026', 540, 280);
+  const cover = await loadWrappedCanvasImage(d.topTrack?.artwork || d.topArtist?.picture);
+  if (cover) {
+    ctx.save(); ctx.beginPath(); ctx.roundRect(365, 330, 350, 350, 36); ctx.clip();
+    ctx.drawImage(cover, 365, 330, 350, 350); ctx.restore();
+  }
   const rows = [
     ['Включений', String(d.plays)],
     ['Разных треков', String(d.uniqueTracks)],
@@ -482,7 +620,7 @@ async function shareWrapped(d) {
     ['Время на устройстве', d.localSeconds ? `${Math.floor(d.localSeconds / 3600)} ч` : 'нет данных'],
   ];
   rows.forEach(([label, val], i) => {
-    const y = 470 + i * 190;
+    const y = 760 + i * 155;
     ctx.fillStyle = 'rgba(255,255,255,.085)';
     ctx.beginPath(); ctx.roundRect(110, y - 82, 860, 132, 28); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = '500 34px system-ui'; ctx.textAlign = 'left'; ctx.fillText(label, 158, y - 18);
