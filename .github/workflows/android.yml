@@ -22,7 +22,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk
+  group: mkw-android-release
   cancel-in-progress: false
 
 jobs:
