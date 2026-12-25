@@ -21,7 +21,7 @@ const mkwSearchCache = new Map();
 const mkwSearchPending = new Map();
 const mkwWorker = String(RECOGNIZE_URL || '').replace(/\/$/, '');
 const DEVICE_OPEN = (() => {
-  const nativeApp = /MKWApp\\//.test(navigator.userAgent || '');
+  const nativeApp = /MKWApp\//.test(navigator.userAgent || '');
   const place = nativeApp ? 'приложение' : 'сайт';
   const key = nativeApp ? 'mkw.opens.native.v1' : 'mkw.opens.site.v1';
   try {
@@ -511,7 +511,7 @@ function showSlide(index) {
   if (!stage) return;
   const s = currentSlides[index];
   const content = [];
-  const validImage = (u) => typeof u === 'string' && /^https?:\\/\\//i.test(u);
+  const validImage = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
   const images = (s.images || []).filter(validImage).slice(0, 4);
   if (images.length) {
     const row = el('div', 'mkw-wrapped-art-row');
@@ -630,7 +630,7 @@ async function shareWrapped(d) {
   const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1920;
   const ctx = canvas.getContext('2d'); if (!ctx) return;
   const cs = getComputedStyle(document.documentElement);
-  const hueMatch = /hsl\\(\\s*([\\d.]+)/i.exec(cs.getPropertyValue('--primary'));
+  const hueMatch = /hsl\(\s*([\d.]+)/i.exec(cs.getPropertyValue('--primary'));
   const hue = hueMatch ? Number(hueMatch[1]) : 330;
   const bg = ctx.createLinearGradient(0, 0, 1080, 1920);
   bg.addColorStop(0, 'hsl(' + hue + ' 24% 17%)'); bg.addColorStop(.58, 'hsl(' + hue + ' 23% 10%)'); bg.addColorStop(1, '#100b10');
