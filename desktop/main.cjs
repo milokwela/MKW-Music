@@ -84,8 +84,8 @@ function loadDesktopSettings() {
   try { desktopSettings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), 'utf8'))); }
   catch { desktopSettings = { ...DEFAULT_SETTINGS }; }
   const loginSettings = app.getLoginItemSettings();
-  launchHidden = Boolean(loginSettings.wasOpenedAtLogin && desktopSettings.startMinimized);
-  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
+  launchHidden = Boolean(process.argv.includes('--hidden') || (loginSettings.wasOpenedAtLogin && desktopSettings.startMinimized));
+  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart, args: desktopSettings.startMinimized ? ['--hidden'] : [] });
 }
 
 function persistSettings() {
@@ -157,6 +157,7 @@ function updateIslandVisibility() {
 }
 
 function updateMediaState(input = {}) {
+  const wasVisible = shouldShowIsland();
   const num = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   mediaState = {
     hasTrack: input.hasTrack === true,
@@ -169,7 +170,12 @@ function updateMediaState(input = {}) {
     duration: num(input.duration)
   };
   if (discordPresence) discordPresence.update(mediaState);
-  if (islandWindow && !islandWindow.isDestroyed()) updateIslandVisibility();
+  if (!islandWindow || islandWindow.isDestroyed()) return;
+  const visible = shouldShowIsland();
+  if (visible !== wasVisible) updateIslandVisibility();
+  else if (visible && !islandWindow.webContents.isLoading()) {
+    islandWindow.webContents.send('mkw:island:state', { ...mediaState, showProgress: desktopSettings.showProgress });
+  }
 }
 
 function applySettings(patch) {
@@ -181,7 +187,7 @@ function applySettings(patch) {
   }
   const previous = desktopSettings;
   desktopSettings = normalizeSettings({ ...desktopSettings, ...safePatch });
-  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart });
+  app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart, args: desktopSettings.startMinimized ? ['--hidden'] : [] });
   if (discordPresence && previous.discordEnabled !== desktopSettings.discordEnabled) {
     discordPresence.setEnabled(desktopSettings.discordEnabled);
   }
