@@ -53,10 +53,19 @@ node --check $D/app.js && echo "bundle ok: $(wc -c < $D/app.js) js, $(wc -c < $D
 # The root index.html is the actual public entry point. Keep it in sync with src/
 # so the bundled app, winter event module, icons and service-worker cache deploy together.
 if [ -z "${OUT:-}" ]; then
-  sed -E "s/(const CACHE = 'mkw-v)[^']+/\\1$V'/" "$ROOT/sw.js" > "$D/sw.js"
+  node - "$ROOT/sw.js" "$D/sw.js" "$V" <<'JS'
+const fs = require('fs');
+const [source, target, version] = process.argv.slice(2);
+let sw = fs.readFileSync(source, 'utf8');
+if (!/const CACHE = 'mkw-v[^']+';/.test(sw)) {
+  throw new Error('Service Worker cache key not found');
+}
+sw = sw.replace(/const CACHE = 'mkw-v[^']+';/, `const CACHE = 'mkw-v${version}';`);
+fs.writeFileSync(target, sw);
+JS
   node --check "$D/mkw-newyear.js"
   node --check "$D/sw.js"
-  grep -q "mkw-newyear.js?v=0.54.0" "$D/index.html"
+  grep -q "mkw-newyear.js?v=$V" "$D/index.html"
   cp -a "$D"/. "$ROOT"/
   echo "Published MKW Music $V to repository root."
 fi
