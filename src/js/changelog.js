@@ -1,8 +1,18 @@
 // История версий. Новые записи добавляйте сверху.
-export const VERSION = '0.55.2';
+export const VERSION = '0.55.3';
 export const STAGE = 'beta';
 
 export const CHANGELOG = [
+  {
+    version: '0.55.3',
+    date: '26 декабря 2026',
+    text: 'Исправлено открытие итогов года и область правил Firestore.',
+    new: [],
+    fixed: [
+      'Исправлен некорректный RegExp, из-за которого Wrapped не загружался вообще',
+      'Правило futurePasses возвращено внутрь match /databases/{database}/documents',
+    ],
+  },
   {
     version: '0.55.2',
     date: '26 декабря 2026',
