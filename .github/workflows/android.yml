@@ -15,7 +15,7 @@ name: Android APK
 on:
   push:
     branches: [main, 'apk/**']
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'src/**', 'scripts/build.sh', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -55,14 +55,20 @@ jobs:
           echo "name=$V" >> "$GITHUB_OUTPUT"
           echo "Версия приложения: $V, сборка #${{ github.run_number }}"
 
-      - name: Картинки и код MKW внутрь приложения
+      - name: Собрать актуальный веб-код и положить в Android
         run: |
+          V=$(node -e "const fs=require('fs');const s=fs.readFileSync('src/js/changelog.js','utf8');const m=s.match(/export const VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
+          WEB="$RUNNER_TEMP/mkw-web"
+          OUT="$WEB" bash scripts/build.sh "$V"
           mkdir -p android/app/src/main/assets/site
           cp mkw-*.webp appicon-*.webp android/app/src/main/assets/site/
-          # The event module is sourced from src/; keep its Firebase config modules beside it for offline WebView use.
-          cp src/mkw-newyear.js firebase-config.js shazam-config.js android/app/src/main/assets/site/
-          # код сайта текущей версии — приложение открывается, не дожидаясь сети (новые версии сайта подтянутся сами)
-          cp app.js app.css version.json android/app/src/main/assets/site/
+          # Keep the seasonal event module and its config modules beside the offline WebView bundle.
+          cp "$WEB/mkw-newyear.js" firebase-config.js shazam-config.js android/app/src/main/assets/site/
+          # Bundle is built from src/ in this same workflow, so it cannot lag behind a parallel Pages build.
+          cp "$WEB/app.js" "$WEB/app.css" "$WEB/version.json" android/app/src/main/assets/site/
+          node --check android/app/src/main/assets/site/mkw-newyear.js
+          node --check android/app/src/main/assets/site/app.js
+          cat android/app/src/main/assets/site/version.json
           du -sh android/app/src/main/assets/site
 
       - name: Ключ подписи из кэша
