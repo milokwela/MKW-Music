@@ -424,3 +424,64 @@ body:has(#user-page.over-chat.open) #dock { z-index: 67; }
 @media (prefers-reduced-motion: reduce) {
   .mkw-event-card, .mkw-wrapped-stage { scroll-behavior: auto; }
 }
+
+
+/* MKW Wrapped 2026 — artwork, mini playlist and month-by-month listening chart */
+.mkw-wrapped-stage[data-kind="track"],
+.mkw-wrapped-stage[data-kind="artist"] {
+  background:
+    radial-gradient(ellipse at 50% 12%, color-mix(in srgb, var(--primary) 36%, transparent), transparent 58%),
+    linear-gradient(155deg, color-mix(in srgb, var(--surface-high) 68%, var(--primary) 32%), var(--surface));
+}
+.mkw-wrapped-art {
+  display: block; width: clamp(150px, 42vw, 248px); aspect-ratio: 1; flex: none;
+  object-fit: cover; border-radius: 26px; border: 1px solid rgba(255,255,255,.18);
+  box-shadow: 0 18px 48px rgba(0,0,0,.32), 0 0 34px color-mix(in srgb, var(--primary) 24%, transparent);
+}
+.mkw-wrapped-art.circle { width: clamp(148px, 39vw, 220px); border-radius: 50%; }
+.mkw-wrapped-art-row { display: flex; align-items: center; justify-content: center; gap: clamp(7px, 2vw, 14px); width: 100%; margin: 4px 0 8px; }
+.mkw-wrapped-art-tile {
+  width: min(23vw, 116px); aspect-ratio: 1; object-fit: cover; border-radius: 17px;
+  border: 1px solid rgba(255,255,255,.16); box-shadow: 0 10px 24px rgba(0,0,0,.28);
+}
+.mkw-wrapped-art-tile:nth-child(2) { transform: translateY(-13px) rotate(-2deg); }
+.mkw-wrapped-art-tile:nth-child(3) { transform: translateY(8px) rotate(2deg); }
+.mkw-wrapped-art-tile:nth-child(4) { transform: translateY(-6px) rotate(3deg); }
+.mkw-wrapped-track-list { display: grid; width: min(100%, 410px); gap: 8px; margin-top: 2px; }
+.mkw-wrapped-track-row {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 10px;
+  border-radius: 16px; background: color-mix(in srgb, var(--on-bg) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--outline) 18%, transparent); text-align: left;
+}
+.mkw-wrapped-track-cover { width: 42px; height: 42px; flex: none; object-fit: cover; border-radius: 10px; }
+.mkw-wrapped-track-rank {
+  display: grid; place-items: center; width: 42px; height: 42px; flex: none;
+  border-radius: 10px; background: color-mix(in srgb, var(--primary) 20%, transparent); font-weight: 900;
+}
+.mkw-wrapped-track-meta { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.mkw-wrapped-track-meta b, .mkw-wrapped-track-meta small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mkw-wrapped-track-meta b { font-size: 13px; font-weight: 850; }
+.mkw-wrapped-track-meta small { color: var(--on-surface-var); font-size: 11px; }
+.mkw-wrapped-track-count { flex: none; color: var(--primary); font-size: 13px; }
+.mkw-wrapped-month-chart {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end;
+  width: min(100%, 440px); height: 128px; gap: clamp(2px, .7vw, 6px); padding: 10px 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--on-bg) 22%, transparent);
+}
+.mkw-wrapped-month-item { display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 7px; height: 100%; min-width: 0; }
+.mkw-wrapped-month-bar {
+  display: block; width: 100%; min-height: 5px; border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(180deg, var(--primary), color-mix(in srgb, var(--primary) 34%, #8c62ff));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--primary) 23%, transparent);
+  animation: mkwWrappedRise .65s cubic-bezier(.2,.8,.2,1) both; transform-origin: bottom;
+}
+.mkw-wrapped-month-item small { color: var(--on-surface-var); font-size: 8px; font-weight: 850; letter-spacing: .02em; }
+@keyframes mkwWrappedRise { from { transform: scaleY(.08); opacity: .35; } to { transform: scaleY(1); opacity: 1; } }
+@media (max-width: 560px) {
+  .mkw-wrapped-stage { gap: 13px; }
+  .mkw-wrapped-art { width: clamp(138px, 39vw, 190px); border-radius: 22px; }
+  .mkw-wrapped-art.circle { width: clamp(136px, 37vw, 182px); }
+  .mkw-wrapped-track-list { gap: 6px; }
+  .mkw-wrapped-track-row { padding: 6px 8px; }
+  .mkw-wrapped-month-chart { height: 112px; gap: 2px; }
+}
