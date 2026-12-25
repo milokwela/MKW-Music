@@ -8,7 +8,7 @@ cd "$ROOT/src"
 rm -rf "$D" && mkdir -p "$D"
 cp css/*.css js/*.js assets/*.png assets/*.jpg assets/*.svg assets/*.webp manifest.webmanifest firestore.rules $D/
 cp "$ROOT/src/mkw-newyear.js" "$D/mkw-newyear.js"
-sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g; s#mkw-newyear.js?v=[^\\x27\\x22]*#mkw-newyear.js?v=$V#g" > $D/index.html
+sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g" > $D/index.html
 cd $D
 sed -i 's#assets/##g' manifest.webmanifest *.js
 sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g" *.js
@@ -65,8 +65,21 @@ fs.writeFileSync(target, sw);
 JS
   node --check "$D/mkw-newyear.js"
   node --check "$D/sw.js"
+  # Rewrite only the module URL, stopping at either kind of JavaScript/HTML quote.
+  node - "$D/index.html" "$V" <<'JS'
+const fs = require('fs');
+const [file, version] = process.argv.slice(2);
+let html = fs.readFileSync(file, 'utf8');
+let changed = 0;
+html = html.replace(/mkw-newyear\\.js\\?v=[^'"]*/g, () => {
+  changed += 1;
+  return `mkw-newyear.js?v=${version}`;
+});
+if (!changed) throw new Error('MKW New Year module URL not found in HTML');
+fs.writeFileSync(file, html);
+JS
   grep -q "mkw-newyear.js?v=$V" "$D/index.html"
-  # Guard the static Wrapped button against sed truncating its inline handler.
+  # Guard the static Wrapped button against a truncated inline handler.
   node - "$D/index.html" "$V" <<'JS'
 const fs = require('fs');
 const [file, version] = process.argv.slice(2);
