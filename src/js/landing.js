@@ -73,7 +73,7 @@ export function initLanding() {
       h('p', { text: '36 стикеров и 15 котиков бесплатно. Отправляйте большие стикеры, ставьте реакции, а за 3 ежедневных задания выбирайте котика, который встанет рядом с вашим ником.' }),
       h('button', { type: 'button', class: 'btn lp-go', onclick: () => toCard('register') }, mi('sticker'), ' Забрать стикеры')),
     rowA, rowB);
-  const foot = h('footer', { class: 'lp-foot' }, h('span', { text: 'MKW Music · mkwmusic.ru' }), h('span', { text: 'by MiloKwel' }), h('a', { href: PRIVACY_URL, target: '_blank', rel: 'noopener', text: 'Политика конфиденциальности', style: 'color:inherit' }));
+  const foot = h('footer', { class: 'lp-foot' }, h('span', { text: 'MKW Music · mkwmusic.ru' }), h('span', { text: 'by MiloKwel' }), h('a', { href: PRIVACY_URL, target: '_blank', rel: 'noopener', text: 'Политика конфиденциальности', style: 'color:inherit' }), h('a', { href: '/terms.html', target: '_blank', rel: 'noopener', text: 'Условия использования', style: 'color:inherit' }));
   const top = h('div', { class: 'lp' }, hero, card, feats);
   scr.append(top, wall, foot);
   scr.classList.add('lp-on');
