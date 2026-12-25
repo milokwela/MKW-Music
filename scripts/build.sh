@@ -71,7 +71,7 @@ const fs = require('fs');
 const [file, version] = process.argv.slice(2);
 let html = fs.readFileSync(file, 'utf8');
 let changed = 0;
-html = html.replace(/mkw-newyear\\.js\\?v=[^'"]*/g, () => {
+html = html.replace(/mkw-newyear\.js\?v=[^'"]*/g, () => {
   changed += 1;
   return `mkw-newyear.js?v=${version}`;
 });
