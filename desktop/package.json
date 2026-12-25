@@ -1,0 +1,57 @@
+{
+  "name": "mkw-music-desktop",
+  "version": "0.1.0",
+  "description": "MKW Music desktop app for Windows 10 and Windows 11",
+  "private": true,
+  "main": "main.cjs",
+  "author": "MiloKwel",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "prepare:icon": "node prepare-icon.cjs",
+    "dist:win": "npm run prepare:icon && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.0.12",
+    "png-to-ico": "^2.1.8"
+  },
+  "build": {
+    "appId": "ru.mkwmusic.desktop",
+    "productName": "MKW Music",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "."
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.png",
+      "icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "artifactName": "MKW-Music-Setup-${version}-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "MKW Music",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
