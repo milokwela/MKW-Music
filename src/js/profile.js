@@ -1124,8 +1124,10 @@ export function buildProfile(nick) {
           window.MKWNative.fullScreenCalls(false);
           return r;
         })() : null,
-        row('Проверить обновление', `У вас версия ${appVersion() || '—'}. Проверим, не вышла ли новая, и предложим скачать`, chev(), () => checkAppUpdate(), 'install')) : null,
-      inApp ? null : group('Приложение',
+        window.mkwDesktop?.isDesktop ? null : row('Проверить обновление', `У вас версия ${appVersion() || '—'}. Проверим, не вышла ли новая, и предложим скачать`, chev(), () => checkAppUpdate(), 'install')) : null,
+      window.mkwDesktop?.isDesktop
+        ? group('Windows', row('Настройки Windows', 'Системный остров, размер, положение и запуск вместе с Windows', chev(), () => window.mkwDesktop.openSettings(), 'settings'))
+        : inApp ? null : group('Приложение',
         row('Установить как приложение', standalone() ? 'Уже установлено — вы в приложении' : 'Своя иконка и отдельное окно. Покажу, куда нажать — в Яндекс Браузере, Chrome, Edge и на телефоне', chev(), () => openInstall(false), 'install')),
       group('Внешний вид',
         h('div', { class: 'set-block' }, h('b', { text: 'Тема' }),
