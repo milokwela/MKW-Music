@@ -231,7 +231,7 @@ function updateIslandVisibility() {
   if (!shouldShowIsland()) { islandWindow.hide(); return; }
   resizeIsland();
   if (!islandWindow.webContents.isLoading()) islandWindow.webContents.send('mkw:island:state', islandDisplayState());
-  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   if (!islandWindow.isVisible()) islandWindow.showInactive();
 }
 
@@ -305,7 +305,7 @@ function createIslandWindow() {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    focusable: true,
+    focusable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
     webPreferences: {
@@ -316,7 +316,7 @@ function createIslandWindow() {
       webSecurity: true
     }
   });
-  islandWindow.setAlwaysOnTop(true, 'floating', 1);
+  islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   islandWindow.on('move', () => {
     if (desktopSettings.islandPosition !== 'custom' || !islandWindow || islandWindow.isDestroyed()) return;
