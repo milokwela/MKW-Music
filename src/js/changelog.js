@@ -1,8 +1,18 @@
 // История версий. Новые записи добавляйте сверху.
-export const VERSION = '0.55.0';
+export const VERSION = '0.55.1';
 export const STAGE = 'beta';
 
 export const CHANGELOG = [
+  {
+    version: '0.55.1',
+    date: '26 декабря 2026',
+    text: 'Устранён повторный экспорт предварительной загрузки YouTube ID.',
+    new: [],
+    fixed: [
+      'Удалена старая копия prefetchYouTubeIds, мешавшая сборке каталога музыки',
+      'Сохранена локальная предварительная загрузка без операций записи в Firestore',
+    ],
+  },
   {
     version: '0.55.0',
     date: '26 декабря 2026',

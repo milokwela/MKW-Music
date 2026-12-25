@@ -222,17 +222,6 @@ export function peekYouTubeId(track) {
 }
 
 // Заранее подтягиваем из общего кэша id видео для показанных треков (дешёвое чтение, без квоты YouTube).
-export async function prefetchYouTubeIds(tracks) {
-  const m = loadMemo();
-  let changed = false;
-  const todo = tracks.filter((t) => !t.ytId && !peekYouTubeId(t)).slice(0, 15);
-  await Promise.allSettled(todo.map(async (t) => {
-    const ck = canonKey(t);
-    const id = (ck && await cacheGet(ck)) || (/^\d+$/.test(t.id) ? await cacheGet(t.id) : null);
-    if (id) { m[t.id] = id; if (ck) m[ck] = id; changed = true; }
-  }));
-  if (changed) saveMemo();
-}
 
 // Настройка: при отправке поиска сразу искать и на YouTube (быстрый старт, но тратит дневной лимит).
 export function autoYouTube() {
