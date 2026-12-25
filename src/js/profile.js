@@ -1166,7 +1166,7 @@ export function buildProfile(nick) {
         row('Сменить пароль', '', chev(), openPasswordSheet, 'shield'),
         row('Выйти', '', h('span', { class: 'chev' }, icon('logout')), () => logOut())),
       isOwnerMe() ? group('Разработчик',
-        row('Посещения и опросы', 'Профили посетителей по дням и ответы на опрос', chev(), openDevPanel, 'chart'),
+        row('Посещения и опросы', 'Профили посетителей по дням и ответы на опрос', chev(), openDevPanel, 'signal'),
         row('Сообщения', 'Ошибки, оценки и статистика от слушателей', h('span', { class: 'ib-right' }, refs.inboxN = h('span', { class: 'ib-n', hidden: '' }), chev()), openInbox, 'chat')) : null),
     h('div', { class: 'ppane', 'data-pane': 'about', hidden: '' },
       // приложение: только версии приложения; список версий сайта — на сайте
