@@ -97,11 +97,14 @@ $('timeline').addEventListener('pointerdown',(event)=>{
 });
 $('timeline').addEventListener('pointermove',(event)=>{if(dragging)seekFromPointer(event);});
 $('timeline').addEventListener('pointerup',(event)=>{
-  if(!dragging)return; dragging=false; window.mkwIsland?.seek(dragValue); event.preventDefault();
+  if(!dragging)return; dragging=false;
+  if(lastState?.preview){anchorPosition=dragValue;anchorAt=performance.now();lastState={...lastState,time:dragValue};}
+  else window.mkwIsland?.seek(dragValue);
+  event.preventDefault();
 });
 $('timeline').addEventListener('pointercancel',()=>{dragging=false;});
 window.setInterval(()=>{
-  if(!lastState || dragging || lastState.preview)return;
+  if(!lastState || dragging)return;
   const duration=Math.max(0,Number(lastState.duration)||0);
   const pos=Math.max(0,anchorPosition+(lastState.playing?(performance.now()-anchorAt)/1000:0));
   const time=duration?Math.min(duration,pos):pos;
