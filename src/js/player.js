@@ -151,11 +151,25 @@ function fallbackToPreview() {
   if (!track) return;
   const id = loadId;
   // Фрагмент 30 секунд — самый последний вариант. Сначала ещё раз ищем полный трек звуком: по видео, потом по названию.
+  const inMkwApp = /MKWApp\//.test(navigator.userAgent || '');
   if (rescued !== id) {
     rescued = id;
     st.loading = true; st.playing = false; st.message = 'Ищу полную версию…';
     emit('state');
-    rescue(track, id).then((ok) => { if (!ok && id === loadId) toPreview(track, id); });
+    rescue(track, id).then((ok) => {
+      if (ok || id !== loadId) return;
+      if (inMkwApp) {
+        st.loading = false; st.playing = false;
+        st.message = 'Полная версия не запустилась. Нажмите ▶, чтобы повторить запуск.';
+        emit('state');
+      } else toPreview(track, id);
+    });
+    return;
+  }
+  if (inMkwApp) {
+    st.loading = false; st.playing = false;
+    st.message = 'Полная версия не запустилась. Нажмите ▶, чтобы повторить запуск.';
+    emit('state');
     return;
   }
   toPreview(track, id);
@@ -290,7 +304,11 @@ async function startYT(track, vid, id, at = 0) {
       st.loading = false;
       st.message = 'Нажмите ▶, чтобы включить полный трек';
       emit('state');
-      watchdog = setTimeout(() => { if (id === loadId && st.mode === 'yt' && !st.playing && !userPaused) fallbackToPreview(); }, 25000);
+      // В Android WebView не подменяем полный трек 30-секундным фрагментом по таймеру.
+      // Плеер остаётся на полном источнике, пользователь может повторить запуск кнопкой ▶.
+      if (!/MKWApp\//.test(navigator.userAgent || '')) {
+        watchdog = setTimeout(() => { if (id === loadId && st.mode === 'yt' && !st.playing && !userPaused) fallbackToPreview(); }, 25000);
+      }
     }, 3500);
     if (!at) { logPlay(track); prefetchNext(); }
     emit('state');
