@@ -427,7 +427,7 @@ function openSettingsWindow() {
     backgroundColor: '#111015',
     autoHideMenuBar: true,
     icon: getIcon(),
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    parent: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'settings-preload.cjs'),
       contextIsolation: true,
