@@ -350,11 +350,10 @@ try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e
   if (!button) return;
   const moduleUrl = './mkw-newyear.js?v=__MKW_WRAPPED_VERSION__';
   const loadModule = (retry = false) => import(retry ? moduleUrl + '&retry=' + Date.now() : moduleUrl);
-  let modulePromise = loadModule();
-  modulePromise.then(() => { window.__mkwNewYearLoaded = true; }).catch((error) => {
-    window.__mkwNewYearError = String(error && (error.message || error));
-    console.error('MKW New Year module:', error);
-  });
+  // Не загружаем Firebase-модуль до запуска основного приложения: иначе два независимых
+  // старта могут конкурировать за default app / Firestore в WebView.
+  let modulePromise = null;
+  let moduleFailedOnce = false;
   let busy = false;
   button.addEventListener('click', async () => {
     if (busy) return;
@@ -367,15 +366,16 @@ try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e
     button.disabled = true;
     button.textContent = 'Загружаем итоги…';
     try {
-      if (!modulePromise) modulePromise = loadModule(true);
+      if (!modulePromise) modulePromise = loadModule(moduleFailedOnce);
       await modulePromise;
       if (typeof window.MKWOpenWrapped !== 'function') throw new Error(window.__mkwNewYearError || 'Wrapped opener is not available');
       window.MKWOpenWrapped();
     } catch (error) {
       modulePromise = null;
+      moduleFailedOnce = true;
       window.__mkwNewYearError = String(error && (error.message || error));
       console.error('MKW Wrapped open failed:', error);
-      alert('Не удалось загрузить итоги. Проверь подключение и нажми ещё раз.');
+      alert('Не удалось открыть модуль итогов: ' + window.__mkwNewYearError);
     } finally {
       busy = false;
       button.disabled = false;
@@ -383,6 +383,6 @@ try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e
     }
   });
 })();
-</script></script>
+</script>
 </body>
 </html>
