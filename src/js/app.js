@@ -224,7 +224,7 @@ function boot() {
   readIncoming();
   runSplash();
   initMotion();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!window.mkwDesktop?.isDesktop && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   initTheme();
   initWinter();
   try { if (localStorage.getItem('mkw.debug') === '1') window.__mkw = { player, waveDebug, quality: qualityDebug, inbox: openInbox }; } catch { /* ignore */ }
@@ -235,6 +235,10 @@ function boot() {
   initSearch();
   initLibrary();
   initPlayerUI();
+  if (window.mkwDesktop?.onMediaVolume) window.mkwDesktop.onMediaVolume((delta) => {
+    const value = Number(delta);
+    if (Number.isFinite(value)) player.setUserVolume(player.getUserVolume() + value);
+  });
   if (window.mkwDesktop?.onMediaSeek) window.mkwDesktop.onMediaSeek((seconds) => {
     const value = Number(seconds);
     if (Number.isFinite(value) && value >= 0) player.seek(value);
@@ -251,8 +255,9 @@ function boot() {
   initUserPage();
   initRowLens();
   initListenFlush();
-  startUpdateWatch();
-  checkWebView();
+  // Windows получает обновления через собственный EXE-updater, а не Android/PWA-перезапуски.
+  if (!window.mkwDesktop?.isDesktop) startUpdateWatch();
+  if (!window.mkwDesktop?.isDesktop) checkWebView();
   initTelemetry();
   // приложение пересобрало страницу, пока играла музыка (экран был выключен) — продолжаем трек
   try { const r = window.__MKW_APP && window.__MKW_APP.resume; if (r && Date.now() - r < 60000 && sessionStorage.getItem('mkw.resumed') !== String(r)) { sessionStorage.setItem('mkw.resumed', String(r)); setTimeout(() => player.resumeSession(), 800); } } catch { /* ignore */ }
