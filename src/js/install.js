@@ -5,8 +5,9 @@ import { h, openSheet, closeSheet, isSheetOpen, toast } from './ui.js';
 import { mi } from './icons2.js';
 
 let deferred = null;
+export const desktopApp = Boolean(window.mkwDesktop?.isDesktop);
 export const inApp = /MKWApp\//.test(navigator.userAgent); // внутри Android-приложения (APK)
-export const standalone = () => inApp || window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true;
+export const standalone = () => desktopApp || inApp || window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true;
 const SKEY = 'mkw.install.later';
 const ASK = 'mkw.install.ask';
 const ASK_V = '0.27'; // после этого обновления предлагаем установить всем ещё раз
@@ -71,6 +72,7 @@ export function installDemo(kind, menu) {
 }
 
 export function openInstall(first) {
+  if (desktopApp) { window.mkwDesktop?.openSettings(); return; }
   const b = browserInfo();
   if (standalone()) {
     openSheet('MKW Music установлен', h('div', { class: 'pw-form inst' },
@@ -112,7 +114,7 @@ export function openInstall(first) {
 }
 
 export function offerInstall() {
-  if (standalone()) return;
+  if (desktopApp || standalone()) return;
   // поверх другого окна не показываем — попробуем чуть позже
   if (isSheetOpen() || document.querySelector('.nw:not(.out), .upd, .call-in, .inc')) { setTimeout(offerInstall, 12000); return; }
   let asked = '';
