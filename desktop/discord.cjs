@@ -63,11 +63,11 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
       instance: false
     };
     if (current.playing) {
-      const start = Math.floor(anchorMs);
+      const start = Math.floor(anchorMs / 1000);
       if (current.duration > 0) {
         activity.timestamps = {
           start: start,
-          end: Math.floor(anchorMs + current.duration * 1000)
+          end: Math.floor((anchorMs + current.duration * 1000) / 1000)
         };
       } else {
         activity.timestamps = { start: start };
