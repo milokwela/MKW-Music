@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "prepare:icon": "node prepare-icon.cjs",
-    "dist:win": "npm run prepare:icon && electron-builder --win nsis --x64"
+    "dist:win": "npm run prepare:icon && electron-builder --win nsis --x64 --publish always"
   },
   "dependencies": {
     "electron-updater": "6.8.12"
