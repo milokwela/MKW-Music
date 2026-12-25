@@ -18,6 +18,7 @@ import { initLiquidNav } from './glassnav.js';
 import { initRowLens } from './rowlens.js';
 import { readIncoming, showIncoming } from './share.js';
 import { registerListener } from './stats.js';
+import { maybeShowOnboarding } from './onboarding.js';
 import { offerInstall } from './install.js';
 import { showFounderNote } from './incident.js';
 import { showIconUpdate } from './moved.js';
@@ -177,11 +178,13 @@ function onUser(user) {
     setTimeout(showIconUpdate, 2600);
     setTimeout(showNews, 3700);
     // обращение «MKW в бете» — один раз, когда не открыто другое окно
-    const beta = () => { if (document.querySelector('.nw, .inc, .rc, .beta-pop')) { setTimeout(beta, 6000); return; } maybeShowBetaNote(); };
+    const beta = () => { if (isSheetOpen() || document.querySelector('.nw, .inc, .rc, .beta-pop')) { setTimeout(beta, 6000); return; } maybeShowBetaNote(); };
     setTimeout(beta, 12000);
     setTimeout(offerInstall, 9000);
     welcomeNew();
     setTimeout(() => showFounderNote(user.nick), 3200);
+    // Новогоднее приветствие и опрос показываются после стартовых окон, только один раз.
+    setTimeout(() => maybeShowOnboarding(user), 16000);
   } else {
     pendingNick = null;
     flushListened();
