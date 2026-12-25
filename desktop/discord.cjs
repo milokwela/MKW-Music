@@ -218,7 +218,7 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
     const nextTrackKey = String(next.trackId || '') + '|' + title + '|' + artist;
     const newTrack = nextTrackKey !== trackKey;
     const expected = lastTime + (lastPlaying ? (now - lastAt) / 1000 : 0);
-    const seeked = !newTrack && playing && lastPlaying && lastAt > 0 && Math.abs(time - expected) > 3.5;
+    const seeked = !newTrack && playing && lastPlaying && lastAt > 0 && Math.abs(time - expected) > 1.25;
     const resumed = !newTrack && playing && !lastPlaying;
     const playbackChanged = !newTrack && playing !== lastPlaying;
 
