@@ -48,3 +48,15 @@ JS
   for f in *.css; do [ "$f" = app.css ] || rm -f "$f"; done
   rm -f ic4-*.png mkw-180.png mkw-192.png mkw-512.png mkw-maskable-512.png logo.jpg cat.jpg )
 node --check $D/app.js && echo "bundle ok: $(wc -c < $D/app.js) js, $(wc -c < $D/app.css) css"
+
+# ---- Publish the freshly built web app to the repository root (GitHub Pages) ----
+# The root index.html is the actual public entry point. Keep it in sync with src/
+# so the bundled app, winter event module, icons and service-worker cache deploy together.
+if [ -z "${OUT:-}" ]; then
+  sed -E "s/(const CACHE = 'mkw-v)[^']+/\\1$V'/" "$ROOT/sw.js" > "$D/sw.js"
+  node --check "$D/mkw-newyear.js"
+  node --check "$D/sw.js"
+  grep -q "mkw-newyear.js?v=0.54.0" "$D/index.html"
+  cp -a "$D"/. "$ROOT"/
+  echo "Published MKW Music $V to repository root."
+fi

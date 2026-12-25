@@ -1,0 +1,66 @@
+name: Build and publish MKW Music website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/build.sh"
+      - ".github/workflows/build-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mkw-site-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read website version
+        id: version
+        run: |
+          V=$(node -e "const fs=require('fs');const s=fs.readFileSync('src/js/changelog.js','utf8');const m=s.match(/export const VERSION = '([^']+)'/);if(!m)process.exit(1);console.log(m[1])")
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          echo "Building MKW Music $V"
+
+      - name: Build source and sync GitHub Pages root
+        run: bash scripts/build.sh "${{ steps.version.outputs.v }}"
+
+      - name: Validate published files
+        env:
+          VERSION: ${{ steps.version.outputs.v }}
+        run: |
+          test -s index.html
+          test -s app.js
+          test -s app.css
+          test -s mkw-newyear.js
+          test -s sw.js
+          node --check app.js
+          node --check mkw-newyear.js
+          node --check sw.js
+          node -e "const v=require('./version.json').v;if(v!==process.env.VERSION)throw new Error('version.json mismatch: '+v)"
+          grep -F "mkw-newyear.js?v=$VERSION" index.html
+          grep -F "mkw-v$VERSION" sw.js
+          git diff --check
+
+      - name: Commit generated website files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Website files are already current."
+            exit 0
+          fi
+          git commit -m "Build MKW Music website ${{ steps.version.outputs.v }}"
+          git push origin HEAD:main
