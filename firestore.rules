@@ -24,6 +24,10 @@ service cloud.firestore {
     match /users/{uid}/{sub=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // MKW Wrapped reads only the signed-in user's own listening history.
+    match /users/{uid}/history/{entryId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
     match /trackCache/{trackId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null
@@ -407,7 +411,6 @@ service cloud.firestore {
         && request.resource.data.dev is map && request.resource.data.dev.size() <= 12
         && request.resource.data.errs is list && request.resource.data.errs.size() <= 5;
     }
-  }
 
     // MKW W pass: one immutable ticket per account, creatable only during New Year day
     // (2027-01-01 Europe/Warsaw = 2026-12-31 23:00 UTC through 2027-01-01 23:00 UTC).
@@ -425,5 +428,5 @@ service cloud.firestore {
         && request.resource.data.claimedAt == request.time;
       allow update, delete: if false;
     }
-
+  }
 }
