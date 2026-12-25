@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: mkw-android-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
