@@ -330,6 +330,9 @@ function createTray() {
   tray.on('double-click', showMainWindow);
 }
 
+ipcMain.on('mkw:settings:close', (event) => {
+  if (settingsWindow && event.sender.id === settingsWindow.webContents.id) settingsWindow.close();
+});
 ipcMain.on('mkw:open-settings', (event) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
   openSettingsWindow();
