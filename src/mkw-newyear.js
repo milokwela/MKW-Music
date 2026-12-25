@@ -4,7 +4,7 @@ import { getApps, initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
 import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
-  doc, getDoc, setDoc, serverTimestamp,
+  doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -20,6 +20,17 @@ const nativeFetch = window.fetch.bind(window);
 const mkwSearchCache = new Map();
 const mkwSearchPending = new Map();
 const mkwWorker = String(RECOGNIZE_URL || '').replace(/\/$/, '');
+const DEVICE_OPEN = (() => {
+  const nativeApp = /MKWApp\\//.test(navigator.userAgent || '');
+  const place = nativeApp ? 'приложение' : 'сайт';
+  const key = nativeApp ? 'mkw.opens.native.v1' : 'mkw.opens.site.v1';
+  try {
+    const count = Math.max(0, Number(localStorage.getItem(key)) || 0) + 1;
+    localStorage.setItem(key, String(count));
+    return { count, place };
+  } catch { return { count: null, place }; }
+})();
+
 window.fetch = async (input, init = {}) => {
   const rawUrl = typeof input === 'string' ? input : input?.url || '';
   const method = String(init.method || input?.method || 'GET').toUpperCase();
@@ -141,23 +152,17 @@ function makeHomeEvents() {
   renderPinnedTimer();
 }
 function passSubtitle() {
-  if (ticketState === 'claimed') return 'Билет получен · станет доступен после запуска подписки MKW W';
-  if (ticketState === 'closed') return 'Окно получения завершилось · билет останется в аккаунтах участников';
-  if (ticketState === 'unavailable') return 'Не удалось проверить билет · проверь соединение';
-  if (Date.now() >= EVENT_START && Date.now() < EVENT_END) return 'Проверяем участие в новогоднем событии…';
-  return 'Подписка MKW W в разработке · билет можно получить 1 января';
+  return '??? · Скоро узнаешь, что скрывает MKW W';
 }
 function renderPassCard() {
   const card = $('.mkw-event-future', $('#mkw-year-events') || document);
   if (!card) return;
   const sub = $('.mkw-event-subtitle', card);
   const btn = $('button', card);
-  const nextSubtitle = passSubtitle();
-  const nextButton = ticketState === 'claimed' ? 'Посмотреть билет' : 'Условия получения';
-  // Avoid replacing identical text nodes: the global observer must not observe its own writes.
-  if (sub && sub.textContent !== nextSubtitle) sub.textContent = nextSubtitle;
-  if (btn && btn.textContent !== nextButton) btn.textContent = nextButton;
+  if (sub && sub.textContent !== passSubtitle()) sub.textContent = passSubtitle();
+  if (btn && btn.textContent !== 'Открыть загадку') btn.textContent = 'Открыть загадку';
 }
+
 function renderPinnedTimer() {
   const wrap = $('#mkw-year-events');
   if (!wrap) return;
@@ -251,35 +256,17 @@ function openCountdown() {
   }, 1000);
 }
 function openFuturePass() {
-  const content = el('div', 'mkw-future-sheet');
-  const ticket = el('div', `mkw-future-ticket${ticketState === 'claimed' ? ' owned' : ''}`);
-  ticket.append(el('span', 'mkw-future-ticket-kicker', 'MKW W · НОВОГОДНИЙ БИЛЕТ'));
-  ticket.append(el('b', 'mkw-future-ticket-name', 'MKW W'));
-  ticket.append(el('span', 'mkw-future-ticket-status', ticketState === 'claimed' ? 'ТВОЙ БИЛЕТ' : 'БИЛЕТ В БУДУЩЕЕ'));
+  const content = el('div', 'mkw-future-sheet mkw-future-mystery');
+  const ticket = el('div', 'mkw-future-ticket mkw-future-mystery-ticket');
+  ticket.append(el('span', 'mkw-future-ticket-kicker', 'MKW · ЗАСЕКРЕЧЕНО'));
+  ticket.append(el('b', 'mkw-future-ticket-name', '?'));
+  ticket.append(el('span', 'mkw-future-ticket-status', '??? · СКОРО…'));
   content.append(ticket);
-  const status = ticketState === 'claimed'
-    ? 'Билет закреплён за твоим аккаунтом. Когда подписка MKW W выйдет, его можно будет активировать.'
-    : ticketState === 'unavailable'
-      ? 'Не удалось проверить состояние билета. Проверь подключение к интернету и правила Firestore.'
-      : Date.now() >= EVENT_START && Date.now() < EVENT_END
-        ? 'Ты в окне новогоднего события. Билет выдаётся после проверки серверного времени.'
-        : Date.now() >= EVENT_END
-          ? 'Окно получения завершилось. Билет выдаётся тем, кто был в MKW под своим аккаунтом 1 января 2027 года.'
-          : 'Будь в MKW под своим аккаунтом 1 января 2027 года по времени события. Это билет на будущую подписку, а не активная подписка.';
-  content.append(el('p', 'mkw-future-description', status));
-  if (ticketState !== 'claimed' && Date.now() >= EVENT_START && Date.now() < EVENT_END) {
-    const claim = el('button', 'btn', 'Проверить и получить билет');
-    claim.type = 'button'; claim.addEventListener('click', async () => {
-      await checkTicket(true);
-      closeSheet();
-      openFuturePass();
-    });
-    content.append(claim);
-  }
-  const close = el('button', 'btn tonal', 'Понятно');
+  content.append(el('p', 'mkw-future-description', 'Не всё должно раскрываться сразу. У MKW W есть своя тайна — и однажды ты узнаешь, что за ней скрывается.'));
+  const close = el('button', 'btn tonal', 'Ждать разгадки');
   close.type = 'button'; close.addEventListener('click', closeSheet);
   content.append(close);
-  openSheet('Билет MKW W', content);
+  openSheet('Одна маленькая загадка', content);
 }
 
 async function checkTicket(force = false) {
@@ -389,61 +376,65 @@ async function loadWrappedArtistImages(data) {
   }));
 }
 
+async function registrationPosition(uid) {
+  try {
+    const snap = await getDoc(doc(db, 'joined', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    if (Number.isInteger(data.number) && data.number > 0) {
+      return { exact: true, from: data.number, to: data.number, month: data.month || '' };
+    }
+    const month = typeof data.month === 'string' ? data.month : '';
+    if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) return null;
+    const col = collection(db, 'joined');
+    const before = await getCountFromServer(query(col, where('month', '<', month)));
+    const same = await getCountFromServer(query(col, where('month', '==', month)));
+    const first = before.data().count + 1;
+    const last = first + Math.max(0, same.data().count - 1);
+    return { exact: first === last, from: first, to: last, month };
+  } catch (e) { console.warn('MKW registration number', e); return null; }
+}
+function registrationLabel(r) {
+  if (!r) return 'Пока нет данных';
+  return r.from === r.to ? '№' + r.from : '№' + r.from + '–' + r.to;
+}
+
 function buildWrappedSlides(d) {
   const time = d.localSeconds > 0
     ? Math.floor(d.localSeconds / 3600) + ' ч ' + Math.floor(d.localSeconds % 3600 / 60) + ' мин'
     : 'пока нет данных';
   const topTrack = d.topTrack, topArtist = d.topArtist;
   const monthLabels = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
+  const openCount = d.opens == null ? '—' : d.opens.toLocaleString('ru-RU');
+  const reg = d.registration;
+  const regNote = !reg ? 'Порядковый номер пока не найден в истории регистрации.' : reg.exact
+    ? 'Ты зарегистрировался в MKW под этим номером.'
+    : 'Для старых аккаунтов сохранился только месяц регистрации, поэтому показан диапазон.';
   return [
-    {
-      type: 'intro',
-      images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 4),
-      eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так',
-      value: d.plays.toLocaleString('ru-RU'),
-      caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW',
-    },
-    {
-      type: 'track', image: topTrack?.artwork,
-      eyebrow: 'ТВОЙ ТРЕК ГОДА', title: 'К этой песне ты возвращался чаще всего',
-      value: topTrack?.title || 'Пока без лидера',
-      caption: topTrack ? topTrack.artist + ' · ' + topTrack.count + ' ' + plural(topTrack.count, 'раз', 'раза', 'раз') : 'В истории пока мало данных',
-    },
-    {
-      type: 'artist', image: topArtist?.picture || topTrack?.artwork, imageShape: 'circle',
-      eyebrow: 'ТВОЙ ИСПОЛНИТЕЛЬ', title: 'Чаще всего звучал',
-      value: topArtist?.name || 'Пока без лидера',
-      caption: topArtist ? topArtist.count + ' ' + plural(topArtist.count, 'включение', 'включения', 'включений') : 'В истории пока мало данных',
-    },
-    {
-      type: 'tracks', eyebrow: 'ТВОЙ ПЛЕЙЛИСТ',
-      title: 'Пять треков, которые ты выбирал чаще',
-      value: (d.topTracks || []).length + ' любимых',
-      caption: 'Твой личный топ по истории прослушиваний',
-      tracks: d.topTracks || [],
-    },
-    {
-      type: 'months', eyebrow: 'МУЗЫКАЛЬНЫЙ ГОД',
-      title: 'Как звучали твои месяцы',
-      value: d.plays.toLocaleString('ru-RU'),
-      caption: 'Больше всего музыки — в ' + d.bestMonth + '.',
-      chart: d.months || Array(12).fill(0), monthLabels,
-    },
-    {
-      type: 'discovery',
-      images: (d.topArtists || []).slice(0, 3).map((a) => a.picture || d.topTrack?.artwork).filter(Boolean),
-      eyebrow: 'ТВОИ ОТКРЫТИЯ', title: 'Сколько разной музыки было рядом',
-      value: d.uniqueArtists.toLocaleString('ru-RU'),
-      caption: plural(d.uniqueArtists, 'исполнитель', 'исполнителя', 'исполнителей') + ' и ' + d.uniqueTracks + ' разных треков в твоей истории.',
-    },
-    {
-      type: 'final',
-      images: (d.topTracks || []).slice(0, 3).map((t) => t.artwork).filter(Boolean),
-      eyebrow: 'MKW · WRAPPED 2026',
-      title: 'Спасибо, что этот год звучал вместе с нами',
-      value: time,
-      caption: 'Твой ритм — чаще всего ' + d.bestPart + '. До новых музыкальных открытий!',
-    },
+    { type: 'intro', images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\\/\\//i.test(u)).slice(0, 4),
+      eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так', value: d.plays.toLocaleString('ru-RU'),
+      caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW' },
+    { type: 'track', image: topTrack && topTrack.artwork, eyebrow: 'ТВОЙ ТРЕК ГОДА',
+      title: 'К этой песне ты возвращался чаще всего', value: topTrack ? topTrack.title : 'Пока без лидера',
+      caption: topTrack ? topTrack.artist + ' · ' + topTrack.count + ' ' + plural(topTrack.count, 'раз', 'раза', 'раз') : 'В истории пока мало данных' },
+    { type: 'artist', image: (topArtist && topArtist.picture) || (topTrack && topTrack.artwork), imageShape: 'circle',
+      eyebrow: 'ТВОЙ ИСПОЛНИТЕЛЬ', title: 'Чаще всего звучал', value: topArtist ? topArtist.name : 'Пока без лидера',
+      caption: topArtist ? topArtist.count + ' ' + plural(topArtist.count, 'включение', 'включения', 'включений') : 'В истории пока мало данных' },
+    { type: 'tracks', eyebrow: 'ТВОЙ ПЛЕЙЛИСТ', title: 'Пять треков, которые ты выбирал чаще',
+      value: (d.topTracks || []).length + ' любимых', caption: 'Твой личный топ по истории прослушиваний', tracks: d.topTracks || [] },
+    { type: 'months', eyebrow: 'МУЗЫКАЛЬНЫЙ ГОД', title: 'Как звучали твои месяцы',
+      value: d.plays.toLocaleString('ru-RU'), caption: 'Больше всего музыки — в ' + d.bestMonth + '.',
+      chart: d.months || Array(12).fill(0), monthLabels },
+    { type: 'discovery', images: (d.topArtists || []).slice(0, 3).map((a) => a.picture || (topTrack && topTrack.artwork)).filter(Boolean),
+      eyebrow: 'ТВОИ ОТКРЫТИЯ', title: 'Сколько разной музыки было рядом', value: d.uniqueArtists.toLocaleString('ru-RU'),
+      caption: plural(d.uniqueArtists, 'исполнитель', 'исполнителя', 'исполнителей') + ' и ' + d.uniqueTracks + ' разных треков в твоей истории.' },
+    { type: 'opens', eyebrow: 'ТВОЙ MKW', title: 'Сколько раз ты открывал MKW', value: openCount,
+      caption: d.opens == null ? 'Счётчик открытий недоступен на этом устройстве.' : 'Ты открывал ' + d.openPlace + ' MKW Music ' + plural(d.opens, 'раз', 'раза', 'раз') + '. Счётчик работает с этого обновления на текущем устройстве.' },
+    { type: 'registration', eyebrow: 'ТВОЁ МЕСТО В ИСТОРИИ', title: 'Когда-то ты впервые открыл для себя MKW',
+      value: registrationLabel(reg), caption: regNote + ' MKW появилась в октябре 2026 года.' },
+    { type: 'final', images: (d.topTracks || []).slice(0, 3).map((t) => t.artwork).filter(Boolean),
+      eyebrow: 'MKW · WRAPPED 2026', title: 'Спасибо, что был частью истории MKW Music',
+      value: 'До новых музыкальных открытий', caption: 'Впереди ещё много музыки. Увидимся в MKW Music!' },
   ];
 }
 
@@ -472,6 +463,9 @@ function openWrapped() {
   (async () => {
     try {
       const data = await collectYear(signedUser.uid);
+      data.opens = DEVICE_OPEN.count;
+      data.openPlace = DEVICE_OPEN.place;
+      data.registration = await registrationPosition(signedUser.uid);
       await loadWrappedArtistImages(data);
       currentSlides = buildWrappedSlides(data);
       storyRoot.querySelector('.mkw-wrapped-loading')?.remove();
@@ -479,6 +473,9 @@ function openWrapped() {
       const bars = el('div', 'mkw-wrapped-bars');
       currentSlides.forEach(() => bars.append(el('i')));
       storyRoot.append(bars, stage);
+      let swipeX = 0;
+      stage.addEventListener('pointerdown', (e) => { swipeX = e.clientX; });
+      stage.addEventListener('pointerup', (e) => { const dx = e.clientX - swipeX; if (dx < -55) showSlide(storyIndex + 1); else if (dx > 55) showSlide(storyIndex - 1); });
       const controls = el('div', 'mkw-wrapped-controls');
       const prev = el('button', 'mkw-wrapped-control', '‹');
       const next = el('button', 'mkw-wrapped-control', '›');
@@ -487,8 +484,9 @@ function openWrapped() {
       next.addEventListener('click', () => showSlide(storyIndex + 1));
       controls.append(prev, next);
       storyRoot.append(controls);
-      const share = el('button', 'mkw-wrapped-share', 'Поделиться итогами');
-      share.type = 'button'; share.addEventListener('click', () => shareWrapped(data));
+      const share = el('button', 'mkw-wrapped-share', 'Создать ссылку и поделиться');
+      share.type = 'button'; share.hidden = true;
+      share.addEventListener('click', () => shareWrapped(data));
       storyRoot.append(share);
       document.addEventListener('keydown', onStoryKey);
       storyRoot.addEventListener('click', (e) => {
@@ -496,6 +494,7 @@ function openWrapped() {
       });
       storyIndex = 0;
       showSlide(0);
+      requestAnimationFrame(() => storyRoot && storyRoot.classList.add('is-visible'));
     } catch (e) {
       console.error('MKW Wrapped', e);
       storyRoot.querySelector('.mkw-wrapped-loading').textContent = 'Не удалось загрузить историю. Проверь подключение и попробуй ещё раз.';
@@ -506,12 +505,13 @@ function showSlide(index) {
   if (!storyRoot || !currentSlides.length) return;
   if (index >= currentSlides.length) index = 0;
   if (index < 0) index = currentSlides.length - 1;
+  const direction = index >= storyIndex ? 'next' : 'prev';
   storyIndex = index;
   const stage = $('.mkw-wrapped-stage', storyRoot);
   if (!stage) return;
   const s = currentSlides[index];
   const content = [];
-  const validImage = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
+  const validImage = (u) => typeof u === 'string' && /^https?:\\/\\//i.test(u);
   const images = (s.images || []).filter(validImage).slice(0, 4);
   if (images.length) {
     const row = el('div', 'mkw-wrapped-art-row');
@@ -526,25 +526,18 @@ function showSlide(index) {
     image.src = s.image; image.alt = ''; image.loading = 'eager'; image.referrerPolicy = 'no-referrer';
     content.push(image);
   }
-  content.push(
-    el('div', 'mkw-wrapped-eyebrow', s.eyebrow),
-    el('div', 'mkw-wrapped-title', s.title),
-    el('div', 'mkw-wrapped-value', s.value),
-    el('div', 'mkw-wrapped-caption', s.caption),
-  );
+  content.push(el('div', 'mkw-wrapped-eyebrow', s.eyebrow), el('div', 'mkw-wrapped-title', s.title),
+    el('div', 'mkw-wrapped-value', s.value), el('div', 'mkw-wrapped-caption', s.caption));
   if (Array.isArray(s.tracks) && s.tracks.length) {
     const list = el('div', 'mkw-wrapped-track-list');
     s.tracks.forEach((track, rank) => {
       const row = el('div', 'mkw-wrapped-track-row');
       if (validImage(track.artwork)) {
-        const image = el('img', 'mkw-wrapped-track-cover');
-        image.src = track.artwork; image.alt = ''; image.loading = 'eager';
-        row.append(image);
+        const image = el('img', 'mkw-wrapped-track-cover'); image.src = track.artwork; image.alt = ''; image.loading = 'eager'; row.append(image);
       } else row.append(el('span', 'mkw-wrapped-track-rank', String(rank + 1)));
       const meta = el('span', 'mkw-wrapped-track-meta');
       meta.append(el('b', '', track.title), el('small', '', track.artist));
-      row.append(meta, el('b', 'mkw-wrapped-track-count', track.count + '×'));
-      list.append(row);
+      row.append(meta, el('b', 'mkw-wrapped-track-count', track.count + '×')); list.append(row);
     });
     content.push(list);
   }
@@ -555,22 +548,24 @@ function showSlide(index) {
       const item = el('div', 'mkw-wrapped-month-item');
       const bar = el('i', 'mkw-wrapped-month-bar');
       bar.style.height = Math.max(5, Math.round((count / max) * 100)) + '%';
-      item.append(bar, el('small', '', s.monthLabels?.[i] || ''));
-      chart.append(item);
+      item.append(bar, el('small', '', s.monthLabels && s.monthLabels[i] ? s.monthLabels[i] : '')); chart.append(item);
     });
     content.push(chart);
   }
   content.push(el('div', 'mkw-wrapped-brand', 'MKW ✦ 2026'));
   stage.dataset.kind = s.type || '';
+  stage.dataset.direction = direction;
+  stage.classList.remove('is-entering');
   stage.replaceChildren(...content);
+  void stage.offsetWidth;
+  stage.classList.add('is-entering');
+  const share = $('.mkw-wrapped-share', storyRoot);
+  if (share) share.hidden = index !== currentSlides.length - 1;
   [...$('.mkw-wrapped-bars', storyRoot).children].forEach((b, i) => {
-    b.classList.toggle('done', i < index);
-    b.classList.toggle('active', i === index);
+    b.classList.toggle('done', i < index); b.classList.toggle('active', i === index);
   });
-  clearInterval(storyTimer);
-  if (storyIndex < currentSlides.length - 1) {
-    storyTimer = setTimeout(() => showSlide(storyIndex + 1), 8000);
-  }
+  clearTimeout(storyTimer);
+  if (storyIndex < currentSlides.length - 1) storyTimer = setTimeout(() => showSlide(storyIndex + 1), 8000);
 }
 
 function loadWrappedCanvasImage(src) {
@@ -585,64 +580,139 @@ function loadWrappedCanvasImage(src) {
   });
 }
 
+function blobDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Не удалось подготовить изображение'));
+    reader.readAsDataURL(blob);
+  });
+}
+function newWrappedShareId() {
+  const bytes = new Uint8Array(16);
+  if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+function showWrappedShareResult(shareUrl, dataUrl, blob) {
+  const panel = el('div', 'mkw-wrapped-share-result');
+  panel.append(el('div', 'mkw-wrapped-share-kicker', 'MKW · ТВОИ ИТОГИ ГОТОВЫ'));
+  panel.append(el('h2', '', shareUrl ? 'Ссылка создана' : 'Фото готово'));
+  const preview = el('img', 'mkw-wrapped-share-preview'); preview.src = dataUrl; preview.alt = 'Общая карточка MKW Wrapped'; panel.append(preview);
+  if (shareUrl) {
+    const input = el('input', 'mkw-wrapped-share-link'); input.type = 'url'; input.readOnly = true; input.value = shareUrl; panel.append(input);
+    const actions = el('div', 'mkw-wrapped-share-actions');
+    const copy = el('button', 'btn tonal', 'Скопировать ссылку');
+    copy.type = 'button'; copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(shareUrl); toast('Ссылка скопирована'); }
+      catch { input.focus(); input.select(); try { document.execCommand('copy'); toast('Ссылка скопирована'); } catch { toast('Выдели и скопируй ссылку'); } }
+    });
+    const send = el('button', 'btn', 'Отправить ссылку');
+    send.type = 'button'; send.addEventListener('click', async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: 'MKW Wrapped 2026', text: 'Мои музыкальные итоги в MKW Music', url: shareUrl });
+        else { await navigator.clipboard.writeText(shareUrl); toast('Ссылка скопирована'); }
+      } catch (e) { if (e && e.name !== 'AbortError') toast('Скопируй ссылку из поля выше'); }
+    });
+    actions.append(copy, send); panel.append(actions);
+    const open = el('a', 'mkw-wrapped-open-link', 'Открыть публичную страницу'); open.href = shareUrl; open.target = '_blank'; open.rel = 'noopener'; panel.append(open);
+  } else panel.append(el('p', 'mkw-wrapped-share-note', 'Ссылку не удалось создать. Фото всё равно можно сохранить.'));
+  const save = el('button', 'btn mkw-wrapped-save-photo', 'Сохранить общее фото');
+  save.type = 'button'; save.addEventListener('click', () => {
+    const url = URL.createObjectURL(blob); const a = el('a'); a.href = url; a.download = 'MKW-Wrapped-2026.jpg'; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  });
+  panel.append(save);
+  const close = el('button', 'mkw-wrapped-share-close', 'Готово'); close.type = 'button'; close.addEventListener('click', () => panel.remove()); panel.append(close);
+  storyRoot.append(panel);
+}
 async function shareWrapped(d) {
-  const slides = buildWrappedSlides(d);
-  const canvas = document.createElement('canvas');
-  canvas.width = 1080; canvas.height = 1920;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1920;
+  const ctx = canvas.getContext('2d'); if (!ctx) return;
   const cs = getComputedStyle(document.documentElement);
-  const hueMatch = /hsl\(\s*([\d.]+)/i.exec(cs.getPropertyValue('--primary'));
+  const hueMatch = /hsl\\(\\s*([\\d.]+)/i.exec(cs.getPropertyValue('--primary'));
   const hue = hueMatch ? Number(hueMatch[1]) : 330;
   const bg = ctx.createLinearGradient(0, 0, 1080, 1920);
-  bg.addColorStop(0, `hsl(${hue} 24% 17%)`);
-  bg.addColorStop(.58, `hsl(${hue} 23% 10%)`);
-  bg.addColorStop(1, '#100b10');
+  bg.addColorStop(0, 'hsl(' + hue + ' 24% 17%)'); bg.addColorStop(.58, 'hsl(' + hue + ' 23% 10%)'); bg.addColorStop(1, '#100b10');
   ctx.fillStyle = bg; ctx.fillRect(0, 0, 1080, 1920);
   const glow = ctx.createRadialGradient(540, 460, 40, 540, 460, 760);
-  glow.addColorStop(0, `hsla(${hue}, 90%, 68%, .33)`);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  glow.addColorStop(0, 'hsla(' + hue + ', 90%, 68%, .33)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow; ctx.fillRect(0, 0, 1080, 1920);
   ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-  ctx.font = '900 82px system-ui'; ctx.fillText('MKW', 540, 180);
-  ctx.font = '700 52px system-ui'; ctx.fillText('WRAPPED 2026', 540, 280);
-  const cover = await loadWrappedCanvasImage(d.topTrack?.artwork || d.topArtist?.picture);
-  if (cover) {
-    ctx.save(); ctx.beginPath(); ctx.roundRect(365, 330, 350, 350, 36); ctx.clip();
-    ctx.drawImage(cover, 365, 330, 350, 350); ctx.restore();
-  }
+  ctx.font = '900 82px system-ui'; ctx.fillText('MKW', 540, 160);
+  ctx.font = '700 52px system-ui'; ctx.fillText('WRAPPED 2026', 540, 250);
+  const cover = await loadWrappedCanvasImage((d.topTrack && d.topTrack.artwork) || (d.topArtist && d.topArtist.picture));
+  if (cover) { ctx.save(); ctx.beginPath(); ctx.roundRect(365, 290, 350, 350, 36); ctx.clip(); ctx.drawImage(cover, 365, 290, 350, 350); ctx.restore(); }
+  const reg = d.registration;
+  const regLabel = reg ? (reg.from === reg.to ? '№' + reg.from : '№' + reg.from + '–' + reg.to) : '—';
   const rows = [
     ['Включений', String(d.plays)],
     ['Разных треков', String(d.uniqueTracks)],
     ['Исполнителей', String(d.uniqueArtists)],
-    ['Главный исполнитель', d.topArtist?.name || '—'],
-    ['Трек года', d.topTrack?.key.split('|')[1] || '—'],
-    ['Время на устройстве', d.localSeconds ? `${Math.floor(d.localSeconds / 3600)} ч` : 'нет данных'],
+    ['Главный исполнитель', (d.topArtist && d.topArtist.name) || '—'],
+    ['Трек года', (d.topTrack && d.topTrack.title) || '—'],
+    ['Открытий ' + d.openPlace, d.opens == null ? '—' : String(d.opens)],
+    ['Место регистрации', regLabel],
+    ['Время на устройстве', d.localSeconds ? Math.floor(d.localSeconds / 3600) + ' ч' : 'нет данных'],
   ];
   rows.forEach(([label, val], i) => {
-    const y = 760 + i * 155;
-    ctx.fillStyle = 'rgba(255,255,255,.085)';
-    ctx.beginPath(); ctx.roundRect(110, y - 82, 860, 132, 28); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = '500 34px system-ui'; ctx.textAlign = 'left'; ctx.fillText(label, 158, y - 18);
-    ctx.fillStyle = '#fff'; ctx.font = '800 43px system-ui'; ctx.textAlign = 'right';
-    ctx.fillText(String(val).slice(0, 30), 920, y + 34);
+    const y = 710 + i * 128;
+    ctx.fillStyle = 'rgba(255,255,255,.085)'; ctx.beginPath(); ctx.roundRect(110, y - 64, 860, 104, 26); ctx.fill();
+    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = '500 30px system-ui'; ctx.fillText(label, 158, y - 8);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = '800 34px system-ui'; ctx.fillText(String(val).slice(0, 28), 920, y + 28);
   });
-  ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.55)';
-  ctx.font = '500 32px system-ui'; ctx.fillText('mkwmusic.ru', 540, 1810);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) return;
-  const file = new File([blob], 'MKW-Wrapped-2026.png', { type: 'image/png' });
-  try {
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Мои итоги MKW Wrapped 2026' });
-      return;
-    }
-  } catch (e) {
-    if (e?.name === 'AbortError') return;
+  ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = '700 34px system-ui'; ctx.fillText('Спасибо, что был частью MKW Music', 540, 1790);
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '500 28px system-ui'; ctx.fillText('mkwmusic.ru', 540, 1840);
+  let blob = null;
+  for (const quality of [.86, .78, .70, .62]) {
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= 570000) break;
   }
-  const url = URL.createObjectURL(blob);
-  const a = el('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  if (!blob) { toast('Не получилось подготовить фото'); return; }
+  const dataUrl = await blobDataUrl(blob);
+  let shareUrl = '';
+  try {
+    const id = newWrappedShareId();
+    await setDoc(doc(db, 'wrappedShares', id), { uid: signedUser.uid, image: dataUrl, year: YEAR, createdAt: serverTimestamp() });
+    shareUrl = location.origin + location.pathname + '?wrapped=' + id;
+  } catch (e) { console.warn('MKW Wrapped share', e); }
+  showWrappedShareResult(shareUrl, dataUrl, blob);
+}
+
+async function showSharedWrappedFromUrl() {
+  const id = new URLSearchParams(location.search).get('wrapped');
+  if (!id || !/^[a-f0-9]{32}$/.test(id)) return;
+  const root = el('div', 'mkw-wrapped-public-overlay');
+  root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
+  root.append(el('div', 'mkw-wrapped-loading', 'Открываем общие итоги MKW…'));
+  document.body.append(root);
+  try {
+    const snap = await getDoc(doc(db, 'wrappedShares', id));
+    if (!snap.exists() || typeof snap.data().image !== 'string') throw new Error('share not found');
+    const dataUrl = snap.data().image;
+    root.replaceChildren();
+    const card = el('section', 'mkw-wrapped-public-card');
+    card.append(el('div', 'mkw-wrapped-share-kicker', 'MKW MUSIC · WRAPPED 2026'));
+    card.append(el('h1', '', 'Музыкальные итоги года'));
+    const image = el('img', 'mkw-wrapped-public-image'); image.src = dataUrl; image.alt = 'Общие итоги MKW Wrapped 2026';
+    card.append(image);
+    const save = el('a', 'btn mkw-wrapped-public-save', 'Сохранить фото'); save.href = dataUrl; save.download = 'MKW-Wrapped-2026.jpg'; card.append(save);
+    const share = el('button', 'btn tonal', 'Поделиться ссылкой'); share.type = 'button';
+    share.addEventListener('click', async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: 'MKW Wrapped 2026', text: 'Музыкальные итоги года в MKW Music', url: location.href });
+        else { await navigator.clipboard.writeText(location.href); toast('Ссылка скопирована'); }
+      } catch (e) { if (e && e.name !== 'AbortError') toast('Не удалось поделиться ссылкой'); }
+    });
+    card.append(share);
+    const home = el('a', 'mkw-wrapped-public-home', 'Открыть MKW Music'); home.href = location.origin + location.pathname; card.append(home);
+    root.append(card); root.classList.add('is-visible');
+  } catch (e) {
+    console.warn('MKW shared Wrapped', e);
+    root.replaceChildren(el('div', 'mkw-wrapped-loading', 'Эта ссылка не найдена или больше недоступна.'),
+      Object.assign(el('a', 'mkw-wrapped-public-home', 'Открыть MKW Music'), { href: location.origin + location.pathname }));
+    root.classList.add('is-visible');
+  }
 }
 
 function checkAndMount() {
@@ -682,6 +752,8 @@ function observeApp() {
   });
   homeObserver.observe(document.body, { childList: true, subtree: true });
 }
+showSharedWrappedFromUrl();
+
 onAuthStateChanged(auth, async (user) => {
   signedUser = user || null;
   if (!signedUser) {
