@@ -347,7 +347,7 @@ try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e
   const loadNewYear = () => {
     if (started) return;
     started = true;
-    import("./mkw-newyear.js?v=0.54.2").then(() => {
+    import("./mkw-newyear.js?v=0.54.5").then(() => {
       window.__mkwNewYearLoaded = true;
     }).catch((error) => {
       window.__mkwNewYearError = String(error && (error.message || error));
