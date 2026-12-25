@@ -207,7 +207,7 @@ function resizeIsland() {
 }
 
 function islandDisplayState() {
-  if (desktopSettings.islandPreview) {
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) {
     const duration = 218;
     const time = (previewOffset + (Date.now() - previewStartedAt) / 1000) % duration;
     return {
@@ -221,7 +221,7 @@ function islandDisplayState() {
 
 function shouldShowIsland() {
   if (!desktopSettings.islandEnabled) return false;
-  if (desktopSettings.islandPreview) return true;
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) return true;
   if (!mediaState.hasTrack) return false;
   return mediaState.playing || desktopSettings.showWhenPaused;
 }
@@ -505,6 +505,7 @@ ipcMain.on('mkw:island:drag-start', (event) => {
 });
 ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? {
   ...desktopSettings,
+  desktopVersion: app.getVersion(),
   updateState: updater ? updater.getState() : null,
   discordState: { ...discordStatus }
 } : { ...DEFAULT_SETTINGS });
