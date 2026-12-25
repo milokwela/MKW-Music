@@ -127,8 +127,9 @@ function makeHomeCard(kind, title, subtitle, actionText, action) {
   return card;
 }
 function makeHomeEvents() {
-  if (!signedUser) return;
-  const anchor = $('#recap-entry') || $('#wave-moods') || $('#wave-btn');
+  // The Wrapped entry must not depend on the legacy recap card: that card is hidden
+  // until enough listening history is loaded. The Wave button is always present.
+  const anchor = $('#wave-btn') || $('#recap-entry') || $('#wave-moods');
   if (!anchor || !anchor.parentNode) return;
   let wrap = $('#mkw-year-events');
   if (!wrap) {
@@ -201,6 +202,9 @@ function mountSettings() {
   }
   if (account) {
     const card = $('.set-card', account);
+    if (card && !$('.mkw-wrapped-setting', card)) {
+      card.append(settingRow('Итоги года MKW Wrapped 2026', 'Твои треки, исполнители и музыкальные моменты года', '✦', openWrapped, 'mkw-wrapped-setting'));
+    }
     if (card && !$('.mkw-future-setting', card)) {
       card.append(settingRow('Билет MKW W', passSubtitle(), '✦', openFuturePass, 'mkw-future-setting'));
     }
@@ -450,7 +454,7 @@ function onStoryKey(e) {
   if (e.key === 'ArrowLeft') showSlide(storyIndex - 1);
 }
 function openWrapped() {
-  if (!signedUser) return;
+  if (!signedUser) { toast('Войди в аккаунт, чтобы открыть персональные итоги'); return; }
   closeWrapped();
   storyRoot = el('div', 'mkw-wrapped-overlay');
   storyRoot.setAttribute('role', 'dialog');
@@ -717,10 +721,8 @@ async function showSharedWrappedFromUrl() {
 
 function checkAndMount() {
   applyHolidayMode();
-  if (signedUser) {
-    makeHomeEvents();
-    mountSettings();
-  }
+  makeHomeEvents();
+  if (signedUser) mountSettings();
 }
 let mountCheckQueued = false;
 const MOUNT_TARGETS = '#recap-entry, #wave-moods, #wave-btn, .set-group, .set-card';
@@ -756,12 +758,8 @@ showSharedWrappedFromUrl();
 
 onAuthStateChanged(auth, async (user) => {
   signedUser = user || null;
-  if (!signedUser) {
-    $('#mkw-year-events')?.remove();
-    return;
-  }
   checkAndMount();
-  await checkTicket(true);
+  if (signedUser) await checkTicket(true);
   observeApp();
 });
 
