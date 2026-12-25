@@ -176,7 +176,8 @@ function onUser(user) {
     setTimeout(startNotify, 2500);
     setTimeout(showIncoming, 600);
     if (!window.mkwDesktop?.isDesktop) setTimeout(showIconUpdate, 2600);
-    setTimeout(showNews, 3700);
+    // Большие новости с предложениями Android/PWA показываются только в браузере и мобильной версии.
+    if (!window.mkwDesktop?.isDesktop) setTimeout(showNews, 3700);
     // обращение «MKW в бете» — один раз, когда не открыто другое окно
     const beta = () => { if (isSheetOpen() || document.querySelector('.nw, .inc, .rc, .beta-pop')) { setTimeout(beta, 6000); return; } maybeShowBetaNote(); };
     setTimeout(beta, 12000);
