@@ -6,9 +6,9 @@ import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js?v=0.54.5';
+import { firebaseConfig } from './firebase-config.js?v=0.54.6';
 
-import { RECOGNIZE_URL } from './shazam-config.js?v=0.54.5';
+import { RECOGNIZE_URL } from './shazam-config.js?v=0.54.6';
 
 const app = getApps().find((item) => item.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -140,7 +140,7 @@ function makeHomeEvents() {
     anchor.insertAdjacentElement('afterend', wrap);
   }
   if (!$('#mkw-wrapped-open', wrap)) {
-    const wrapped = makeHomeCard('wrapped', 'MKW Wrapped 2026', 'Твои треки, исполнители и музыкальные моменты года', 'Открыть итоги', openWrapped);
+    const wrapped = makeHomeCard('wrapped', 'Итоги года 2026', 'Твои треки, исполнители и музыка за весь год', 'Открыть итоги', openWrapped);
     wrapped.querySelector('button').id = 'mkw-wrapped-open';
     wrap.append(wrapped);
   }
@@ -505,6 +505,9 @@ function openWrapped() {
     }
   })();
 }
+// The static home-page button calls this even before the mount observer runs.
+window.MKWOpenWrapped = openWrapped;
+
 function showSlide(index) {
   if (!storyRoot || !currentSlides.length) return;
   if (index >= currentSlides.length) index = 0;
@@ -723,6 +726,12 @@ function checkAndMount() {
   applyHolidayMode();
   makeHomeEvents();
   if (signedUser) mountSettings();
+}
+// The entry exists in the HTML even if authentication/module callbacks are delayed.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', checkAndMount, { once: true });
+} else {
+  checkAndMount();
 }
 let mountCheckQueued = false;
 const MOUNT_TARGETS = '#recap-entry, #wave-moods, #wave-btn, .set-group, .set-card';

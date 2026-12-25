@@ -59,7 +59,7 @@ q=+q;c.push(q>=3?'q3':q===2?'q2':q===1?'q1':'lowpower');if(q<=1)c.push('lite');i
 if(!CSS.supports('backdrop-filter','blur(1px)')&&!CSS.supports('-webkit-backdrop-filter','blur(1px)'))c.push('no-blur');
 d.className+=' '+c.join(' ');})();
 </script>
-<link rel="stylesheet" href="app.css?v=0.54.5">
+<link rel="stylesheet" href="app.css?v=0.54.6">
 </head>
 <body>
 <style>
@@ -188,6 +188,16 @@ setTimeout(function(){var e=document.getElementById('mkw-splash');if(e){e.classL
         <span class="wave-txt"><b>MKW Волна</b><small id="wave-sub">Музыка под ваш вкус, подстраивается на лету</small></span>
         <span class="wave-eq" aria-hidden="true"><u></u><u></u><u></u><u></u><u></u></span>
       </button>
+      <div class="mkw-year-events" id="mkw-year-events">
+        <section class="mkw-event-card mkw-event-wrapped">
+          <div class="mkw-event-copy">
+            <span class="mkw-event-kicker">MKW · YEAR RECAP</span>
+            <b class="mkw-event-title">Итоги года 2026</b>
+            <small class="mkw-event-subtitle">Твои треки, исполнители и музыкальные моменты за весь год</small>
+          </div>
+          <button class="mkw-event-action" id="mkw-wrapped-open" type="button" aria-label="Открыть личные итоги MKW за 2026 год" onclick="window.MKWOpenWrapped ? window.MKWOpenWrapped() : alert('Итоги ещё загружаются. Обнови страницу и попробуй снова.')">Открыть итоги</button>
+        </section>
+      </div>
       <div id="friends-strip" hidden></div>
       <div id="smart-mixes" hidden></div>
       <div id="popular" hidden></div>
@@ -304,47 +314,15 @@ document.getElementById('bf-re').onclick=function(){location.reload()};
 document.getElementById('bf-clr').onclick=function(){var go=function(){location.reload()};try{caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).then(go,go)}catch(e){go()}};
 try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e){}},15000)})();
 </script>
-<script type="module" src="app.js?v=0.54.5"></script>
+<script type="module" src="app.js?v=0.54.6"></script>
 <script type="module">
-/* The seasonal panel is optional: never let it delay MKW's player or login screen. */
-(() => {
-  let started = false;
-  const primaryScreenVisible = () => ['#app', '#auth-screen'].some((selector) => {
-    const node = document.querySelector(selector);
-    if (!node || node.hidden) return false;
-    const style = getComputedStyle(node);
-    return style.display !== 'none' && style.visibility !== 'hidden';
-  });
-  const loadNewYear = () => {
-    if (started) return;
-    started = true;
-    import("./mkw-newyear.js?v=0.54.5").then(() => {
-      window.__mkwNewYearLoaded = true;
-    }).catch((error) => {
-      window.__mkwNewYearError = String(error && (error.message || error));
-      console.error('MKW New Year module:', error);
-    });
-  };
-  if (primaryScreenVisible()) {
-    setTimeout(loadNewYear, 600);
-    return;
-  }
-  const observer = new MutationObserver(() => {
-    if (!primaryScreenVisible()) return;
-    observer.disconnect();
-    setTimeout(loadNewYear, 600);
-  });
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['hidden', 'class', 'style']
-  });
-  setTimeout(() => {
-    observer.disconnect();
-    loadNewYear();
-  }, 10000);
-})();
+/* Load the Wrapped controller immediately; its entry is already present in HTML. */
+import("./mkw-newyear.js?v=0.54.6").then(() => {
+  window.__mkwNewYearLoaded = true;
+}).catch((error) => {
+  window.__mkwNewYearError = String(error && (error.message || error));
+  console.error('MKW New Year module:', error);
+});
 </script>
 </body>
 </html>
