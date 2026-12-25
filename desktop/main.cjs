@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   islandPreview: false,
   showWhenPaused: false,
   showProgress: true,
-  islandSize: 'regular',
+  islandSize: 'compact',
   islandPosition: 'center',
   islandX: null,
   islandY: null,
