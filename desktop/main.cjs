@@ -43,6 +43,8 @@ let updater = null;
 let discordPresence = null;
 let discordStatus = { connected: false, message: 'Ожидание Discord' };
 let mediaState = { hasTrack: false, trackId: '', playing: false, title: '', artist: '', artwork: '', time: 0, duration: 0 };
+let previewStartedAt = Date.now();
+let previewOffset = 74;
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
 const hasSingleInstance = app.requestSingleInstanceLock();
@@ -145,11 +147,15 @@ function resizeIsland() {
 }
 
 function islandDisplayState() {
-  if (desktopSettings.islandPreview) return {
-    hasTrack: true, trackId: 'mkw-preview', playing: true,
-    title: 'Ночной город', artist: 'MKW Music · Предпросмотр', artwork: '',
-    time: 74, duration: 218, showProgress: true, preview: true
-  };
+  if (desktopSettings.islandPreview) {
+    const duration = 218;
+    const time = (previewOffset + (Date.now() - previewStartedAt) / 1000) % duration;
+    return {
+      hasTrack: true, trackId: 'mkw-preview', playing: true,
+      title: 'Ночной город', artist: 'MKW Music · Предпросмотр', artwork: '',
+      time, duration, showProgress: true, preview: true
+    };
+  }
   return { ...mediaState, showProgress: desktopSettings.showProgress, preview: false };
 }
 
@@ -200,6 +206,7 @@ function applySettings(patch) {
   }
   const previous = desktopSettings;
   desktopSettings = normalizeSettings({ ...desktopSettings, ...safePatch });
+  if (!previous.islandPreview && desktopSettings.islandPreview) { previewOffset = 74; previewStartedAt = Date.now(); }
   app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart, args: desktopSettings.startMinimized ? ['--hidden'] : [] });
   if (discordPresence && previous.discordEnabled !== desktopSettings.discordEnabled) {
     discordPresence.setEnabled(desktopSettings.discordEnabled);
@@ -404,7 +411,14 @@ ipcMain.on('mkw:media-control', (event, action) => {
 ipcMain.on('mkw:island:seek', (event, seconds) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
   const value = Number(seconds);
-  if (!Number.isFinite(value) || value < 0 || !mainWindow || mainWindow.isDestroyed()) return;
+  if (!Number.isFinite(value) || value < 0) return;
+  if (desktopSettings.islandPreview) {
+    previewOffset = Math.min(value, 217.9);
+    previewStartedAt = Date.now();
+    updateIslandVisibility();
+    return;
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('mkw:media-seek', Math.min(value, mediaState.duration || value));
 });
 ipcMain.on('mkw:island:drag-start', (event) => {
