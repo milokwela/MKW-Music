@@ -28,7 +28,11 @@ const DEFAULT_SETTINGS = Object.freeze({
   autoStart: false,
   startMinimized: false,
   autoUpdate: true,
-  discordEnabled: true
+  discordEnabled: true,
+  minimizeToTray: true,
+  trackNotifications: false,
+  taskbarProgress: true,
+  globalHotkeys: true
 });
 
 let desktopSettings = { ...DEFAULT_SETTINGS };
@@ -81,6 +85,10 @@ function normalizeSettings(input = {}) {
   if (typeof input.startMinimized === 'boolean') next.startMinimized = input.startMinimized;
   if (typeof input.autoUpdate === 'boolean') next.autoUpdate = input.autoUpdate;
   if (typeof input.discordEnabled === 'boolean') next.discordEnabled = input.discordEnabled;
+  if (typeof input.minimizeToTray === 'boolean') next.minimizeToTray = input.minimizeToTray;
+  if (typeof input.trackNotifications === 'boolean') next.trackNotifications = input.trackNotifications;
+  if (typeof input.taskbarProgress === 'boolean') next.taskbarProgress = input.taskbarProgress;
+  if (typeof input.globalHotkeys === 'boolean') next.globalHotkeys = input.globalHotkeys;
   return next;
 }
 
@@ -107,6 +115,58 @@ function isTrustedSender(event) {
 function sendMediaAction(action) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (['toggle', 'next', 'previous'].includes(action)) mainWindow.webContents.send('mkw:media-control', action);
+}
+
+function sendVolumeDelta(delta) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const value = Number(delta);
+  if (!Number.isFinite(value)) return;
+  mainWindow.webContents.send('mkw:media-volume', Math.max(-0.2, Math.min(0.2, value)));
+}
+
+function registerGlobalShortcuts() {
+  globalShortcut.unregisterAll();
+  if (!desktopSettings.globalHotkeys) return;
+  const entries = [
+    ['MediaPlayPause', () => sendMediaAction('toggle')],
+    ['MediaNextTrack', () => sendMediaAction('next')],
+    ['MediaPreviousTrack', () => sendMediaAction('previous')],
+    ['CommandOrControl+,', openSettingsWindow],
+    ['Alt+Shift+Space', () => sendMediaAction('toggle')],
+    ['Alt+Shift+Left', () => sendMediaAction('previous')],
+    ['Alt+Shift+Right', () => sendMediaAction('next')],
+    ['Alt+Shift+Up', () => sendVolumeDelta(0.05)],
+    ['Alt+Shift+Down', () => sendVolumeDelta(-0.05)],
+    ['CommandOrControl+Alt+M', showMainWindow]
+  ];
+  for (const [accelerator, callback] of entries) {
+    try { if (!globalShortcut.register(accelerator, callback)) console.warn('Не удалось зарегистрировать горячую клавишу:', accelerator); }
+    catch (error) { console.warn('Ошибка горячей клавиши:', accelerator, error); }
+  }
+}
+
+function updateTaskbarProgress() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!desktopSettings.taskbarProgress || !mediaState.hasTrack || !(mediaState.duration > 0)) {
+    mainWindow.setProgressBar(-1);
+    return;
+  }
+  const progress = Math.max(0, Math.min(1, mediaState.time / mediaState.duration));
+  mainWindow.setProgressBar(progress, { mode: mediaState.playing ? 'normal' : 'paused' });
+}
+
+function updateTrayTitle() {
+  if (!tray) return;
+  const name = mediaState.hasTrack ? `${mediaState.title || 'MKW Music'}${mediaState.artist ? ' · ' + mediaState.artist : ''}` : 'MKW Music';
+  tray.setToolTip(name.slice(0, 120));
+}
+
+function notifyTrack(previousTrackId) {
+  if (!desktopSettings.trackNotifications || !previousTrackId || !mediaState.trackId || previousTrackId === mediaState.trackId || !mediaState.playing) return;
+  try {
+    if (!Notification.isSupported()) return;
+    new Notification({ title: mediaState.title || 'Новый трек', body: mediaState.artist || 'MKW Music', silent: true }).show();
+  } catch (error) { console.warn('Уведомление о треке недоступно:', error); }
 }
 
 function showMainWindow() {
@@ -177,6 +237,7 @@ function updateIslandVisibility() {
 
 function updateMediaState(input = {}) {
   const wasVisible = shouldShowIsland();
+  const previousTrackId = mediaState.trackId;
   const num = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   mediaState = {
     hasTrack: input.hasTrack === true,
@@ -189,6 +250,9 @@ function updateMediaState(input = {}) {
     duration: num(input.duration)
   };
   if (discordPresence) discordPresence.update(mediaState);
+  updateTaskbarProgress();
+  updateTrayTitle();
+  notifyTrack(previousTrackId);
   if (!islandWindow || islandWindow.isDestroyed()) return;
   const visible = shouldShowIsland();
   if (visible !== wasVisible) updateIslandVisibility();
@@ -212,6 +276,8 @@ function applySettings(patch) {
     discordPresence.setEnabled(desktopSettings.discordEnabled);
   }
   if (updater && previous.autoUpdate !== desktopSettings.autoUpdate) updater.setEnabled(desktopSettings.autoUpdate);
+  if (previous.globalHotkeys !== desktopSettings.globalHotkeys) registerGlobalShortcuts();
+  updateTaskbarProgress();
   persistSettings();
   resizeIsland();
   updateIslandVisibility();
@@ -288,6 +354,12 @@ function createMainWindow() {
     }
   });
   mainWindow.removeMenu();
+  mainWindow.on('close', (event) => {
+    if (!quitting && desktopSettings.minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAppUrl(url)) setImmediate(() => mainWindow && !mainWindow.isDestroyed() && mainWindow.loadURL(url));
     else {
@@ -377,7 +449,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Открыть MKW Music', click: showMainWindow },
     { label: 'Настройки Windows', click: openSettingsWindow },
-    { label: 'Проверить обновления', click: () => updater && updater.check() },
+    { label: 'Проверить обновления Windows', click: () => updater && updater.check() },
     { type: 'separator' },
     { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
     { label: 'Воспроизвести / пауза', click: () => sendMediaAction('toggle') },
@@ -390,7 +462,7 @@ function createTray() {
       click: (item) => applySettings({ islandEnabled: !item.checked })
     },
     { type: 'separator' },
-    { label: 'Выйти', click: () => { quitting = true; app.quit(); } }
+    { label: 'Выйти полностью', click: () => { quitting = true; app.quit(); } }
   ]));
   tray.on('double-click', showMainWindow);
 }
@@ -421,6 +493,10 @@ ipcMain.on('mkw:island:seek', (event, seconds) => {
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('mkw:media-seek', Math.min(value, mediaState.duration || value));
+});
+ipcMain.on('mkw:media-volume-adjust', (event, delta) => {
+  if (!isTrustedSender(event)) return;
+  sendVolumeDelta(delta);
 });
 ipcMain.on('mkw:island:drag-start', (event) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
@@ -490,13 +566,7 @@ app.whenReady().then(() => {
   createMainWindow();
   createIslandWindow();
   createTray();
-  globalShortcut.register('MediaPlayPause', () => sendMediaAction('toggle'));
-  globalShortcut.register('MediaNextTrack', () => sendMediaAction('next'));
-  globalShortcut.register('MediaPreviousTrack', () => sendMediaAction('previous'));
-  globalShortcut.register('CommandOrControl+,', openSettingsWindow);
-  globalShortcut.register('Alt+Shift+Space', () => sendMediaAction('toggle'));
-  globalShortcut.register('Alt+Shift+Left', () => sendMediaAction('previous'));
-  globalShortcut.register('Alt+Shift+Right', () => sendMediaAction('next'));
+  registerGlobalShortcuts();
   screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
   screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
