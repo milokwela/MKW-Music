@@ -1164,6 +1164,7 @@ export function buildProfile(nick) {
         row('Страна подключения', 'С VPN покажет страну VPN', refs.country = h('span', { class: 'conn-country', text: '…' }), null, 'globe'),
         h('div', { class: 'vpn-note' }, h('span', { class: 'set-ic' }, mi('shield')), h('div', {}, h('b', { text: 'Нет звука или обложек из России?' }), h('small', { text: 'Провайдеры блокируют часть музыкальных серверов. Включите любой VPN, и всё заработает.' })))),
       group('Устройство',
+        window.mkwDesktop?.isDesktop ? row('Настройки Windows', 'Системный остров, горячие клавиши, трей и обновления ПК', chev(), () => window.mkwDesktop.openSettings(), 'monitor') : null,
         refs.qrow = row('Качество графики', qualityLine(), chev(), openQuality, 'rocket'),
         row('Жесты (бета)', 'Управление рукой через камеру, взмах ладонью — сменить трек', refs.gest, null, 'hand-open'),
         row('Уведомления', 'Звонки, сообщения и заявки в друзья — уведомлением на телефон и компьютер, даже когда MKW закрыт', refs.notify, null, 'bell'),
