@@ -218,6 +218,7 @@ function applySettings(patch) {
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
   return {
     ...desktopSettings,
+    desktopVersion: app.getVersion(),
     updateState: updater ? updater.getState() : null,
     discordState: { ...discordStatus }
   };
