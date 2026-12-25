@@ -49,6 +49,7 @@ let discordStatus = { connected: false, message: 'Ожидание Discord' };
 let mediaState = { hasTrack: false, trackId: '', playing: false, title: '', artist: '', artwork: '', time: 0, duration: 0 };
 let previewStartedAt = Date.now();
 let previewOffset = 74;
+let lastNotifiedTrackId = ''; 
 
 app.setAppUserModelId('ru.mkwmusic.desktop');
 const hasSingleInstance = app.requestSingleInstanceLock();
@@ -161,12 +162,17 @@ function updateTrayTitle() {
   tray.setToolTip(name.slice(0, 120));
 }
 
-function notifyTrack(previousTrackId) {
-  if (!desktopSettings.trackNotifications || !previousTrackId || !mediaState.trackId || previousTrackId === mediaState.trackId || !mediaState.playing) return;
-  try {
-    if (!Notification.isSupported()) return;
-    new Notification({ title: mediaState.title || 'Новый трек', body: mediaState.artist || 'MKW Music', silent: true }).show();
-  } catch (error) { console.warn('Уведомление о треке недоступно:', error); }
+function notifyTrack() {
+  if (!mediaState.hasTrack || !mediaState.trackId || !mediaState.playing) return;
+  const changed = Boolean(lastNotifiedTrackId && lastNotifiedTrackId !== mediaState.trackId);
+  if (changed && desktopSettings.trackNotifications) {
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title: mediaState.title || 'Новый трек', body: mediaState.artist || 'MKW Music', silent: true }).show();
+      }
+    } catch (error) { console.warn('Уведомление о треке недоступно:', error); }
+  }
+  lastNotifiedTrackId = mediaState.trackId;
 }
 
 function showMainWindow() {
@@ -237,7 +243,6 @@ function updateIslandVisibility() {
 
 function updateMediaState(input = {}) {
   const wasVisible = shouldShowIsland();
-  const previousTrackId = mediaState.trackId;
   const num = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   mediaState = {
     hasTrack: input.hasTrack === true,
@@ -252,7 +257,7 @@ function updateMediaState(input = {}) {
   if (discordPresence) discordPresence.update(mediaState);
   updateTaskbarProgress();
   updateTrayTitle();
-  notifyTrack(previousTrackId);
+  notifyTrack();
   if (!islandWindow || islandWindow.isDestroyed()) return;
   const visible = shouldShowIsland();
   if (visible !== wasVisible) updateIslandVisibility();
@@ -274,6 +279,9 @@ function applySettings(patch) {
   app.setLoginItemSettings({ openAtLogin: desktopSettings.autoStart, args: desktopSettings.startMinimized ? ['--hidden'] : [] });
   if (discordPresence && previous.discordEnabled !== desktopSettings.discordEnabled) {
     discordPresence.setEnabled(desktopSettings.discordEnabled);
+  }
+  if (previous.trackNotifications !== desktopSettings.trackNotifications) {
+    lastNotifiedTrackId = mediaState.trackId || '';
   }
   if (updater && previous.autoUpdate !== desktopSettings.autoUpdate) updater.setEnabled(desktopSettings.autoUpdate);
   if (previous.globalHotkeys !== desktopSettings.globalHotkeys) registerGlobalShortcuts();
