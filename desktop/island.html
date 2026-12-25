@@ -81,7 +81,9 @@ function paint(state){
   const duration=Math.max(0,Number(state.duration)||0);
   const time=Math.max(0,Math.min(duration||Number.MAX_SAFE_INTEGER,Number(state.time)||0));
   $('clock').textContent=formatTime(time)+' / '+formatTime(duration);
-  $('timelineFill').style.width=(duration?Math.min(100,time/duration*100):0)+'%';
+  const percent=duration?Math.min(100,time/duration*100):0;
+  $('timelineFill').style.width=percent+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(percent)));
 }
 function seekFromPointer(event){
   if(!lastState || !(Number(lastState.duration)>0)) return;
@@ -89,6 +91,7 @@ function seekFromPointer(event){
   const fraction=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
   dragValue=fraction*Number(lastState.duration);
   $('timelineFill').style.width=(fraction*100)+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(fraction*100)));
   $('clock').textContent=formatTime(dragValue)+' / '+formatTime(lastState.duration);
 }
 $('timeline').addEventListener('pointerdown',(event)=>{
@@ -108,7 +111,9 @@ window.setInterval(()=>{
   const pos=Math.max(0,anchorPosition+(lastState.playing?(performance.now()-anchorAt)/1000:0));
   const time=duration?Math.min(duration,pos):pos;
   $('clock').textContent=formatTime(time)+' / '+formatTime(duration);
-  $('timelineFill').style.width=(duration?Math.min(100,time/duration*100):0)+'%';
+  const percent=duration?Math.min(100,time/duration*100):0;
+  $('timelineFill').style.width=percent+'%';
+  $('timeline').setAttribute('aria-valuenow',String(Math.round(percent)));
 },100);
 function setSize(value){
   document.body.classList.remove('compact','wide');
