@@ -6,9 +6,9 @@ import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js?v=0.55.2';
+import { firebaseConfig } from './firebase-config.js?v=0.55.3';
 
-import { RECOGNIZE_URL } from './shazam-config.js?v=0.55.2';
+import { RECOGNIZE_URL } from './shazam-config.js?v=0.55.3';
 
 const app = getApps().find((item) => item.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -415,7 +415,7 @@ function buildWrappedSlides(d) {
     ? 'Ты зарегистрировался в MKW под этим номером.'
     : 'Для старых аккаунтов сохранился только месяц регистрации, поэтому показан диапазон.';
   return [
-    { type: 'intro', images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\\/\\//i.test(u)).slice(0, 4),
+    { type: 'intro', images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 4),
       eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так', value: d.plays.toLocaleString('ru-RU'),
       caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW' },
     { type: 'track', image: topTrack && topTrack.artwork, eyebrow: 'ТВОЙ ТРЕК ГОДА',
