@@ -910,8 +910,8 @@ function openProfileMenu() {
       item('main', 'person', 'Мой профиль', 'Статистика, задания и награды'),
       item('friends', 'group', 'Друзья', fr ? `${fr} ${plural(fr, 'друг', 'друга', 'друзей')}${req ? ' · есть заявки' : ''}` : 'Найдите друзей по нику', req ? String(req) : ''),
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
-      item('set', 'palette', 'Настройки', 'Тема, звук, уведомления, приложение'),
-      item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', aboutNew() ? 'новое' : '')),
+      item('set', 'palette', 'Настройки', window.mkwDesktop?.isDesktop ? 'Тема, звук, остров и функции Windows' : 'Тема, звук, уведомления, приложение'),
+      item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
     h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? 'MKW Music · Windows 0.4.0' : `MKW Music · v${VERSION}` }));
   const wrap = h('div', { class: 'pmd' }, h('div', { class: 'pmd-bg', onclick: close }), panel);
   document.body.appendChild(wrap);
@@ -1145,7 +1145,7 @@ export function buildProfile(nick) {
         window.mkwDesktop?.isDesktop ? null : row('Проверить обновление', `У вас версия ${appVersion() || '—'}. Проверим, не вышла ли новая, и предложим скачать`, chev(), () => checkAppUpdate(), 'install')) : null,
       window.mkwDesktop?.isDesktop
         ? group('Windows', row('Настройки Windows', 'Системный остров, размер, положение и запуск вместе с Windows', chev(), () => window.mkwDesktop.openSettings(), 'palette'))
-        : inApp ? null : group('Приложение',
+        : (inApp || window.mkwDesktop?.isDesktop) ? null : group('Приложение',
         row('Установить как приложение', standalone() ? 'Уже установлено — вы в приложении' : 'Своя иконка и отдельное окно. Покажу, куда нажать — в Яндекс Браузере, Chrome, Edge и на телефоне', chev(), () => openInstall(false), 'install')),
       group('Внешний вид',
         h('div', { class: 'set-block' }, h('b', { text: 'Тема' }),
@@ -1172,7 +1172,7 @@ export function buildProfile(nick) {
         row('Какие жесты показывать', 'Список жестов и что они делают', chev(), showGestureGuide, 'hand-peace'),
         row('Голосовое управление', voiceSupported() ? 'Скажите «МКВ» или «Музыка», потом команду: «МКВ, следующая», «МКВ, включить Баста», «МКВ, позвони Лере»' : 'Этот браузер не поддерживает', refs.voice, null, 'mic'),
         row('Какие команды говорить', 'Все голосовые команды', chev(), showVoiceGuide, 'note'),
-        row('Анонимная статистика', 'Помогает улучшать MKW: разработчик видит, на каких телефонах приложение тормозит или греется, и чинит это. Без ника и личных данных. Нажмите — что именно отправляется', refs.tm, () => openTelemetryInfo(syncControls), 'signal')),
+        row('Анонимная статистика', window.mkwDesktop?.isDesktop ? 'Помогает улучшать Windows-версию: разработчик видит обезличенные ошибки и проблемы производительности ПК. Нажмите — что именно отправляется' : 'Помогает улучшать MKW: разработчик видит, на каких телефонах приложение тормозит или греется, и чинит это. Без ника и личных данных. Нажмите — что именно отправляется', refs.tm, () => openTelemetryInfo(syncControls), 'signal')),
       group('Аккаунт',
         row('Изменить профиль', 'Фото, баннер, статус, витрина', chev(), editProfile, 'edit'),
         isDev(curNick) ? row('Часы прослушивания', 'Поставить любое количество или вернуть как было', chev(), () => {
