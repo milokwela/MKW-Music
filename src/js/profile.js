@@ -1126,7 +1126,7 @@ export function buildProfile(nick) {
         })() : null,
         window.mkwDesktop?.isDesktop ? null : row('Проверить обновление', `У вас версия ${appVersion() || '—'}. Проверим, не вышла ли новая, и предложим скачать`, chev(), () => checkAppUpdate(), 'install')) : null,
       window.mkwDesktop?.isDesktop
-        ? group('Windows', row('Настройки Windows', 'Системный остров, размер, положение и запуск вместе с Windows', chev(), () => window.mkwDesktop.openSettings(), 'settings'))
+        ? group('Windows', row('Настройки Windows', 'Системный остров, размер, положение и запуск вместе с Windows', chev(), () => window.mkwDesktop.openSettings(), 'palette'))
         : inApp ? null : group('Приложение',
         row('Установить как приложение', standalone() ? 'Уже установлено — вы в приложении' : 'Своя иконка и отдельное окно. Покажу, куда нажать — в Яндекс Браузере, Chrome, Edge и на телефоне', chev(), () => openInstall(false), 'install')),
       group('Внешний вид',
