@@ -163,7 +163,7 @@ document.getElementById('checkUpdates').addEventListener('click',async()=>{
 });
 document.getElementById('installUpdate').addEventListener('click',()=>window.mkwSettings.installUpdate());
 document.getElementById('reset').addEventListener('click',()=>save({
-  islandPosition:'center',islandX:null,islandY:null,islandSize:'regular',islandEnabled:true,islandPreview:false,showProgress:true
+  islandPosition:'center',islandX:null,islandY:null,islandSize:'compact',islandEnabled:true,islandPreview:false,showProgress:true
 }));
 document.getElementById('done').addEventListener('click',()=>window.mkwSettings.close());
 window.mkwSettings?.onChange(paint);
