@@ -1,0 +1,74 @@
+name: Windows Desktop
+
+on:
+  push:
+    branches: [main, 'desktop/**']
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mkw-windows-desktop
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Windows 10/11 installer
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package.json
+
+      - name: Install dependencies
+        run: npm install --prefix desktop --no-audit --no-fund
+
+      - name: Build installer
+        run: npm run dist:win --prefix desktop
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem "desktop/dist/MKW-Music-Setup-*.exe"
+          if (-not $files -or $files.Count -eq 0) {
+            throw "NSIS installer was not produced."
+          }
+          $files | ForEach-Object {
+            Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
+          }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MKW-Music-Windows-Setup
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.blockmap
+            desktop/dist/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish Windows beta release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! gh release view windows-beta >/dev/null 2>&1; then
+            gh release create windows-beta \
+              --title "MKW Music для Windows" \
+              --prerelease \
+              --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
+          fi
+          gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe --clobber
