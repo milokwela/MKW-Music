@@ -273,6 +273,24 @@ function changelogEntry(entry, open) {
   return d;
 }
 
+const DESKTOP_CHANGELOG = [
+  { version: '0.4.0', date: '26 декабря 2026', text: 'Большое обновление Windows-версии: функции, которые работают на уровне рабочего стола.', new: [
+    'Глобальные мультимедийные клавиши и управление громкостью с клавиатуры',
+    'Закрытие окна в системный трей и возврат через значок MKW',
+    'Нативные уведомления Windows о новых треках',
+    'Полоса текущего воспроизведения на кнопке MKW в панели задач',
+    'Отдельные настройки, автообновление EXE и журнал версий для Windows',
+    'Убраны Android WebView, PWA/APK-подсказки и мобильные новости'
+  ], fixed: [] },
+  { version: '0.3.1', date: '26 декабря 2026', text: 'Системный остров и Discord Rich Presence.', new: [
+    'Предпросмотр острова и перемотка мышью',
+    'Компактный остров по центру верхней части экрана',
+    'Обновление времени и полосы прогресса без мигания',
+    'Улучшено распознавание перемотки в Discord',
+    'Снижена лишняя нагрузка от наблюдения за изменениями интерфейса'
+  ], fixed: [] }
+];
+
 const AV = (n) => `mkw.avatar.${n}`;
 // подсказка «поставьте своё фото», пока стоит человечек по умолчанию
 function paintAvHint() { if (refs.avHint) refs.avHint.hidden = !isDefAv(refs.avatar && refs.avatar.getAttribute('src')); }
@@ -893,8 +911,8 @@ function openProfileMenu() {
       item('friends', 'group', 'Друзья', fr ? `${fr} ${plural(fr, 'друг', 'друга', 'друзей')}${req ? ' · есть заявки' : ''}` : 'Найдите друзей по нику', req ? String(req) : ''),
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
       item('set', 'palette', 'Настройки', 'Тема, звук, уведомления, приложение'),
-      item('about', 'note', 'О MKW', 'Что нового и приложение для Android', aboutNew() ? 'новое' : '')),
-    h('small', { class: 'pmd-foot', text: `MKW Music · v${VERSION}` }));
+      item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', aboutNew() ? 'новое' : '')),
+    h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? 'MKW Music · Windows 0.4.0' : `MKW Music · v${VERSION}` }));
   const wrap = h('div', { class: 'pmd' }, h('div', { class: 'pmd-bg', onclick: close }), panel);
   document.body.appendChild(wrap);
   // свайп вправо по шторке — закрыть (шторка едет за пальцем)
@@ -1171,7 +1189,13 @@ export function buildProfile(nick) {
         row('Посещения и опросы', 'Профили посетителей по дням и ответы на опрос', chev(), openDevPanel, 'signal'),
         row('Сообщения', 'Ошибки, оценки и статистика от слушателей', h('span', { class: 'ib-right' }, refs.inboxN = h('span', { class: 'ib-n', hidden: '' }), chev()), openInbox, 'chat')) : null),
     h('div', { class: 'ppane', 'data-pane': 'about', hidden: '' },
-      // приложение: только версии приложения; список версий сайта — на сайте
+      // Windows показывает только свой EXE-журнал; мобильные APK и общие веб-версии сюда не подмешиваются.
+      window.mkwDesktop?.isDesktop ? h('div', { class: 'about-card' },
+        h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music для Windows' }), h('span', { class: 'beta-badge', text: 'Windows · v0.4.0' }))),
+        feedbackCard(),
+        refs.listeners,
+        h('p', { class: 'profile-note', text: 'Отдельная версия для Windows 10 и 11. Собственные настройки рабочего стола, системный остров, Discord и автоматические обновления EXE.' }),
+        DESKTOP_CHANGELOG.map((e, i) => changelogEntry(e, i === 0))) :
       /MKWApp\//.test(navigator.userAgent) ? h('div', { class: 'about-card' },
         h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music' }), h('span', { class: 'beta-badge', text: `приложение · v${appVersion() || '—'}` }))),
         appVersionCard(),
