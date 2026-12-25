@@ -415,7 +415,7 @@ function buildWrappedSlides(d) {
     ? 'Ты зарегистрировался в MKW под этим номером.'
     : 'Для старых аккаунтов сохранился только месяц регистрации, поэтому показан диапазон.';
   return [
-    { type: 'intro', images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\\/\\//i.test(u)).slice(0, 4),
+    { type: 'intro', images: (d.topTracks || []).map((t) => t.artwork).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 4),
       eyebrow: 'MKW MUSIC · 2026', title: 'Твой год звучал вот так', value: d.plays.toLocaleString('ru-RU'),
       caption: plural(d.plays, 'включение', 'включения', 'включений') + ' в истории MKW' },
     { type: 'track', image: topTrack && topTrack.artwork, eyebrow: 'ТВОЙ ТРЕК ГОДА',
