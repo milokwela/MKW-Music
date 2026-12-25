@@ -262,7 +262,7 @@ function frame() {
     for (let k = 0; k < lines.length; k++) { if (lines[k].t <= t) i = k; else break; }
     if (i !== active) {
       const first = active === -2; // текст только что открыли или перерисовали — встаём на текущую строку сразу, без проезда
-      if (active >= 0 && nodes[active]) for (const w of nodes[active].children) w.classList.toggle('on', i > active);
+      // Подсвечиваем целую текущую строку: без побуквенного/пословного пробега.
       active = i;
       styleLines(nodes, i);
       const el = nodes[Math.max(i, 0)];
@@ -271,13 +271,6 @@ function frame() {
         if (first) { sc.classList.add('ly-jump'); sc.scrollTop = top; requestAnimationFrame(() => requestAnimationFrame(() => sc.classList.remove('ly-jump'))); }
         else sc.scrollTo({ top, behavior: 'smooth' });
       }
-    }
-    if (i >= 0 && nodes[i]) {
-      const end = lines[i + 1] ? lines[i + 1].t : lines[i].t + 4;
-      const len = Math.min(Math.max(end - lines[i].t, .5), 6);
-      const prog = Math.min(1, Math.max(0, (t - lines[i].t) / len));
-      const ws = nodes[i].children, on = Math.ceil(prog * ws.length - 0.001);
-      for (let k = 0; k < ws.length; k++) ws[k].classList.toggle('on', k < on);
     }
   }
   if (player.st.playing) { raf = -1; setTimeout(() => { if (raf === -1) raf = requestAnimationFrame(frame); }, 55); }
