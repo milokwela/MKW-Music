@@ -8,7 +8,7 @@ cd "$ROOT/src"
 rm -rf "$D" && mkdir -p "$D"
 cp css/*.css js/*.js assets/*.png assets/*.jpg assets/*.svg assets/*.webp manifest.webmanifest firestore.rules $D/
 cp "$ROOT/src/mkw-newyear.js" "$D/mkw-newyear.js"
-sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g; s#mkw-newyear.js?v=[^\"]*#mkw-newyear.js?v=$V#g" > $D/index.html
+sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g; s#mkw-newyear.js?v=[^\\x27\\x22]*#mkw-newyear.js?v=$V#g" > $D/index.html
 cd $D
 sed -i 's#assets/##g' manifest.webmanifest *.js
 sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g" *.js
@@ -66,6 +66,24 @@ JS
   node --check "$D/mkw-newyear.js"
   node --check "$D/sw.js"
   grep -q "mkw-newyear.js?v=$V" "$D/index.html"
+  # Guard the static Wrapped button against sed truncating its inline handler.
+  node - "$D/index.html" "$V" <<'JS'
+const fs = require('fs');
+const [file, version] = process.argv.slice(2);
+const html = fs.readFileSync(file, 'utf8');
+const start = html.indexOf('id="mkw-wrapped-open"');
+if (start < 0) throw new Error('Static MKW Wrapped button is missing');
+const end = html.indexOf('>', start);
+if (end < 0) throw new Error('MKW Wrapped button tag is incomplete');
+const tag = html.slice(start, end + 1);
+for (const required of [
+  `await import('./mkw-newyear.js?v=${version}')`,
+  'window.MKWOpenWrapped();',
+  'catch(e)',
+]) {
+  if (!tag.includes(required)) throw new Error('MKW Wrapped button handler is truncated: missing ' + required);
+}
+JS
   cp -a "$D"/. "$ROOT"/
   echo "Published MKW Music $V to repository root."
 fi
