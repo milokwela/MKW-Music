@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 body{display:grid;place-items:center;padding:2px;color:#fff;font-family:"Segoe UI",system-ui,sans-serif}
-.island{width:100%;height:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:25px;overflow:hidden;background:linear-gradient(145deg,rgba(22,20,27,.98),rgba(7,7,10,.98));border:1px solid rgba(255,255,255,.13);box-shadow:0 12px 40px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07);-webkit-app-region:drag;user-select:none;transition:border-radius .2s ease,padding .2s ease}
+.island{position:relative;width:100%;height:100%;display:flex;align-items:center;gap:12px;padding:9px 12px 13px;border-radius:25px;overflow:hidden;background:linear-gradient(145deg,rgba(22,20,27,.98),rgba(7,7,10,.98));border:1px solid rgba(255,255,255,.13);box-shadow:0 12px 40px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07);-webkit-app-region:drag;user-select:none;transition:border-radius .2s ease,padding .2s ease}
 .cover{flex:none;width:48px;height:48px;border-radius:14px;object-fit:cover;background:#302333}
 .meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px}
 .title,.artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -23,52 +23,70 @@ button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8
 #toggle svg{width:18px;height:18px;fill:currentColor;stroke:none}
 .state{position:absolute;width:5px;height:5px;right:12px;top:9px;border-radius:50%;background:#f48aba;opacity:0;box-shadow:0 0 9px #f48aba}
 body.playing .state{opacity:1}
-body.compact .island{gap:8px;padding:7px 9px;border-radius:22px}
+.timeline{position:absolute;left:13px;right:13px;bottom:5px;height:3px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;pointer-events:none}
+.timeline i{display:block;width:0;height:100%;border-radius:inherit;background:#f38dbb;transition:width .35s linear}
+body.no-progress .island{padding-bottom:9px}
+body.no-progress .timeline{display:none}
+body.compact .island{gap:8px;padding:7px 9px 12px;border-radius:22px}
 body.compact .cover{width:38px;height:38px;border-radius:12px}
 body.compact .title{font-size:11px}
 body.compact .artist{font-size:9px}
 body.compact button{width:29px;height:29px}
-body.wide .island{padding:12px 16px;gap:14px;border-radius:28px}
+body.compact .timeline{left:10px;right:10px;bottom:4px}
+body.wide .island{padding:11px 16px 15px;gap:14px;border-radius:28px}
 body.wide .cover{width:58px;height:58px;border-radius:16px}
 body.wide .title{font-size:14px}
 body.wide .artist{font-size:12px}
 body.wide button{width:38px;height:38px}
+body.wide .timeline{left:16px;right:16px;bottom:6px}
 </style>
 </head>
 <body>
 <main class="island" aria-label="Системный остров MKW Music">
   <img class="cover" id="cover" alt="" src="">
-  <div class="meta"><b class="title" id="title">MKW Music</b><span class="artist" id="artist">Ожидание музыки</span></div>
+  <div class="meta"><b class="title" id="title">MKW Music</b><span class="artist" id="artist">Ожидание музыки</span><div class="artist" id="clock">00:00 / 00:00</div></div>
   <div class="controls">
     <button id="previous" type="button" aria-label="Предыдущий трек" title="Предыдущий трек"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 8 12l11 7Z"/></svg></button>
     <button id="toggle" type="button" aria-label="Пауза" title="Пауза"><svg viewBox="0 0 24 24" id="toggle-icon"><path d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>
     <button id="next" type="button" aria-label="Следующий трек" title="Следующий трек"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l11 7-11 7Z"/></svg></button>
   </div>
   <i class="state"></i>
+  <div class="timeline" aria-hidden="true"><i id="timelineFill"></i></div>
 </main>
 <script>
-const $ = (id) => document.getElementById(id);
-const defaultCover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#3b2637"/><path d="M32 8 39 25 56 32 39 39 32 56 25 39 8 32 25 25Z" fill="#f3a5ca"/></svg>');
-function paint(state) {
-  $('title').textContent = state.title || 'MKW Music';
-  $('artist').textContent = state.artist || 'Воспроизведение';
-  $('cover').src = state.artwork || defaultCover;
-  const playing = state.playing === true;
-  document.body.classList.toggle('playing', playing);
-  $('toggle').title = playing ? 'Пауза' : 'Играть';
-  $('toggle').setAttribute('aria-label', $('toggle').title);
-  $('toggle-icon').innerHTML = playing
-    ? '<path d="M7 5h4v14H7zM14 5h4v14h-4z"/>'
-    : '<path d="m8 5 11 7-11 7Z"/>';
+const $=(id)=>document.getElementById(id);
+const defaultCover='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#3b2637"/><path d="M32 8 39 25 56 32 39 39 32 56 25 39 8 32 25 25Z" fill="#f3a5ca"/></svg>');
+function formatTime(value){
+  const n=Math.max(0,Math.floor(Number(value)||0));
+  const h=Math.floor(n/3600),m=Math.floor((n%3600)/60),s=n%60;
+  const mm=String(m).padStart(2,'0'),ss=String(s).padStart(2,'0');
+  return h?String(h).padStart(2,'0')+':'+mm+':'+ss:mm+':'+ss;
 }
-function setSize(value) {
+function paint(state){
+  $('title').textContent=state.title||'MKW Music';
+  $('artist').textContent=state.artist||'Воспроизведение';
+  $('cover').src=state.artwork||defaultCover;
+  const playing=state.playing===true;
+  document.body.classList.toggle('playing',playing);
+  document.body.classList.toggle('no-progress',state.showProgress===false);
+  $('toggle').title=playing?'Пауза':'Играть';
+  $('toggle').setAttribute('aria-label',$('toggle').title);
+  $('toggle-icon').innerHTML=playing
+    ?'<path d="M7 5h4v14H7zM14 5h4v14h-4z"/>'
+    :'<path d="m8 5 11 7-11 7Z"/>';
+  const duration=Math.max(0,Number(state.duration)||0);
+  const time=Math.max(0,Math.min(duration||Number.MAX_SAFE_INTEGER,Number(state.time)||0));
+  $('clock').textContent=formatTime(time)+' / '+formatTime(duration);
+  $('timelineFill').style.width=(duration?Math.min(100,time/duration*100):0)+'%';
+}
+function setSize(value){
   document.body.classList.remove('compact','wide');
-  if (value === 'compact') document.body.classList.add('compact');
-  if (value === 'wide') document.body.classList.add('wide');
+  if(value==='compact')document.body.classList.add('compact');
+  if(value==='wide')document.body.classList.add('wide');
 }
-$('previous').addEventListener('click', () => window.mkwIsland?.action('previous'));
-$('toggle').addEventListener('click', () => window.mkwIsland?.action('toggle'));
-$('next').addEventListener('click', () => window.mkwIsland?.action('next'));
+$('previous').addEventListener('click',()=>window.mkwIsland?.action('previous'));
+$('toggle').addEventListener('click',()=>window.mkwIsland?.action('toggle'));
+$('next').addEventListener('click',()=>window.mkwIsland?.action('next'));
 window.mkwIsland?.onState(paint);
 window.mkwIsland?.onSize(setSize);
 </script>

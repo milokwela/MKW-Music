@@ -73,7 +73,27 @@ function keepOff() {
 }
 
 export function onPlayer(fn) { subs.add(fn); return () => subs.delete(fn); }
-function emit(ev) { subs.forEach((fn) => { try { fn(ev); } catch (e) { console.error(e); } }); }
+function emit(ev) {
+  // Native Windows build receives the exact player clock, including YouTube time and duration.
+  // This bridge is absent on web/Android, so their playback code is not affected.
+  if (window.mkwDesktop?.reportPlayback) {
+    try {
+      const track = queue.current;
+      window.mkwDesktop.reportPlayback({
+        hasTrack: Boolean(track),
+        trackId: track?.id || '',
+        title: track?.title || '',
+        artist: track?.artist || '',
+        artwork: track?.artwork || '',
+        playing: st.playing,
+        time: Number.isFinite(st.time) ? st.time : 0,
+        duration: Number.isFinite(st.duration) ? st.duration : 0,
+        event: ev
+      });
+    } catch { /* desktop presence is optional */ }
+  }
+  subs.forEach((fn) => { try { fn(ev); } catch (e) { console.error(e); } });
+}
 
 // ---------- YouTube ----------
 async function ensureYT() {

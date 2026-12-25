@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('mkwDesktop', {
     return () => ipcRenderer.removeListener('mkw:settings:changed', listener);
   },
   sendMediaAction: (action) => ipcRenderer.send('mkw:media-control', action),
+  reportPlayback: (state) => ipcRenderer.send('mkw:track-state', state),
+  onMediaControl: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('mkw:media-control', listener);
+    return () => ipcRenderer.removeListener('mkw:media-control', listener);
+  },
   toggleFullscreen: () => ipcRenderer.invoke('mkw:window:action', 'fullscreen')
 });
 
@@ -60,7 +67,9 @@ function mountDesktopMode() {
       playing: document.body.classList.contains('is-playing'),
       title,
       artist,
-      artwork: art?.src || ''
+      artwork: art?.src || '',
+      time: Number(document.querySelector('#preview-player')?.currentTime) || 0,
+      duration: Number(document.querySelector('#preview-player')?.duration) || 0
     });
   };
   const nodes = [
