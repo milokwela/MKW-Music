@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('mkwDesktop', {
   },
   sendMediaAction: (action) => ipcRenderer.send('mkw:media-control', action),
   reportPlayback: (state) => ipcRenderer.send('mkw:track-state', state),
+  onMediaVolume: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, delta) => callback(delta);
+    ipcRenderer.on('mkw:media-volume', listener);
+    return () => ipcRenderer.removeListener('mkw:media-volume', listener);
+  },
   onMediaSeek: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, seconds) => callback(seconds);
