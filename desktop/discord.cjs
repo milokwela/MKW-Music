@@ -217,6 +217,10 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
     const playing = next.playing === true;
     const nextTrackKey = String(next.trackId || '') + '|' + title + '|' + artist;
     const newTrack = nextTrackKey !== trackKey;
+    // In YouTube mode the duration often appears a little after the first playback event.
+    // Publish again when it becomes known so Discord receives both start and end timestamps.
+    const previousDuration = current ? Number(current.duration) || 0 : 0;
+    const durationChanged = !newTrack && Math.abs(duration - previousDuration) >= 1;
     const expected = lastTime + (lastPlaying ? (now - lastAt) / 1000 : 0);
     const seeked = !newTrack && playing && lastPlaying && lastAt > 0 && Math.abs(time - expected) > 1.25;
     const resumed = !newTrack && playing && !lastPlaying;
@@ -229,7 +233,7 @@ function createDiscordPresence({ clientId, pid, onStatus } = {}) {
     lastAt = now;
     lastPlaying = playing;
 
-    if (newTrack || seeked || resumed || playbackChanged || lastSignature === '') publish();
+    if (newTrack || seeked || resumed || playbackChanged || durationChanged || lastSignature === '') publish();
     if (enabled && !ready) connect();
   }
 
