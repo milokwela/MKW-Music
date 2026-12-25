@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки MKW Music для Windows</title>
+<style>
+:root{color-scheme:dark;--bg:#111015;--panel:#1b1921;--panel2:#24212b;--text:#f7f2f8;--muted:#aaa3b2;--accent:#ed83b7;--line:rgba(255,255,255,.09)}
+*{box-sizing:border-box}
+body{margin:0;padding:30px 28px 34px;background:radial-gradient(800px 400px at 90% -10%,rgba(237,131,183,.13),transparent 60%),var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+h1{margin:0;font-size:25px;letter-spacing:-.7px}
+.sub{margin:5px 0 25px;color:var(--muted)}
+.section{margin:18px 0 9px;color:#d5cbd8;font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.card{overflow:hidden;background:rgba(27,25,33,.88);border:1px solid var(--line);border-radius:20px}
+.row{min-height:67px;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.copy{min-width:0;display:flex;flex-direction:column;gap:2px}
+.copy b{font-size:13px;font-weight:700}
+.copy small{color:var(--muted);font-size:11px;line-height:1.35}
+.switch{width:44px;height:26px;border:0;border-radius:99px;padding:3px;flex:none;background:#49434e;cursor:pointer;transition:background .18s}
+.switch i{display:block;width:20px;height:20px;border-radius:50%;background:white;transition:transform .18s}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch[aria-checked="true"] i{transform:translateX(18px)}
+select{min-width:152px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;outline:none}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.actions{display:flex;justify-content:flex-end;gap:10px;padding-top:22px}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 16px;border-radius:13px;cursor:pointer;font-weight:700}
+.btn.primary{border-color:transparent;background:var(--accent);color:#23141d}
+.hint{margin:15px 3px 0;color:var(--muted);font-size:11px}
+#status{min-height:17px;color:#f0a9ca;font-size:11px;margin:9px 3px 0}
+</style>
+</head>
+<body>
+<h1>Настройки Windows</h1>
+<p class="sub">Отдельное управление десктопной версией MKW Music.</p>
+<div class="section">Системный остров</div>
+<div class="card">
+  <div class="row"><div class="copy"><b>Показывать остров</b><small>Плавающее окно Windows с обложкой и управлением музыкой.</small></div><button class="switch" id="islandEnabled" type="button" role="switch" aria-checked="true"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Показывать на паузе</b><small>По умолчанию остров появляется только во время воспроизведения. После запуска трека его можно оставить на паузе.</small></div><button class="switch" id="showWhenPaused" type="button" role="switch" aria-checked="false"><i></i></button></div>
+  <div class="row"><div class="copy"><b>Расположение</b><small>Или перетащи сам остров мышкой — положение сохранится.</small></div><select id="islandPosition"><option value="left">Слева сверху</option><option value="center">По центру сверху</option><option value="right">Справа сверху</option><option value="custom">Моё положение</option></select></div>
+  <div class="row"><div class="copy"><b>Размер острова</b><small>Ширина и плотность элементов.</small></div><select id="islandSize"><option value="compact">Компактный</option><option value="regular">Обычный</option><option value="wide">Широкий</option></select></div>
+</div>
+<div class="section">Поведение приложения</div>
+<div class="card">
+  <div class="row"><div class="copy"><b>Запускать вместе с Windows</b><small>Откроет MKW Music после входа в систему.</small></div><button class="switch" id="autoStart" type="button" role="switch" aria-checked="false"><i></i></button></div>
+</div>
+<p class="hint">Остров — отдельное окно Windows поверх других окон. Он не появляется до начала воспроизведения. Настройки сохраняются на этом компьютере.</p>
+<div id="status" role="status" aria-live="polite"></div>
+<div class="actions"><button class="btn" id="reset" type="button">Сбросить остров</button><button class="btn primary" id="done" type="button">Готово</button></div>
+<script>
+const toggleKeys=['islandEnabled','showWhenPaused','autoStart'];
+const selectKeys=['islandPosition','islandSize'];
+const state={};
+let saving=false;
+function status(text){document.getElementById('status').textContent=text;}
+function paint(settings){
+  Object.assign(state,settings);
+  for(const key of toggleKeys) document.getElementById(key).setAttribute('aria-checked',String(Boolean(settings[key])));
+  for(const key of selectKeys) document.getElementById(key).value=settings[key];
+}
+async function save(patch){
+  if(saving)return;
+  saving=true;
+  try{paint(await window.mkwSettings.set(patch));status('Сохранено');}
+  catch{status('Не удалось сохранить настройки');}
+  finally{saving=false;}
+}
+toggleKeys.forEach((key)=>document.getElementById(key).addEventListener('click',()=>save({[key]:!state[key]})));
+selectKeys.forEach((key)=>document.getElementById(key).addEventListener('change',(event)=>{
+  const patch={[key]:event.target.value};
+  if(key==='islandPosition'&&patch[key]!=='custom'){patch.islandX=null;patch.islandY=null;}
+  save(patch);
+}));
+document.getElementById('reset').addEventListener('click',()=>save({
+  islandPosition:'center',islandX:null,islandY:null,islandSize:'regular',islandEnabled:true
+}));
+document.getElementById('done').addEventListener('click',()=>window.mkwSettings.close());
+window.mkwSettings?.onChange(paint);
+window.mkwSettings?.get().then(paint).catch(()=>status('Не удалось загрузить настройки'));
+</script>
+</body>
+</html>
