@@ -185,7 +185,7 @@ const YT_CLIENTS = [
   { name: 'IOS', id: 5, version: '20.10.4', ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)', extra: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' } },
   { name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER', id: 85, version: '2.0', ua: 'Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko)', extra: {}, embed: true },
 ];
-async function innertube(id, origin) {
+async function innertube(id, origin, quality = 'high') {
   for (const c of YT_CLIENTS) {
     try {
       const body = { context: { client: { clientName: c.name, clientVersion: c.version, hl: 'ru', gl: 'US', ...c.extra }, ...(c.embed ? { thirdParty: { embedUrl: 'https://www.youtube.com/' } } : {}) }, videoId: id, contentCheckOk: true, racyCheckOk: true };
@@ -196,7 +196,9 @@ async function innertube(id, origin) {
       if (!j.playabilityStatus || j.playabilityStatus.status !== 'OK') continue;
       const fm = ((j.streamingData && j.streamingData.adaptiveFormats) || []).filter((f) => f.url && String(f.mimeType || '').startsWith('audio/'));
       if (!fm.length) continue;
-      fm.sort((a, b) => ((/mp4/.test(b.mimeType) ? 1e7 : 0) + (b.bitrate || 0)) - ((/mp4/.test(a.mimeType) ? 1e7 : 0) + (a.bitrate || 0)));
+      const target = quality === 'low' ? 72000 : quality === 'medium' ? 120000 : 160000;
+      const score = (f) => -Math.abs((Number(f.bitrate) || target) - target) + (/webm|opus/i.test(f.mimeType || '') ? 12000 : -12000);
+      fm.sort((a, b) => score(b) - score(a));
       // проверяем, что ссылка правда отдаёт звук (иначе YouTube требует токен — пробуем следующий клиент)
       const t = await timed(fetch(fm[0].url, { headers: { Range: 'bytes=0-1', 'User-Agent': c.ua } }), 5000);
       if (!(t.status === 206 || t.status === 200)) continue;
@@ -224,33 +226,51 @@ async function ytProxy(request) {
 }
 
 async function ytAudio(request) {
-  const id = new URL(request.url).searchParams.get('id') || '';
+  const u = new URL(request.url);
+  const id = u.searchParams.get('id') || '';
+  const quality = ['low', 'medium', 'high'].includes(u.searchParams.get('quality')) ? u.searchParams.get('quality') : 'high';
+  const onlyMirrors = u.searchParams.get('mirrors') === '1';
   const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=1800' };
   if (!/^[\w-]{11}$/.test(id)) return new Response('{}', { status: 400, headers: head });
-  const cache = caches.default, key = new Request(`https://yt.cache/a/${id}${new URL(request.url).searchParams.get('mirrors') === '1' ? 'm' : ''}`);
+  const cache = caches.default;
+  const key = new Request(`https://yt.cache/a/${id}${onlyMirrors ? 'm' : ''}|${quality}`);
   const hit = await cache.match(key);
   if (hit) return hit;
-  const rank = (fm) => fm.sort((a, b) => ((/mp4|m4a/.test(b.t) ? 1e7 : 0) + b.b) - ((/mp4|m4a/.test(a.t) ? 1e7 : 0) + a.b)).map((f) => f.u);
-  const inv = (await invInstances()).slice(0, 10).map((inst) => timed((async () => {
+  const target = quality === 'low' ? 72000 : quality === 'medium' ? 120000 : 160000;
+  const rank = (fm) => fm.sort((a, b) => {
+    const score = (f) => -Math.abs((Number(f.b) || target) - target) + (/webm|opus/i.test(f.t || '') ? 12000 : -12000);
+    return score(b) - score(a);
+  }).map((f) => f.u);
+  const makeInv = (inst) => timed((async () => {
     const j = await (await fetch(`${inst}/api/v1/videos/${id}?local=true&fields=adaptiveFormats`, { headers: { 'User-Agent': UA } })).json();
     const fm = (j.adaptiveFormats || []).filter((f) => String(f.type || '').startsWith('audio/') && f.url).map((f) => ({ t: f.type, b: Number(f.bitrate) || 0, u: f.url.startsWith('http') ? f.url : `${inst}${f.url}` }));
     if (!fm.length) throw new Error('нет');
     const urls = rank(fm);
     await playable(urls[0]);
     return urls;
-  })(), 9000));
-  const piped = PIPED_API.map((api) => timed((async () => {
+  })(), 8000);
+  const makePiped = (api) => timed((async () => {
     const j = await (await fetch(`${api}/streams/${id}`, { headers: { 'User-Agent': UA } })).json();
     const fm = (j.audioStreams || []).filter((f) => f.url).map((f) => ({ t: f.mimeType || '', b: Number(f.bitrate) || 0, u: f.url }));
     if (!fm.length) throw new Error('нет');
     const urls = rank(fm);
     await playable(urls[0]);
     return urls;
-  })(), 9000));
+  })(), 8000);
+
+  // YouTube через /ytp идёт через MKW Worker и лучше подходит сетям, где прямые CDN-маршруты нестабильны.
+  // Запускаем его сразу; список зеркал загружаем параллельно, но не блокируем им прямой маршрут.
+  const direct = onlyMirrors ? null : timed(innertube(id, u.origin, quality), 9000).then((urls) => {
+    if (!urls.length) throw new Error('нет');
+    return urls;
+  });
+  const list = timed(invInstances(), 2500).catch(() => INV_FALLBACK);
+  const mirrors = list.then((instances) => Promise.any([
+    ...(instances || INV_FALLBACK).slice(0, 5).map(makeInv),
+    ...PIPED_API.slice(0, 2).map(makePiped),
+  ]));
   let urls = [];
-  const origin = new URL(request.url).origin;
-  const onlyMirrors = new URL(request.url).searchParams.get('mirrors') === '1';
-  try { urls = await Promise.any([...(onlyMirrors ? [] : [timed(innertube(id, origin).then((l) => { if (!l.length) throw new Error('нет'); return l; }), 15000)]), ...inv, ...piped]); } catch { /* ничего не нашлось */ }
+  try { urls = await Promise.any([...(direct ? [direct] : []), mirrors]); } catch { /* ничего не нашлось */ }
   const out = new Response(JSON.stringify({ urls }), { headers: head });
   if (urls.length) await cache.put(key, out.clone());
   return out;
