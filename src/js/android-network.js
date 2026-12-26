@@ -42,9 +42,9 @@ export function setDataSaver(value) {
   try { localStorage.setItem('mkw.android.dataSaver', value ? '1' : '0'); } catch { /* storage may be full */ }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('mkw-network-mode'));
 }
-export const prefetchTrackLimit = () => !isAndroidApp() ? 2 : (leanNetworkMode() || isMeteredNetwork() ? 1 : 2);
-export const canPrefetchSpare = () => !isAndroidApp() || (!leanNetworkMode() && !isMeteredNetwork());
-export const sparePrefetchLimit = () => !isAndroidApp() ? 3 : (leanNetworkMode() || isMeteredNetwork() ? 0 : 2);
-export const searchCountryLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() ? 1 : isMeteredNetwork() ? 2 : 3;
+export const prefetchTrackLimit = () => !isAndroidApp() ? 2 : (leanNetworkMode() || isMeteredNetwork() || networkInfo().vpn ? 1 : 2);
+export const canPrefetchSpare = () => !isAndroidApp() || (!leanNetworkMode() && !isMeteredNetwork() && !networkInfo().vpn);
+export const sparePrefetchLimit = () => !isAndroidApp() ? 3 : (leanNetworkMode() || isMeteredNetwork() || networkInfo().vpn ? 0 : 2);
+export const searchCountryLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() ? 1 : (isMeteredNetwork() || networkInfo().vpn) ? 2 : 3;
 export const mirrorLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() || isMeteredNetwork() ? 1 : 2;
 export const mirrorDelayMs = () => !isAndroidApp() ? 400 : leanNetworkMode() ? 320 : isMeteredNetwork() ? 450 : networkInfo().vpn ? 380 : 600;
