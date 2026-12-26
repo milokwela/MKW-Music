@@ -5,7 +5,7 @@
 //   read.gx — огонёк потушен вручную (день);  read.gl — сколько дней было у погасшего огонька; read.gld — день, когда погас.
 // (0.30: старые огоньки на ключах f_/fs сброшены у всех — заводятся заново кнопкой)
 import { db } from './firebase.js';
-import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
 import { srvNow } from './clock.js';
 

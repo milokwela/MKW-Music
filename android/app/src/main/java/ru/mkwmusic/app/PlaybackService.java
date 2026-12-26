@@ -351,14 +351,27 @@ public class PlaybackService extends Service {
                     wake.setReferenceCounted(false);
                 }
                 if (!wake.isHeld()) wake.acquire(4 * 60 * 60 * 1000L);
-                if (wifi == null) {
-                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-                    if (wm != null) {
-                        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "mkw:play");
-                        wifi.setReferenceCounted(false);
+                // Wi-Fi lock нужен только если поток действительно идёт через Wi-Fi.
+                // На мобильной сети он ничего не ускоряет и лишь удерживает лишний радиомодуль.
+                boolean onWifi = false;
+                try {
+                    android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+                    android.net.Network active = cm == null ? null : cm.getActiveNetwork();
+                    android.net.NetworkCapabilities caps = active == null || cm == null ? null : cm.getNetworkCapabilities(active);
+                    onWifi = caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+                } catch (Exception ignored) { /* статус сети неизвестен */ }
+                if (onWifi) {
+                    if (wifi == null) {
+                        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                        if (wm != null) {
+                            wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "mkw:play");
+                            wifi.setReferenceCounted(false);
+                        }
                     }
+                    if (wifi != null && !wifi.isHeld()) wifi.acquire();
+                } else if (wifi != null && wifi.isHeld()) {
+                    wifi.release();
                 }
-                if (wifi != null && !wifi.isHeld()) wifi.acquire();
             } else {
                 if (wake != null && wake.isHeld()) wake.release();
                 if (wifi != null && wifi.isHeld()) wifi.release();

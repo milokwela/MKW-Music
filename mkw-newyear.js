@@ -1,11 +1,11 @@
 // MKW New Year event + personal Wrapped 2026.
 // Loaded beside the main bundle so the seasonal feature can ship without rewriting MKW's app core.
-import { getApps, initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+import { getApps, initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
-} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js?v=0.56.1';
 
 import { RECOGNIZE_URL } from './shazam-config.js?v=0.56.1';

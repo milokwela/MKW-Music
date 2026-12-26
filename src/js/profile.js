@@ -18,7 +18,8 @@ import { gesturesOn, setGestures, showGestureGuide } from './gestures.js';
 import { listenerStats } from './stats.js';
 import { liveBg, setLiveBg } from './viz.js';
 import { qualityMode, setQualityMode, qualityInfo, device, awake } from './quality.js';
-import { feedbackCard } from './feedback.js';
+import { feedbackCard, openRate } from './feedback.js';
+import { RECOGNIZE_URL } from './shazam-config.js';
 import { telemetryOn, setTelemetry, openTelemetryInfo } from './telemetry.js';
 import { isOwnerMe, openInbox, unreadCount } from './inbox.js';
 import { openDevPanel } from './onboarding.js';
@@ -209,17 +210,74 @@ function qualityLine() {
 function openQuality() {
   const cur = qualityMode();
   const d = device();
-  const androidApp = /MKWApp\//.test(navigator.userAgent);
   const opt = (id, title, desc) => h('button', { class: `sheet-item q-opt${cur === id ? ' on' : ''}`, type: 'button', onclick: () => { setQualityMode(id); closeSheet(); syncControls(); toast(id === 'auto' ? 'Качество подбирается автоматически' : `Качество графики: ${title}`); } },
     h('span', { class: 'q-dot' }), h('span', { class: 'q-txt' }, h('b', { text: title }), h('small', { text: desc })));
   const box = h('div', { class: 'q-list' },
-    opt('auto', androidApp ? 'Умная оптимизация' : 'Авто (рекомендуется)', 'Приложение следит за плавностью, нагревом, зарядом и памятью и автоматически подстраивает эффекты'),
-    opt('3', 'Максимум', 'Все эффекты: стекло, свечение, снег. Для мощных телефонов'),
-    opt('2', 'Сбалансированно', 'Стекло только у меню и мини-плеера, меньше украшений'),
-    opt('1', 'Лёгкий', 'Без размытия и украшений, переходы остаются. Меньше нагрев и расход батареи'),
-    opt('0', 'Экономия', 'Без анимаций вовсе — для самых слабых телефонов'),
-    d && d.ram ? h('p', { class: 'q-dev', text: `Телефон: ОЗУ ${(d.ram / 1024).toFixed(1)} ГБ${d.free ? `, свободно ${(d.free / 1024).toFixed(1)} ГБ` : ''}, ${d.cores || '?'} ядер, экран ${d.hz || 60} Гц${d.wv ? `, WebView ${d.wv}` : ''}${d.saver ? ' · энергосбережение включено' : ''}${d.thermal >= 2 ? ' · есть нагрев' : ''}` }) : null);
-  openSheet(androidApp ? 'Оптимизация Android 2.0' : 'Качество графики', box);
+    opt('auto', 'Авто (рекомендуется)', 'Система сама выбирает эффекты по плавности, нагреву, памяти и энергосбережению'),
+    opt('3', 'Максимум', 'Все визуальные эффекты — для мощных телефонов'),
+    opt('2', 'Сбалансированно', 'Умеренные эффекты и плавные переходы'),
+    opt('1', 'Лёгкий', 'Без тяжёлого размытия и украшений, переходы остаются'),
+    opt('0', 'Экономия', 'Минимум анимаций и визуальной нагрузки'),
+    d && d.ram ? h('p', { class: 'q-dev', text: `ОЗУ ${(d.ram / 1024).toFixed(1)} ГБ${d.free ? `, свободно ${(d.free / 1024).toFixed(1)} ГБ` : ''} · ${d.cores || '?'} ядер · ${d.hz || 60} Гц${d.wv ? ` · WebView ${d.wv}` : ''}` }) : null);
+  openSheet('Качество графики', box);
+}
+
+function openAndroidOptimization() {
+  const d = device() || {};
+  const q = qualityInfo();
+  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const network = c
+    ? `${c.type || c.effectiveType || 'тип не определён'}${c.downlink ? ` · до ${c.downlink} Мбит/с по оценке Android` : ''}${c.rtt ? ` · RTT ${c.rtt} мс` : ''}${c.saveData ? ' · экономия трафика включена' : ''}`
+    : 'Тип сети недоступен в этой версии WebView';
+  const memory = d.ram ? `ОЗУ ${(d.ram / 1024).toFixed(1)} ГБ · свободно ${d.free ? (d.free / 1024).toFixed(1) + ' ГБ' : 'нет данных'} · ${d.cores || '?'} ядер` : 'Характеристики памяти недоступны';
+  const therm = d.thermal >= 3 ? 'высокая температура' : d.thermal >= 2 ? 'телефон нагрелся' : 'перегрев не обнаружен';
+  const state = h('p', { class: 'q-dev', text: 'Проверка сети ещё не запускалась' });
+  const test = h('button', { class: 'btn block', type: 'button', text: 'Проверить соединение' });
+  const ping = async (name, url) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4800);
+    const start = performance.now();
+    try {
+      const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      return `${name}: ${Math.round(performance.now() - start)} мс`;
+    } catch {
+      return `${name}: нет ответа`;
+    } finally { clearTimeout(timer); }
+  };
+  test.addEventListener('click', async () => {
+    test.disabled = true;
+    test.textContent = 'Проверяем маршруты…';
+    state.textContent = 'Проверяем сайт, музыкальный сервер и прокси каталога…';
+    const apple = 'https://itunes.apple.com/search?term=MKW&media=music&entity=song&limit=1';
+    const proxy = `${String(RECOGNIZE_URL || '').replace(/\/$/, '')}/proxy?u=${encodeURIComponent(apple)}`;
+    const checks = await Promise.all([
+      ping('Сайт MKW', 'https://mkwmusic.ru/version.json'),
+      ping('Музыкальный сервер', `${String(RECOGNIZE_URL || '').replace(/\/$/, '')}/ping`),
+      ping('Каталог через прокси', proxy),
+    ]);
+    state.textContent = checks.join(' · ');
+    test.disabled = false;
+    test.textContent = 'Проверить ещё раз';
+  });
+  const box = h('div', { class: 'q-list' },
+    h('div', { class: 'set-gt', text: '1. Сеть, VPN и музыкальные источники' }),
+    h('p', { class: 'q-dev', text: network }),
+    test, state,
+    h('p', { class: 'q-dev', text: 'Проверка измеряет доступность маршрутов из текущей сети. Она не меняет настройки VPN и не обещает одинаковую скорость у разных операторов.' }),
+    h('div', { class: 'set-gt', text: '2. Экран и плавность' }),
+    h('p', { class: 'q-dev', text: `Сейчас: ${q.name}${q.why ? ` · причина: ${q.why}` : ''} · экран до ${d.hz || 60} Гц · WebView ${d.wv || 'не определён'}` }),
+    h('button', { class: 'btn tonal block', type: 'button', text: 'Включить автоматическую настройку', onclick: () => { setQualityMode('auto'); syncControls(); toast('MKW подбирает графику автоматически'); } }),
+    h('button', { class: 'btn tonal block', type: 'button', text: 'Настроить качество вручную', onclick: openQuality }),
+    h('div', { class: 'set-gt', text: '3. ОЗУ и память' }),
+    h('p', { class: 'q-dev', text: memory }),
+    h('div', { class: 'set-gt', text: '4. Нагрев и автономность' }),
+    h('p', { class: 'q-dev', text: `${therm}${d.batt ? ` · батарея ${(d.batt / 10).toFixed(1)} °C` : ''}${d.saver ? ' · энергосбережение Android включено' : ''}` }),
+    h('p', { class: 'q-dev', text: 'Во время паузы MKW освобождает фоновые блокировки. При воспроизведении сохраняется только то, что нужно для звука и системного плеера.' }),
+    h('div', { class: 'set-gt', text: '5. Оценка и диагностика' }),
+    h('button', { class: 'btn block', type: 'button', text: 'Оценить MKW Android 2.1', onclick: openRate }),
+    h('button', { class: 'btn tonal block', type: 'button', text: 'Подробная диагностика телефона', onclick: () => import('./diag.js').then((m) => m.openDiag()) }));
+  openSheet('MKW Android 2.1', box);
 }
 
 function syncControls() {
@@ -1166,7 +1224,7 @@ export function buildProfile(nick) {
         h('div', { class: 'vpn-note' }, h('span', { class: 'set-ic' }, mi('shield')), h('div', {}, h('b', { text: 'Нет звука или обложек из России?' }), h('small', { text: 'Провайдеры блокируют часть музыкальных серверов. Включите любой VPN, и всё заработает.' })))),
       group('Устройство',
         window.mkwDesktop?.isDesktop ? row('Настройки Windows', 'Системный остров, горячие клавиши, трей и обновления ПК', chev(), () => window.mkwDesktop.openSettings(), 'monitor') : null,
-        refs.qrow = row(/MKWApp\//.test(navigator.userAgent) ? 'Оптимизация Android 2.0' : 'Качество графики', qualityLine(), chev(), openQuality, 'rocket'),
+        refs.qrow = row(/MKWApp\//.test(navigator.userAgent) ? 'MKW Android' : 'Качество графики', qualityLine(), chev(), /MKWApp\//.test(navigator.userAgent) ? openAndroidOptimization : openQuality, 'rocket'),
         row('Жесты (бета)', 'Управление рукой через камеру, взмах ладонью — сменить трек', refs.gest, null, 'hand-open'),
         row('Уведомления', 'Звонки, сообщения и заявки в друзья — уведомлением на телефон и компьютер, даже когда MKW закрыт', refs.notify, null, 'bell'),
         row('Рингтон звонка', (() => { const r = getRingtone(); return r ? `${r.artist} — ${r.title}. Нажмите, чтобы вернуть гудки` : 'Гудки. Любую песню: меню трека (⋮) → «Поставить на звонок»'; })(), chev(), () => { if (getRingtone()) { clearRingtone(); setTimeout(() => { const t = refs.tab; refs.tab = ''; buildProfile(curNick); setTab(t || 'set'); }, 200); } else toast('Откройте меню любой песни (⋮) → «Поставить на звонок»'); }, 'bell'),

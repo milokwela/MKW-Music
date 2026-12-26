@@ -2,8 +2,8 @@ import { auth, db } from './firebase.js';
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut,
   updatePassword, reauthenticateWithCredential, EmailAuthProvider, updateEmail,
-} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
-import { doc, setDoc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { doc, setDoc, getDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { normalizeNick, isValidNick, nickToEmail, emailToNick } from './utils.js';
 
 const ERRORS = {

@@ -6,7 +6,7 @@
 // «печатает…» (t_<uid> — когда, tk_<uid> — что: text | voice).
 import { safeUrl } from './utils.js';
 import { db } from './firebase.js';
-import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, collection, query, where, orderBy, limit, onSnapshot, deleteField } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, collection, query, where, orderBy, limit, onSnapshot, deleteField } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
 import { openImage } from './viewer.js';
 import { mi } from './icons2.js';

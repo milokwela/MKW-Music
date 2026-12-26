@@ -1,6 +1,6 @@
 // Счётчик слушателей и порядковый номер регистрации MKW.
 import { db, auth } from './firebase.js';
-import { doc, getDoc, setDoc, collection, query, where, getCountFromServer, runTransaction, Timestamp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, setDoc, collection, query, where, getCountFromServer, runTransaction, Timestamp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 const OWNER_UID = 'IqBq9kGF1oZG4Iz0m6LU1nSyx5H2';
 const ym = (d) => String(d.getFullYear()) + '-' + String(d.getMonth() + 1).padStart(2, '0');

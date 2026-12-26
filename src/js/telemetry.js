@@ -4,7 +4,7 @@
 // уровень графики, время запуска и число ошибок. Документ perf/{день}_{случайный номер установки}.
 // Отключается: Настройки → Устройство → «Анонимная статистика».
 import { db, auth } from './firebase.js';
-import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { qStats, quality, qualityMode, inBg } from './quality.js';
 import { envInfo } from './feedback.js';
 import { h, openSheet, closeSheet, toast } from './ui.js';

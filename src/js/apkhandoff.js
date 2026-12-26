@@ -2,7 +2,7 @@
 // Приложение открывает эту страницу в браузере (mkwmusic.ru/?apk=handoff&s=одноразовый_код). Если вы здесь уже вошли,
 // по кнопке вход возвращается в приложение. Приложение принимает его только с тем кодом, который само выдало.
 import { auth } from './firebase.js';
-import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import { h } from './ui.js';
 import { emailToNick } from './utils.js';
 

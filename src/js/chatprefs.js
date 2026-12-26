@@ -1,7 +1,7 @@
 // Свои настройки чатов: закреплённые сверху и «без уведомлений» на время.
 // Хранятся в своём документе users/{uid} (видно только вам) и копией — для фоновых уведомлений.
 import { db } from './firebase.js';
-import { doc, setDoc, deleteField } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc, deleteField } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as store from './store.js';
 
 const FOREVER = 9e15;
