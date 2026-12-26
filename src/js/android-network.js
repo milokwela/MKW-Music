@@ -47,4 +47,4 @@ export const canPrefetchSpare = () => !isAndroidApp() || (!leanNetworkMode() && 
 export const sparePrefetchLimit = () => !isAndroidApp() ? 3 : (leanNetworkMode() || isMeteredNetwork() ? 0 : 2);
 export const searchCountryLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() ? 1 : isMeteredNetwork() ? 2 : 3;
 export const mirrorLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() || isMeteredNetwork() ? 1 : 2;
-export const mirrorDelayMs = () => !isAndroidApp() ? 400 : leanNetworkMode() ? 320 : isMeteredNetwork() ? 450 : 600;
+export const mirrorDelayMs = () => !isAndroidApp() ? 400 : leanNetworkMode() ? 320 : isMeteredNetwork() ? 450 : networkInfo().vpn ? 380 : 600;

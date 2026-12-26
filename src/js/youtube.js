@@ -142,7 +142,7 @@ export async function findYouTubeId(track) {
     const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10'
       + `&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
     try {
-      const res = await fetch(url, signal ? { signal } : undefined);
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 403 || res.status === 429) quotaOut = true;
         return null;
@@ -234,7 +234,7 @@ export async function searchYouTube(term, signal) {
   if (quotaOut) throw new Error('Лимит YouTube на сегодня закончился');
   const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10'
     + `&videoEmbeddable=true&maxResults=15&q=${encodeURIComponent(term)}&key=${YOUTUBE_API_KEY}`;
-  const res = await fetch(url);
+  const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) quotaOut = true;
     throw new Error(`YouTube ${res.status}`);
