@@ -165,10 +165,12 @@ public class PlaybackService extends Service {
     static void trimMemory(int level) {
         PlaybackService s = instance;
         if (s == null || level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return;
-        if (s.cover != null && !s.cover.isRecycled()) {
-            s.cover.recycle();
+        if (s.cover != null) {
+            Bitmap old = s.cover;
             s.cover = null;
             s.refresh();
+            // Сначала обновляем Notification/MediaSession без старой обложки, затем освобождаем Bitmap.
+            if (!old.isRecycled()) old.recycle();
         }
     }
 
@@ -338,9 +340,10 @@ public class PlaybackService extends Service {
                 if (bmp != raw) raw.recycle();
                 handler.post(() -> {
                     if (instance == this && url.equals(coverUrl)) {
-                        if (cover != null && cover != bmp && !cover.isRecycled()) cover.recycle();
+                        Bitmap old = cover;
                         cover = bmp;
                         refresh();
+                        if (old != null && old != bmp && !old.isRecycled()) old.recycle();
                     } else if (!bmp.isRecycled()) {
                         bmp.recycle();
                     }
