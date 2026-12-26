@@ -1235,10 +1235,18 @@ public class AppActivity extends Activity {
             public void onNewer(String version, int build, boolean forced) {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
+                    if (forced) {
+                        prefs().edit().putInt("upd_need_build", build > 0 ? build : versionCode() + 1)
+                                .putString("upd_need_ver", version).apply();
+                        updVersion = version;
+                        if (offline().unmetered()) updater().start(version, true, true);
+                        else showForced();
+                        return;
+                    }
                     new AlertDialog.Builder(AppActivity.this)
                             .setTitle("Вышла новая версия " + version)
-                            .setMessage("У вас " + current + ". MKW скачает APK и установит его. Если Android попросит подтверждение, появится системное окно. Данные и вход сохранятся.")
-                            .setPositiveButton("Обновить", (d, w) -> updater().start(version, false, forced))
+                            .setMessage("У вас " + current + ". MKW скачает APK и запустит установку. Если Android попросит подтверждение, появится системное окно. Данные и вход сохранятся.")
+                            .setPositiveButton("Обновить", (d, w) -> updater().start(version, false, false))
                             .setNegativeButton("Позже", null)
                             .show();
                 });
