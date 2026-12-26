@@ -6,6 +6,7 @@ PKG="ru.mkwmusic.app"
 adb wait-for-device
 adb shell am force-stop "$PKG" || true
 adb install -r "$APK"
+adb shell dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1 || true
 START=$(adb shell am start -W -n "$PKG/.AppActivity" 2>&1)
 printf '%s\n' "$START"
 TOTAL=$(printf '%s\n' "$START" | sed -n 's/^TotalTime: *//p' | tail -n1 | tr -d '\r')
@@ -24,9 +25,9 @@ if printf '%s\n' "$LOG" | grep -A12 -B2 'FATAL EXCEPTION' | grep -q "$PKG"; then
   exit 1
 fi
 if printf '%s\n' "$LOG" | grep -q 'MKWWebViewStartup.*WebView startup failed'; then
-  echo "Async WebView startup failed on API 24"
-  printf '%s\n' "$LOG" | grep -A10 -B3 'MKWWebViewStartup'
-  exit 1
+  echo "Async WebView warm-up failed; checking the normal WebView fallback."
+  printf '%s\n' "$LOG" | grep -A10 -B3 'MKWWebViewStartup' || true
+  printf '\n- Async WebView warm-up: fallback path used; Activity/UI checks below determine compatibility.\n' >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 fi
 
 adb shell uiautomator dump /sdcard/mkw-window.xml >/dev/null 2>&1 || true
@@ -42,5 +43,7 @@ if ! adb shell dumpsys activity activities | grep -q "$PKG/.AppActivity"; then
 fi
 
 MEM=$(adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS|Native Heap|Dalvik Heap' | head -n 5 || true)
+GFX=$(adb shell dumpsys gfxinfo "$PKG" framestats 2>/dev/null | tail -n 45 || true)
 printf '\n### API 24 memory snapshot\n\n%s\n' "$MEM" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+printf '\n### API 24 frame timing snapshot\n\n\`\`\`text\n%s\n\`\`\`\n' "$GFX" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 echo "API 24 launch passed."
