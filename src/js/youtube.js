@@ -22,8 +22,13 @@ async function getJ(url, ms = 8000, signal) {
 }
 // Сервер MKW и небольшая группа зеркал работают с коротким разносом.
 // При медленном VPN не ждём полный тайм-аут сервера, но не опрашиваем все зеркала сразу.
-async function searchFree(q) {
+async function searchFree(q, signal) {
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  }
   let timer = null;
   const tasks = [];
   if (WK()) tasks.push(getJ(WK() + '/ytsearch?q=' + encodeURIComponent(q), 4200, controller.signal).then((j) => {
@@ -33,15 +38,30 @@ async function searchFree(q) {
   }));
   const mirrors = new Promise((resolve, reject) => {
     const delay = WK() ? mirrorDelayMs() : 0;
-    timer = setTimeout(() => searchMirrors(q, controller.signal).then((items) => {
-      if (items.length) resolve(items); else reject(new Error('зеркала пусты'));
-    }, reject), delay);
-    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    if (controller.signal.aborted) { onAbort(); return; }
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(() => {
+      controller.signal.removeEventListener('abort', onAbort);
+      searchMirrors(q, controller.signal).then((items) => {
+        if (items.length) resolve(items);
+        else reject(new Error('зеркала пусты'));
+      }, reject);
+    }, delay);
   });
   tasks.push(mirrors);
   try { return await Promise.any(tasks); }
-  catch { return []; }
-  finally { clearTimeout(timer); controller.abort(); }
+  catch (e) {
+    if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
+    return [];
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    if (signal) signal.removeEventListener('abort', abort);
+  }
 }
 async function searchMirrors(q, signal) {
   const tries = MIRRORS.slice(0, mirrorLimit()).map((m) => getJ(m + '/api/v1/search?q=' + encodeURIComponent(q) + '&type=video&fields=videoId,title,author,lengthSeconds', 5600, signal).then((j) => {
@@ -122,7 +142,7 @@ export async function findYouTubeId(track) {
     const url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10'
       + `&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, signal ? { signal } : undefined);
       if (!res.ok) {
         if (res.status === 403 || res.status === 429) quotaOut = true;
         return null;
@@ -197,13 +217,14 @@ function decodeHtml(s) {
 }
 
 // Поиск прямо по YouTube (для того, чего нет в iTunes). Один запрос = 100 единиц дневной квоты.
-export async function searchYouTube(term) {
+export async function searchYouTube(term, signal) {
   const ckey = `mkw.ytsearch.${term.toLowerCase()}`;
   try {
     const c = sessionStorage.getItem(ckey);
     if (c) return JSON.parse(c);
   } catch { /* ignore */ }
-  const free = await searchFree(term).catch(() => []);
+  if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
+  const free = await searchFree(term, signal);
   if (free.length) {
     const out = free.map((i) => ({ id: `yt_${i.id}`, ytId: i.id, title: i.title, artist: String(i.channel).replace(/ - Topic$/, ''), album: '', artwork: `https://i.ytimg.com/vi/${i.id}/mqdefault.jpg`, previewUrl: '', duration: i.dur || 0, genre: '' }));
     try { sessionStorage.setItem(ckey, JSON.stringify(out)); } catch { /* ignore */ }

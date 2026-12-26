@@ -8,7 +8,7 @@ const worker = () => String(RECOGNIZE_URL || '').replace(/\/$/, '');
 
 // Результаты каталога кэшируются локально: повторный поиск показывает карточки без ожидания сети.
 const SEARCH_CACHE_KEY = 'mkw.catalog.search.v1';
-const SEARCH_CACHE_TTL = 180 * 24 * 60 * 60 * 1000;
+const SEARCH_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_REFRESH_AGE = 12 * 60 * 60 * 1000;
 let searchCache = null;
 const searchRefreshes = new Map();
@@ -97,35 +97,61 @@ function unpackItunes(data) {
 }
 
 async function fetchTracksFresh(q, signal) {
-  const countries = (ITUNES_COUNTRIES || []).slice(0, searchCountryLimit());
+  const countries = (ITUNES_COUNTRIES || []).filter(Boolean);
+  const batchSize = Math.max(1, searchCountryLimit());
   const itunesController = new AbortController();
+  const deezerController = new AbortController();
   const abortItunes = () => itunesController.abort();
+  const abortDeezer = () => deezerController.abort();
   if (signal) {
-    if (signal.aborted) itunesController.abort();
-    else signal.addEventListener('abort', abortItunes, { once: true });
+    if (signal.aborted) { itunesController.abort(); deezerController.abort(); }
+    else {
+      signal.addEventListener('abort', abortItunes, { once: true });
+      signal.addEventListener('abort', abortDeezer, { once: true });
+    }
   }
-  const itunesTask = Promise.any(countries.map(async (country) => {
-    const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(q) + '&media=music&entity=song&limit=30&country=' + country;
-    const out = unpackItunes(await itunesJson(url, itunesController.signal));
-    if (!out.length) throw new Error('iTunes ' + country + ': пусто');
-    return out;
-  })).then((tracks) => ({ source: 'itunes', tracks }));
+  const itunesTask = (async () => {
+    let lastError = null;
+    for (let offset = 0; offset < countries.length; offset += batchSize) {
+      if (itunesController.signal.aborted) throw new DOMException('aborted', 'AbortError');
+      const group = countries.slice(offset, offset + batchSize);
+      try {
+        return await Promise.any(group.map(async (country) => {
+          const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(q)
+            + '&media=music&entity=song&limit=30&country=' + country;
+          const out = unpackItunes(await itunesJson(url, itunesController.signal));
+          if (!out.length) throw new Error('iTunes ' + country + ': пусто');
+          return out;
+        }));
+      } catch (e) {
+        lastError = e;
+        if (itunesController.signal.aborted) throw e;
+      }
+    }
+    throw lastError || new Error('iTunes недоступен');
+  })().then((tracks) => ({ source: 'itunes', tracks }));
   let timer = null;
   const deezerTask = new Promise((resolve, reject) => {
-    const delay = leanNetworkMode() ? 1600 : 900;
-    timer = setTimeout(() => searchDeezer(q, signal).then((tracks) => {
-      if (tracks.length) resolve({ source: 'deezer', tracks });
-      else reject(new Error('Deezer: пусто'));
-    }, reject), delay);
-    if (signal) signal.addEventListener('abort', () => {
+    const delay = leanNetworkMode() ? 300 : 520;
+    const onAbort = () => {
       clearTimeout(timer);
       reject(new DOMException('aborted', 'AbortError'));
-    }, { once: true });
+    };
+    if (deezerController.signal.aborted) { onAbort(); return; }
+    deezerController.signal.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(() => {
+      deezerController.signal.removeEventListener('abort', onAbort);
+      searchDeezer(q, deezerController.signal).then((tracks) => {
+        if (tracks.length) resolve({ source: 'deezer', tracks });
+        else reject(new Error('Deezer: пусто'));
+      }, reject);
+    }, delay);
   });
   try {
     const winner = await Promise.any([itunesTask, deezerTask]);
     clearTimeout(timer);
     if (winner.source === 'deezer') itunesController.abort();
+    else deezerController.abort();
     return winner.tracks;
   } catch (e) {
     clearTimeout(timer);
@@ -133,7 +159,11 @@ async function fetchTracksFresh(q, signal) {
     throw e;
   } finally {
     itunesController.abort();
-    if (signal) signal.removeEventListener('abort', abortItunes);
+    deezerController.abort();
+    if (signal) {
+      signal.removeEventListener('abort', abortItunes);
+      signal.removeEventListener('abort', abortDeezer);
+    }
   }
 }
 
@@ -173,14 +203,47 @@ export function mapDeezer(r) {
 }
 
 async function searchDeezer(q, signal) {
-  const data = await jsonp('https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=30', 7000, signal);
-  if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
-  if (!data || data.error) throw new Error('Deezer недоступен');
-  const seen = new Set(), out = [];
-  for (const r of data.data || []) {
-    if (!r.id || !r.preview) continue;
-    const t = mapDeezer(r);
-    if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
+  const url = 'https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=30';
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', abort, { once: true });
   }
-  return out;
+  const direct = jsonp(url, 4500, controller.signal).then((data) => {
+    if (!data || data.error) throw new Error('Deezer недоступен напрямую');
+    return data;
+  });
+  const routes = [direct];
+  if (worker()) {
+    routes.push(new Promise((resolve, reject) => {
+      let timer = null;
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException('aborted', 'AbortError'));
+      };
+      if (controller.signal.aborted) { onAbort(); return; }
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => {
+        controller.signal.removeEventListener('abort', onAbort);
+        timedJson(worker() + '/proxy?u=' + encodeURIComponent(url), controller.signal, 5200).then((data) => {
+          if (!data || data.error) throw new Error('Deezer proxy недоступен');
+          resolve(data);
+        }, reject);
+      }, 240);
+    }));
+  }
+  try {
+    const data = await Promise.any(routes);
+    const seen = new Set(), out = [];
+    for (const r of data.data || []) {
+      if (!r.id || !r.preview) continue;
+      const t = mapDeezer(r);
+      if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
+    }
+    return out;
+  } finally {
+    controller.abort();
+    if (signal) signal.removeEventListener('abort', abort);
+  }
 }

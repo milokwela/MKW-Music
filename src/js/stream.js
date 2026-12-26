@@ -2,7 +2,7 @@
 // Зачем: видео браузер ставит на паузу, когда экран выключен или приложение свёрнуто, а обычный звук играет дальше.
 // Откуда: ваш Cloudflare Worker (/bg: YouTube напрямую, SoundCloud, зеркала) и открытые зеркала YouTube (Invidious, Piped).
 import { RECOGNIZE_URL } from './shazam-config.js';
-import { leanNetworkMode, mirrorLimit, mirrorDelayMs, recordNetworkLatency, networkLatencyMs } from './android-network.js';
+import { leanNetworkMode, mirrorLimit, mirrorDelayMs, recordNetworkLatency, networkLatencyMs, networkInfo } from './android-network.js';
 
 const KEY = 'mkw.bgplay'; // «Слушать в фоне с выключенным экраном»: телефон — по умолчанию включено
 const GKEY = 'mkw.stream.good';
@@ -44,8 +44,11 @@ async function getJson(url, ms, signal) {
 const opusOk = (() => { try { const ua = navigator.userAgent || ''; if (/iPhone|iPad|iPod/.test(ua) || (/Safari/.test(ua) && !/Chrome|Chromium|Android/.test(ua))) return false; return new Audio().canPlayType('audio/webm; codecs="opus"') !== ''; } catch { return false; } })();
 function networkBudget() {
   const latency = networkLatencyMs();
+  const net = networkInfo();
   if (leanNetworkMode() || latency > 2200) return 'low';
-  if (latency > 1200) return 'medium';
+  // Пока нет замеров, VPN и мобильную сеть считаем средним каналом,
+  // чтобы первый трек не пытался сразу скачать самый тяжёлый поток.
+  if (latency > 1200 || (!latency && (net.vpn || net.mobile))) return 'medium';
   return 'high';
 }
 function rank(list) {
@@ -131,22 +134,30 @@ export function resolveStream(vid, t, force) {
   if (!vid || (!streamsOn() && !force)) return Promise.resolve(null);
   if (done.has(vid)) return Promise.resolve(done.get(vid));
   if (memo.has(vid)) return memo.get(vid);
-  const isYt = /^[\\w-]{11}$/.test(vid); // «sc:…» — трека нет на YouTube, ищем по названию (SoundCloud)
+  const isYt = /^[\w-]{11}$/.test(vid); // валидный 11-символьный YouTube ID; sc:… ищем по названию
   const orderedInv = [...INV].sort((a, b) => (b === lastOk) - (a === lastOk));
   const firstInv = orderedInv.slice(0, mirrorLimit());
   const firstPiped = leanNetworkMode() ? [] : PIPED.slice(0, 1);
   const controller = new AbortController();
   const primary = [fromWorker(isYt ? vid : '', t, controller.signal)];
+  let mirrorsStarted = false;
   if (isYt) {
     primary.push(new Promise((resolve, reject) => {
-      const delay = RECOGNIZE_URL ? mirrorDelayMs() : 0;
-      const timer = setTimeout(() => {
+      let timer = null;
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException('aborted', 'AbortError'));
+      };
+      if (controller.signal.aborted) { onAbort(); return; }
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => {
+        mirrorsStarted = true;
+        controller.signal.removeEventListener('abort', onAbort);
         Promise.any([
           ...firstInv.map((host) => fromInvidious(host, vid, controller.signal)),
           ...firstPiped.map((host) => fromPiped(host, vid, controller.signal)),
         ]).then(resolve, reject);
-      }, delay);
-      controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+      }, RECOGNIZE_URL ? mirrorDelayMs() : 0);
     }));
   }
   const p = (async () => {
@@ -156,8 +167,10 @@ export function resolveStream(vid, t, force) {
       controller.abort();
       if (!isYt) throw firstError;
       const fallbackController = new AbortController();
-      const restInv = orderedInv.slice(firstInv.length, firstInv.length + 2);
-      const restPiped = PIPED.slice(firstPiped.length, firstPiped.length + 1);
+      const invOffset = mirrorsStarted ? firstInv.length : 0;
+      const pipedOffset = mirrorsStarted ? firstPiped.length : 0;
+      const restInv = orderedInv.slice(invOffset, invOffset + 2);
+      const restPiped = PIPED.slice(pipedOffset, pipedOffset + 1);
       try {
         r = await Promise.any([
           ...restInv.map((host) => fromInvidious(host, vid, fallbackController.signal)),
