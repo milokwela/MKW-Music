@@ -220,6 +220,12 @@ export function initQuality() {
     if (o.mem) { if (o.mem === 10 || o.mem === 15) { memLow = true; qStats.memLow += 1; } fire('mkw-mem', o.mem); }
     apply();
   };
+  // Нативный Android сообщает смену Wi-Fi/мобильной сети/VPN без перезапуска страницы.
+  window.__mkwNetwork = (net) => {
+    const d = device();
+    if (d) d.net = net || {};
+    fire('mkw-network', net || {});
+  };
   apply();
 
   document.addEventListener('visibilitychange', syncBg);
@@ -247,5 +253,5 @@ export function qualityInfo() {
     else if (memLow) why = 'мало свободной памяти';
     else if (learned() < baseLevel()) why = 'подстроено под плавность';
   }
-  return { level, name: names[level] || '', why, auto: qualityMode() === 'auto' };
+  return { level, name: names[level] || '', why, auto: qualityMode() === 'auto', thermal, saver, memLow, batt: qStats.batt, device: device() };
 }

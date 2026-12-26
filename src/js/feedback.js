@@ -14,7 +14,7 @@ import { device, quality, qualityMode } from './quality.js';
 import { pushTo, myNick } from './push.js';
 import { OWNER_UID } from './auth.js';
 
-export const RATE_VER = '2.1'; // отдельная оценка системы MKW Android 2.1
+export const RATE_VER = '2.2'; // отдельная оценка системы MKW Android 2.2
 const PART = 900000;            // символов base64 в одном куске
 const MAX_VIDEO = 20 * 1024 * 1024;
 const MAX_ATT = 4;
@@ -227,27 +227,27 @@ export function openRate() {
     } catch (e) { console.warn(e); toast(errText(e)); sendBtn.disabled = false; sendBtn.textContent = 'Отправить оценку'; }
   });
   paint();
-  openSheet(`Оценить оптимизацию ${RATE_VER}`, h('div', { class: 'fb-box' },
-    h('p', { class: 'fb-note', text: 'Насколько плавнее стало приложение на вашем телефоне после обновления? 0 — стало хуже, 10 — летает.' }),
+  openSheet(`Оценить MKW Android ${RATE_VER}`, h('div', { class: 'fb-box' },
+    h('p', { class: 'fb-note', text: 'Как работает новая система MKW Android на вашем телефоне? Оцените плавность, запуск, поиск музыки и расход ресурсов. 0 — стало хуже, 10 — отлично.' }),
     nums, label, text, sendBtn));
 }
 
 /** Карточка в «О MKW». */
 export function feedbackCard() {
   const rateSub = h('small');
-  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Стало ли быстрее и плавнее после MKW Android 2.1? Оцените от 0 до 10'; };
+  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Оцените работу MKW Android 2.2: плавность, скорость и стабильность'; };
   syncRate();
   window.addEventListener('mkw-rated', syncRate);
   const item = (ic, title, sub, fn) => h('button', { type: 'button', class: 'fb-item', onclick: fn },
     h('span', { class: 'set-ic' }, mi(ic)), h('span', { class: 'fb-item-t' }, h('b', { text: title }), sub), h('span', { class: 'chev', text: '›' }));
   return h('div', { class: 'fb-card' },
-    item('rocket', `Оценить оптимизацию ${RATE_VER}`, rateSub, openRate),
+    item('rocket', `Оценить MKW Android ${RATE_VER}`, rateSub, openRate),
     item('chat', 'Сообщить об ошибке', h('small', { text: 'Опишите, что не так, приложите скриншот или видео' }), openBugReport),
     item('signal', 'Проверка устройства', h('small', { text: 'Телефон греется или тормозит? 10 минут — и станет понятно почему' }), () => import('./diag.js').then((m) => m.openDiag())));
 }
 
 // Один раз после обновления: окно «Теперь можно написать разработчику» с теми же двумя пунктами, что и в «О MKW».
-const INTRO = 'mkw.fb.intro.2';
+const INTRO = 'mkw.fb.intro.1';
 export function initFeedbackIntro() {
   if (get(INTRO)) return;
   let tries = 0;
@@ -259,7 +259,7 @@ export function initFeedbackIntro() {
     }
     put(INTRO, '1');
     openSheet('Пишите разработчику', h('div', { class: 'fbi-box' },
-      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить MKW Android 2.1. Всё приходит напрямую разработчику, он читает каждое сообщение.' }),
+      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить новую систему MKW Android 2.2. Всё приходит напрямую разработчику.' }),
       feedbackCard(),
       h('p', { class: 'fb-note', text: 'Найти это потом: Профиль → меню → О MKW.' }),
       h('button', { class: 'btn tonal block', type: 'button', text: 'Позже', onclick: closeSheet })));

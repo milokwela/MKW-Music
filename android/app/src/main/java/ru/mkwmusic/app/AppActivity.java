@@ -12,6 +12,9 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -36,6 +39,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.Profile;
 import androidx.webkit.ScriptHandler;
 import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
@@ -98,6 +102,7 @@ public class AppActivity extends Activity {
     private boolean pendingWave;
     private static final String WAVE_JS = "window.dispatchEvent(new Event('mkw-widget-wave'))";
     private String pendingAdopt;
+    private Intent pendingStartupIntent;
     private boolean setupShowing;
 
     private ValueCallback<Uri[]> fileCallback;
@@ -116,31 +121,55 @@ public class AppActivity extends Activity {
         current = this;
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC); // кнопки громкости всегда меняют громкость музыки
         debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (debuggable) WebView.setWebContentsDebuggingEnabled(true);
         Notifier.ensureChannels(this);
 
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         root.setFitsSystemWindows(true);
         setContentView(root);
+        preferSmoothDisplay();
+        showSplash();
+        watchNetwork();
 
+        // WebView подготавливается асинхронно ещё до создания Activity. Пока движок стартует,
+        // пользователь сразу видит нативную заставку, а главный поток не ждёт холодный Chromium.
+        MKWApplication.whenWebViewReady(new MKWApplication.Callback() {
+            @Override public void onReady() { initWebView(savedInstanceState); }
+            @Override public void onError(Throwable error) {
+                // AndroidX сообщает об ошибке только при реальном сбое инициализации Chromium.
+                // После такого callback повторно создавать WebView небезопасно.
+                showWebViewStartupError(error);
+            }
+        });
+    }
+
+    private void initWebView(Bundle savedInstanceState) {
+        if (isFinishing() || root == null) return;
+        if (debuggable) WebView.setWebContentsDebuggingEnabled(true);
         web = new BgWebView(this);
         web.setBackgroundColor(BG);
-        root.addView(web, new FrameLayout.LayoutParams(
+        root.addView(web, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         configure(web);
-        preconnectNetwork(web);
         installBridge();
         interceptLocalImages();
-
         boolean restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null;
         if (!restored) web.loadUrl(startUrl(getIntent()));
-        if (savedInstanceState == null) handleIntent(getIntent());
-
-        preferSmoothDisplay();
-        if (savedInstanceState == null) showSplash();
+        Intent launchIntent = pendingStartupIntent != null ? pendingStartupIntent : getIntent();
+        pendingStartupIntent = null;
+        if (savedInstanceState == null || launchIntent != getIntent()) handleIntent(launchIntent);
         root.post(this::firstRunSetup);
         root.postDelayed(this::checkUpdate, 5000);
+    }
+
+    private void showWebViewStartupError(Throwable error) {
+        if (isFinishing() || root == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Не удалось запустить WebView")
+                .setMessage("Android не смог подготовить системный компонент, который отображает MKW Music. Обновите Android System WebView или Chrome и перезапустите приложение.\n\n" + (error == null ? "" : error.getMessage()))
+                .setCancelable(false)
+                .setPositiveButton("Закрыть", (d, w) -> finish())
+                .show();
     }
 
     // ---------- заставка (только в приложении) ----------
@@ -199,7 +228,7 @@ public class AppActivity extends Activity {
         by.setAlpha(0f);
         by.animate().alpha(1f).setStartDelay(650).setDuration(380).start();
         splashStart = android.os.SystemClock.uptimeMillis();
-        splashHandler.postDelayed(this::maybeHideSplash, 1600);
+        splashHandler.postDelayed(this::maybeHideSplash, 700);
         splashHandler.postDelayed(this::hideSplash, 12000);
     }
 
@@ -209,7 +238,7 @@ public class AppActivity extends Activity {
     /** Убираем заставку не раньше 1,6 с и только когда сайт уже готов — чтобы под ней не мелькало ничего старого. */
     private void maybeHideSplash() {
         if (splash == null) return;
-        if (splashPageDone && android.os.SystemClock.uptimeMillis() - splashStart >= 1600) hideSplash();
+        if (splashPageDone && android.os.SystemClock.uptimeMillis() - splashStart >= 700) hideSplash();
     }
 
     /** Заставка уходит, когда на странице уже есть что показать (главная, вход или окно обновления), а не пустой фон. */
@@ -224,6 +253,23 @@ public class AppActivity extends Activity {
 
     /** Новая версия сайта скачивается заранее (пока приложение открыто или свёрнуто) — следующий запуск без ожидания. */
     private long prefetchAt;
+    private boolean isNewerVersion(String candidate, String current) {
+        if (candidate == null || candidate.isEmpty() || current == null || current.isEmpty()) return false;
+        String[] a = candidate.split("\\.");
+        String[] b = current.split("\\.");
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            int x = i < a.length ? parseVersionPart(a[i]) : 0;
+            int y = i < b.length ? parseVersionPart(b[i]) : 0;
+            if (x != y) return x > y;
+        }
+        return false;
+    }
+
+    private int parseVersionPart(String value) {
+        try { return Integer.parseInt(value.replaceAll("[^0-9].*$", "")); }
+        catch (Exception ignored) { return 0; }
+    }
+
     private void prefetchSite() {
         long now = System.currentTimeMillis();
         // Предварительная загрузка не тратит мобильный трафик и не запускается в фоне/энергосбережении.
@@ -241,12 +287,12 @@ public class AppActivity extends Activity {
                     while ((r = in.read(buf)) > 0 && b.size() < 4096) b.write(buf, 0, r);
                     v = new JSONObject(b.toString("UTF-8")).optString("v", "");
                 } finally { c.disconnect(); }
-                if (v.isEmpty() || v.equals(bundledVersion())) return;
+                if (v.isEmpty() || !isNewerVersion(v, bundledVersion())) return;
                 for (String f : new String[] { "app.js", "app.css" }) {
                     WebResourceResponse res = shell().immutable(SITE_ROOT + f + "?v=" + v, f.endsWith(".js") ? "text/javascript" : "text/css");
                     if (res != null && res.getData() != null) try { res.getData().close(); } catch (Exception ignored) { /* ignore */ }
                 }
-                shell().saveIndex(SITE_ROOT);
+                shell().saveIndex(SITE_ROOT, true);
             } catch (Exception e) {
                 Log.w(TAG, "prefetch: " + e);
             }
@@ -325,25 +371,6 @@ public class AppActivity extends Activity {
 
     // ---------- WebView ----------
 
-    /** Warm up critical origins without creating a second WebView profile or touching cookies. */
-    private void preconnectNetwork(WebView view) {
-        try {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-                    || !WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) return;
-            androidx.webkit.Profile profile = WebViewCompat.getProfile(view);
-            for (String origin : new String[] {
-                    "https://www.gstatic.com",
-                    "https://firestore.googleapis.com",
-                    "https://mkw-recognize.milokwela.workers.dev",
-                    "https://itunes.apple.com"
-            }) {
-                try { profile.preconnect(origin); } catch (Exception ignored) { }
-            }
-        } catch (Throwable e) {
-            Log.d(TAG, "network preconnect unavailable", e);
-        }
-    }
-
     private void configure(WebView view) {
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
@@ -372,6 +399,7 @@ public class AppActivity extends Activity {
         // В обычном режиме WebView может уступить память системе. PlaybackService поднимет
         // приоритет рендерера только на время фонового воспроизведения.
         if (Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true);
+        warmWebConnections(view);
 
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -398,9 +426,17 @@ public class AppActivity extends Activity {
                 if (pageReady) maybeShowVersionWelcome();
                 if (pageReady && !offlineShown && offline().online()) shell().saveIndex(SITE_ROOT);
                 if (pageReady) v.postDelayed(AppActivity.this::prefetchSite, 20000);
-                // токен уведомлений устройства — страница сохранит его в аккаунте, и звонки дойдут даже до закрытого MKW
-                if (pageReady) PushService.fetch(AppActivity.this, (t) -> runOnUiThread(() -> runJs("window.__mkwFcmTok=" + JSONObject.quote(t)
-                        + ";window.__mkwFcm&&window.__mkwFcm(window.__mkwFcmTok)")));
+                // Отдаём уже сохранённый FCM-токен странице сразу. Сетевой запрос обновления токена
+                // нужен только при первом запуске или раз в 12 часов, а не при каждом reload WebView.
+                if (pageReady) {
+                    String cachedToken = PushService.token(AppActivity.this);
+                    if (!cachedToken.isEmpty()) sendFcmToken(cachedToken);
+                    long now = System.currentTimeMillis();
+                    if (cachedToken.isEmpty() || now - prefs().getLong("fcm_checked", 0) > 12L * 60 * 60 * 1000) {
+                        prefs().edit().putLong("fcm_checked", now).apply();
+                        PushService.fetch(AppActivity.this, AppActivity.this::sendFcmToken);
+                    }
+                }
                 if (pageReady && splash != null) {
                     v.evaluateJavascript("(function(){var e=document.getElementById('splash');if(e)e.remove();})()", null);
                     pollReady(0);
@@ -516,7 +552,7 @@ public class AppActivity extends Activity {
                 String v = u.getQueryParameter("v");
                 if (v == null) return null;
                 // другая версия, чем вшита в приложение, — сохраняем её у себя, чтобы следующий запуск (и без сети) был мгновенным
-                if (!v.equals(bundledVersion())) return shell().immutable(u.toString(), path.endsWith(".js") ? "text/javascript" : "text/css");
+                if (v.isEmpty() || isNewerVersion(v, bundledVersion())) return shell().immutable(u.toString(), path.endsWith(".js") ? "text/javascript" : "text/css");
                 Map<String, String> h = new HashMap<>();
                 h.put("Cache-Control", "public, max-age=31536000, immutable");
                 return new WebResourceResponse(path.endsWith(".js") ? "text/javascript" : "text/css", "utf-8", 200, "OK", h,
@@ -955,14 +991,13 @@ public class AppActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Настроим MKW Music")
                 .setMessage("Чтобы музыка играла при выключенном экране, а сообщения и звонки не пропадали, "
-                        + "разрешите уведомления. Фоновая музыка работает через системную медиаслужбу Android. "
-                        + "Мы не просим отключать системную оптимизацию батареи для всего приложения. "
-                        + "Камера и микрофон спросят отдельно — только когда вы включите жесты, голос или распознавание песни.")
+                        + "разрешите:\n\n• уведомления\n• работу без ограничений по батарее\n\n"
+                        + "Камера и микрофон спросят отдельно — когда вы включите жесты, голос или распознавание песни.")
                 .setCancelable(false)
                 .setPositiveButton("Продолжить", (d, w) -> {
                     p.edit().putBoolean("setup_done", true).apply();
                     setupShowing = false;
-                    requestNotifications(() -> { /* глобальное исключение из оптимизации батареи не требуется по умолчанию */ });
+                    requestNotifications(this::askBattery);
                 })
                 .setNegativeButton("Позже", (d, w) -> {
                     p.edit().putBoolean("setup_done", true).apply();
@@ -1073,8 +1108,8 @@ public class AppActivity extends Activity {
         if (p.getInt("upd_need_build", 0) <= versionCode()) return;
         forcedDialog = new AlertDialog.Builder(this)
                 .setTitle("Нужно обновить MKW Music")
-                .setMessage("Вышла версия " + p.getString("upd_need_ver", "") + ". Старая больше не поддерживается: скачайте новую и "
-                        + "откройте файл — она встанет поверх, вход и данные сохранятся.")
+                .setMessage("Вышла версия " + p.getString("upd_need_ver", "") + ". MKW загрузит обновление и запустит установку. "
+                        + "Если Android потребует подтверждение, появится системное окно. Ваши данные сохранятся.")
                 .setCancelable(false)
                 .setPositiveButton("Обновить", (d, w) -> updater().start(p.getString("upd_need_ver", ""), false, true))
                 .show();
@@ -1090,6 +1125,7 @@ public class AppActivity extends Activity {
         runJs("window.__mkwFg=true;window.dispatchEvent(new Event('mkw-fg'))");
         watchPerf();
         pushPerf();
+        pushNetwork();
         if (root != null) { root.removeCallbacks(perfTick); root.postDelayed(perfTick, 30000); root.postDelayed(this::checkAlive, 1200); }
     }
 
@@ -1132,6 +1168,7 @@ public class AppActivity extends Activity {
     protected void onResume() {
         super.onResume();
         runJs("window.__mkwFsi=" + Notifier.fullScreenOk(this) + ";window.dispatchEvent(new Event('mkw-fsi'))");
+        pushNetwork();
         if (root != null) root.postDelayed(this::askFullScreenOnce, 6000);
         wakeForCall(getIntent());
         if (updaterObj != null) updaterObj.onResume(updVersion.isEmpty() ? prefs().getString("upd_need_ver", "") : updVersion,
@@ -1141,17 +1178,17 @@ public class AppActivity extends Activity {
         if (root != null) root.postDelayed(this::checkUpdate, 3000);
     }
 
-    /** Один раз после установки 2.0.0 показываем заметку об Android-оптимизации. */
+    /** Один раз после установки 2.2.0 показываем заметку о системе MKW Android. */
     private void maybeShowVersionWelcome() {
-        if (!"2.0.0".equals(versionName())) return;
-        final String key = "welcome_shown_2_0_0";
+        if (!"2.2.0".equals(versionName())) return;
+        final String key = "welcome_shown_2_2_0";
         if (prefs().getBoolean(key, false) || root == null) return;
         root.postDelayed(() -> {
             if (isFinishing() || setupShowing || !pageReady || prefs().getBoolean(key, false)) return;
             prefs().edit().putBoolean(key, true).apply();
             new AlertDialog.Builder(AppActivity.this)
-                    .setTitle("Вышло MKW Music 2.0.0")
-                    .setMessage("Исправлены ошибки и обновлена оптимизация Android. Приложение стало отзывчивее: меньше лишней работы в фоне, бережнее расходуются память, интернет и заряд. Графика автоматически подстраивается под возможности телефона.")
+                    .setTitle("Вышло MKW Music 2.2.0")
+                    .setMessage("MKW Android 2.2: исправлены зависания резервного поиска и получения аудиопотока, ускорено переключение между источниками. Поиск учитывает реальную задержку VPN, мобильную сеть и Wi-Fi. Умнее расходуются ОЗУ, трафик и заряд, а переходы подстраиваются под возможности телефона.")
                     .setPositiveButton("Понятно", null)
                     .show();
         }, 2200);
@@ -1168,7 +1205,9 @@ public class AppActivity extends Activity {
             if (isFinishing()) return;
             if (forced) {
                 p.edit().putInt("upd_need_build", build > 0 ? build : versionCode() + 1).putString("upd_need_ver", version).apply();
-                showForced();
+                updVersion = version;
+                if (offline().unmetered()) updater().start(version, true, true);
+                else showForced();
                 return;
             }
             String key = version + "#" + build;
@@ -1196,10 +1235,18 @@ public class AppActivity extends Activity {
             public void onNewer(String version, int build, boolean forced) {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
+                    if (forced) {
+                        prefs().edit().putInt("upd_need_build", build > 0 ? build : versionCode() + 1)
+                                .putString("upd_need_ver", version).apply();
+                        updVersion = version;
+                        if (offline().unmetered()) updater().start(version, true, true);
+                        else showForced();
+                        return;
+                    }
                     new AlertDialog.Builder(AppActivity.this)
                             .setTitle("Вышла новая версия " + version)
-                            .setMessage("У вас " + current + ". Скачайте новую и откройте файл — она встанет поверх, вход и данные сохранятся.")
-                            .setPositiveButton("Обновить", (d, w) -> updater().start(version, false, forced))
+                            .setMessage("У вас " + current + ". MKW скачает APK и запустит установку. Если Android попросит подтверждение, появится системное окно. Данные и вход сохранятся.")
+                            .setPositiveButton("Обновить", (d, w) -> updater().start(version, false, false))
                             .setNegativeButton("Позже", null)
                             .show();
                 });
@@ -1385,6 +1432,7 @@ public class AppActivity extends Activity {
         if (level == TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_RUNNING_LOW) {
             runJs("window.__mkwPerf&&window.__mkwPerf({mem:" + level + "})");
         }
+        if (level >= TRIM_MEMORY_RUNNING_LOW) PlaybackService.trimMemory(level);
     }
 
     // ---------- окно ----------
@@ -1424,7 +1472,8 @@ public class AppActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleIntent(intent);
+        if (web == null) pendingStartupIntent = intent;
+        else handleIntent(intent);
     }
 
     @Override
@@ -1432,7 +1481,7 @@ public class AppActivity extends Activity {
     public void onBackPressed() {
         if (customView != null) {
             hideCustomView();
-        } else if (web.canGoBack()) {
+        } else if (web != null && web.canGoBack()) {
             web.goBack();
         } else {
             // не закрываем приложение: музыка продолжит играть
@@ -1443,24 +1492,75 @@ public class AppActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        web.saveState(outState);
+        if (web != null) web.saveState(outState);
     }
 
     @Override
     protected void onDestroy() {
         if (current == this) current = null;
+        if (networkCallback != null) {
+            try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(networkCallback); }
+            catch (Exception ignored) { /* already unregistered */ }
+            networkCallback = null;
+        }
         if (isFinishing()) PlaybackService.stop();
         if (btHelper != null) { btHelper.release(); btHelper = null; }
         if (fileCallback != null) {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
         }
-        root.removeAllViews();
-        web.destroy();
+        if (root != null) root.removeAllViews();
+        if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
 
     // ---------- вспомогательное ----------
+
+    private void sendFcmToken(String token) {
+        if (token == null || token.isEmpty()) return;
+        runOnUiThread(() -> runJs("window.__mkwFcmTok=" + JSONObject.quote(token)
+                + ";window.__mkwFcm&&window.__mkwFcm(window.__mkwFcmTok)"));
+    }
+
+    private void warmWebConnections(WebView view) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)
+                    || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return;
+            Profile profile = WebViewCompat.getProfile(view);
+            profile.preconnect(HOME);
+            profile.preconnect("https://www.gstatic.com/");
+        } catch (Throwable e) {
+            Log.d(TAG, "WebView preconnect unavailable: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private ConnectivityManager.NetworkCallback networkCallback;
+
+    private void watchNetwork() {
+        if (Build.VERSION.SDK_INT < 24 || networkCallback != null) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { scheduleNetworkPush(); }
+                @Override public void onLost(Network network) { scheduleNetworkPush(); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { scheduleNetworkPush(); }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception e) {
+            Log.w(TAG, "network callback", e);
+            networkCallback = null;
+        }
+    }
+
+    private void scheduleNetworkPush() {
+        if (root != null) root.postDelayed(this::pushNetwork, 250);
+    }
+
+    private void pushNetwork() {
+        if (web == null || !pageReady) return;
+        runJs("window.__mkwNetwork&&window.__mkwNetwork(" + DeviceProfile.network(this).toString() + ")");
+    }
 
     private SharedPreferences prefs() {
         return getSharedPreferences("mkw", MODE_PRIVATE);
@@ -1475,9 +1575,20 @@ public class AppActivity extends Activity {
     private boolean refreshWebCacheForVersion(WebView view) {
         String bundle = bundledVersion();
         if (bundle.isEmpty()) return false;
-        String stamp = versionName() + "/" + bundle;
-        if (stamp.equals(prefs().getString("web-cache-stamp", ""))) return false;
-        prefs().edit().putString("web-cache-stamp", stamp).apply();
+        // Нативный APK может обновиться без изменения сайта. Не выбрасываем рабочий HTTP-кэш
+        // только из-за новой версии оболочки — это особенно важно при медленном VPN.
+        String previous = prefs().getString("web-cache-bundle", "");
+        if (previous.isEmpty()) {
+            String legacy = prefs().getString("web-cache-stamp", "");
+            int slash = legacy.lastIndexOf('/');
+            if (slash >= 0) previous = legacy.substring(slash + 1);
+        }
+        if (bundle.equals(previous)) {
+            prefs().edit().putString("web-cache-bundle", bundle).apply();
+            return false;
+        }
+        String stamp = bundle;
+        prefs().edit().putString("web-cache-bundle", bundle).putString("web-cache-stamp", stamp).apply();
         try { view.clearCache(true); } catch (Exception e) { Log.w(TAG, "clear WebView cache", e); }
         Log.i(TAG, "Refreshing WebView assets for " + stamp);
         view.postDelayed(() -> {

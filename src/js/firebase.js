@@ -12,9 +12,8 @@ if (![2348724944,2854874833,22050618,144953630].includes(_env)) { self.location.
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Сообщения и звонки приходят через «длинные запросы» вместо постоянного потока: у части мобильных
-// операторов и без VPN поток Firestore молча обрывается — сообщения и звонки тогда не доходят.
-// Автоопределение включает long-polling только на сетях/прокси, которым он действительно нужен.
+// Firestore сначала использует обычный поток, а при признаках прокси/VPN, обрывающего WebChannel,
+// автоматически переключается на long-polling. Это избегает постоянных лишних HTTP-запросов на хорошей сети.
 const NET = { experimentalAutoDetectLongPolling: true };
 function makeDb() {
   try {

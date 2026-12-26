@@ -6,6 +6,10 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.StatFs;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.view.Display;
 import android.webkit.WebView;
 
@@ -38,7 +42,9 @@ final class DeviceProfile {
             long ramMb = mi.totalMem / (1024L * 1024L);
             boolean lowRam = am.isLowRamDevice();
             int cores = Runtime.getRuntime().availableProcessors();
-            int khz = maxCpuKhz(cores);
+            // Не читаем sysfs по каждому ядру на главном потоке: на старых прошивках это
+            // может задерживать первый экран. Для стартового профиля хватает RAM/ядер/API.
+            int khz = 0;
             o.put("ram", ramMb);
             o.put("free", mi.availMem / (1024L * 1024L));
             o.put("lowMem", mi.lowMemory);
@@ -53,10 +59,65 @@ final class DeviceProfile {
             o.put("saver", powerSave(a));
             o.put("thermal", thermal(a));
             o.put("batt", batteryTemp(a));
+            o.put("net", network(a));
+            try {
+                StatFs fs = new StatFs(a.getFilesDir().getAbsolutePath());
+                o.put("storageFreeMb", fs.getAvailableBytes() / (1024L * 1024L));
+                o.put("storageTotalMb", fs.getTotalBytes() / (1024L * 1024L));
+            } catch (Exception ignored) { /* storage metrics are optional */ }
         } catch (Exception ignored) {
             // без профиля сайт определит всё сам
         }
         return o;
+    }
+
+    /** Сеть с учётом VPN и базовой транспортной сети. Только агрегированные технические признаки. */
+    static JSONObject network(Context c) {
+        JSONObject out = new JSONObject();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+            boolean vpn = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            boolean wifi = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+            boolean mobile = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+            boolean ethernet = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+            boolean validated = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            int down = caps == null ? 0 : Math.max(0, caps.getLinkDownstreamBandwidthKbps());
+            int up = caps == null ? 0 : Math.max(0, caps.getLinkUpstreamBandwidthKbps());
+            if (cm != null) {
+                for (Network n : cm.getAllNetworks()) {
+                    NetworkCapabilities underlying = cm.getNetworkCapabilities(n);
+                    if (underlying == null || !underlying.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
+                    wifi |= underlying.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                    mobile |= underlying.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                    ethernet |= underlying.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                    down = Math.max(down, underlying.getLinkDownstreamBandwidthKbps());
+                    up = Math.max(up, underlying.getLinkUpstreamBandwidthKbps());
+                }
+            }
+            boolean metered = cm != null && cm.isActiveNetworkMetered();
+            boolean dataSaver = false;
+            if (cm != null && Build.VERSION.SDK_INT >= 24) {
+                dataSaver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
+            }
+            if (wifi && !mobile) metered = false;
+            if (mobile && !wifi) metered = true;
+            String base = wifi ? "Wi-Fi" : mobile ? "мобильная сеть" : ethernet ? "Ethernet" : "сеть";
+            out.put("type", vpn ? "VPN · " + base : base);
+            out.put("vpn", vpn);
+            out.put("wifi", wifi);
+            out.put("mobile", mobile);
+            out.put("ethernet", ethernet);
+            out.put("metered", metered);
+            out.put("dataSaver", dataSaver);
+            out.put("validated", validated);
+            out.put("downKbps", down);
+            out.put("upKbps", up);
+        } catch (Exception ignored) {
+            try { out.put("type", "не определена"); } catch (Exception ignoredAgain) { }
+        }
+        return out;
     }
 
     /** Самая высокая частота среди ядер, кГц (0 — узнать не удалось: на части прошивок файл закрыт). */

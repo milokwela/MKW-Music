@@ -8,7 +8,7 @@ def vCode = (System.getenv('MKW_VERSION_CODE') ?: '1').toInteger()
 
 android {
     namespace 'ru.mkwmusic.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'ru.mkwmusic.app'
@@ -51,8 +51,9 @@ android {
 }
 
 dependencies {
-    // мост «страница ↔ приложение» (уведомления, фон, вход через сайт) с проверкой источника
+    // WebView preconnect: прогреваем DNS/TLS до открытия сайта и Firebase CDN.
     implementation 'androidx.webkit:webkit:1.18.0'
-    // звонки и сообщения, когда приложение закрыто (Firebase Cloud Messaging)
-    implementation 'com.google.firebase:firebase-messaging:24.0.3'
+    // Актуальные Android SDK Firebase — версии согласованы через BOM.
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
+    implementation 'com.google.firebase:firebase-messaging'
 }

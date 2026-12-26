@@ -83,3 +83,33 @@
   .phero-banner { height: 160px; }
   .lb-row:hover, .ach:hover, .stat-card:hover { transform: translateY(-2px); transition: transform .25s; }
 }
+
+/* ===== MKW Android 2.2: диагностическая панель без тяжёлых эффектов ===== */
+.mao { display: grid; gap: 12px; padding: 0 14px 18px; }
+.mao-hero { position: relative; overflow: hidden; border-radius: 22px; padding: 17px; color: #fff; background: linear-gradient(135deg, #17131d, #29202e); background: radial-gradient(120% 150% at 100% 0%, rgba(166,112,214,.55), transparent 62%), linear-gradient(135deg, #17131d, #29202e); }
+.mao-kicker { display: inline-flex; padding: 5px 9px; border-radius: 999px; background: rgba(255,255,255,.13); font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+.mao-hero b { display: block; margin-top: 9px; font-size: 19px; }
+.mao-hero p { margin: 5px 0 0; font-size: 13px; line-height: 1.4; opacity: .78; }
+.mao-section { display: grid; gap: 8px; }
+.mao-title { margin: 3px 4px 0; font-size: 13px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; opacity: .58; }
+.mao-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.mao-metric { min-width: 0; padding: 12px; border-radius: 17px; background: var(--surface); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.mao-metric small, .mao-metric span { display: block; font-size: 11px; opacity: .62; }
+.mao-metric b { display: block; margin: 4px 0; font-size: 16px; overflow-wrap: anywhere; }
+.mao-wide { grid-column: 1 / -1; }
+.mao-toggle { display: flex; width: 100%; align-items: center; gap: 12px; padding: 13px; border: 0; border-radius: 17px; background: var(--surface); color: inherit; text-align: left; }
+.mao-toggle-copy { flex: 1; min-width: 0; }
+.mao-toggle-copy b, .mao-toggle-copy small { display: block; }
+.mao-toggle-copy b { font-size: 14px; }
+.mao-toggle-copy small { margin-top: 3px; font-size: 12px; opacity: .62; line-height: 1.35; }
+.mao-switch { position: relative; width: 42px; height: 25px; flex: none; border-radius: 999px; background: color-mix(in srgb, var(--on-bg) 18%, transparent); transition: background .18s; }
+.mao-switch::after { content: ''; position: absolute; width: 19px; height: 19px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform .18s; }
+.mao-toggle.on .mao-switch { background: var(--primary); }
+.mao-toggle.on .mao-switch::after { transform: translateX(17px); }
+.mao-modes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 7px; }
+.mao-mode { display: grid; gap: 3px; padding: 11px; border: 1px solid rgba(255,255,255,.10); border-radius: 15px; background: var(--surface); color: inherit; text-align: left; }
+.mao-mode b { font-size: 13px; }
+.mao-mode small { font-size: 11px; opacity: .62; line-height: 1.3; }
+.mao-mode.active { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.mao-actions { display: grid; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .mao-switch, .mao-switch::after { transition: none; } }

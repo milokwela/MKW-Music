@@ -176,7 +176,7 @@ async function run(term, explicit = false) {
     if (e.name === 'AbortError' || mine !== seq) return [];
     console.error(e); failed = true; return [];
   }) : Promise.resolve([]);
-  const ytPromise = wantYt ? searchYouTube(q).then((items) => { merge(items); return items; }).catch((e) => {
+  const ytPromise = wantYt ? searchYouTube(q, controller.signal).then((items) => { merge(items); return items; }).catch((e) => {
     ytError = String(e.message || e); return [];
   }) : Promise.resolve([]);
   const auPromise = (audiusEnabled() && useAudius) ? searchAudius(q, controller.signal).then((items) => { merge(items); return items; }).catch(() => []) : Promise.resolve([]);

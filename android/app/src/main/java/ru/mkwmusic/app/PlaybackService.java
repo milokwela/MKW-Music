@@ -161,6 +161,19 @@ public class PlaybackService extends Service {
         refresh();
     }
 
+    /** Освобождаем крупную обложку, когда Android сообщает о реальном дефиците памяти. */
+    static void trimMemory(int level) {
+        PlaybackService s = instance;
+        if (s == null || level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return;
+        if (s.cover != null) {
+            Bitmap old = s.cover;
+            s.cover = null;
+            s.refresh();
+            // Сначала обновляем Notification/MediaSession без старой обложки, затем освобождаем Bitmap.
+            if (!old.isRecycled()) old.recycle();
+        }
+    }
+
     static boolean alive() { return instance != null; }
     /** Музыка сейчас играет (служба запущена и не на паузе). */
     static boolean playingNow() { PlaybackService s = instance; return s != null && s.playing; }
@@ -327,9 +340,10 @@ public class PlaybackService extends Service {
                 if (bmp != raw) raw.recycle();
                 handler.post(() -> {
                     if (instance == this && url.equals(coverUrl)) {
-                        if (cover != null && cover != bmp && !cover.isRecycled()) cover.recycle();
+                        Bitmap old = cover;
                         cover = bmp;
                         refresh();
+                        if (old != null && old != bmp && !old.isRecycled()) old.recycle();
                     } else if (!bmp.isRecycled()) {
                         bmp.recycle();
                     }
@@ -351,14 +365,12 @@ public class PlaybackService extends Service {
                     wake.setReferenceCounted(false);
                 }
                 if (!wake.isHeld()) wake.acquire(4 * 60 * 60 * 1000L);
-                // Wi-Fi lock нужен только если поток действительно идёт через Wi-Fi.
-                // На мобильной сети он ничего не ускоряет и лишь удерживает лишний радиомодуль.
+                // Держим Wi-Fi lock только если физический Wi-Fi реально используется.
+                // Под VPN activeNetwork может быть виртуальным, поэтому проверяем доступные сети.
                 boolean onWifi = false;
                 try {
                     android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
                     if (cm != null) {
-                        // При VPN activeNetwork может быть виртуальным интерфейсом.
-                        // Проверяем все доступные сети и находим физический Wi-Fi под VPN, если Android его показывает.
                         for (android.net.Network n : cm.getAllNetworks()) {
                             android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
                             if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)

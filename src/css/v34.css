@@ -239,3 +239,23 @@ html.lite .wave-bg s,
 html.lite .winter-hello,
 html.lite .winter-nav .wn-w,
 html.lite body::before { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+
+
+/* MKW Android 2.2: сохраняем быстрые переходы, но убираем дорогие paint-эффекты на слабом железе. */
+html.touch-dev.q1 .ptab-lens,
+html.touch-dev.q1 .ptab,
+html.touch-dev.q1 #full-player.fp2 #fp-stage > #fp-lyrics,
+html.touch-dev.q1 #full-player.fp2 #fp-stage > #fp-q2,
+html.touch-dev.q1 #full-player.fp2 #fp-stage > #fp-out2 {
+  transition-duration: .18s !important;
+}
+html.touch-dev.q1 .ppane:not([hidden]) { animation-duration: .18s !important; }
+html.touch-dev.q1 .phero,
+html.touch-dev.q1 .lb-row,
+html.touch-dev.q1 .mao-metric { box-shadow: none !important; }
+html.touch-dev.lowpower .ppane:not([hidden]) { animation: rise .16s ease-out both !important; }
+html.touch-dev.lowpower .ptab-lens { transition: transform .14s ease-out !important; box-shadow: none !important; }
+html.touch-dev.lowpower .ptab { transition: color .14s linear !important; }
+html.touch-dev.lowpower .phero,
+html.touch-dev.lowpower .lb-row,
+html.touch-dev.lowpower .mao-metric { box-shadow: none !important; }
