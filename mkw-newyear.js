@@ -6,9 +6,9 @@ import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js?v=0.56.1';
+import { firebaseConfig } from './firebase-config.js?v=0.56.2';
 
-import { RECOGNIZE_URL } from './shazam-config.js?v=0.56.1';
+import { RECOGNIZE_URL } from './shazam-config.js?v=0.56.2';
 
 const app = getApps().find((item) => item.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 const auth = getAuth(app);
