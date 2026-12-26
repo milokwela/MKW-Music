@@ -1,7 +1,7 @@
 // Отдельная панель MKW Android: сеть, ресурсы, адаптивная графика и диагностика.
 import { h, openSheet, closeSheet, toast } from './ui.js';
 import { device, qualityInfo, qualityMode, setQualityMode } from './quality.js';
-import { dataSaverOn, setDataSaver, networkInfo, isSlowNetwork, leanNetworkMode, networkLatencyMs } from './android-network.js';
+import { dataSaverOn, systemDataSaverOn, setDataSaver, networkInfo, isSlowNetwork, leanNetworkMode, networkLatencyMs } from './android-network.js';
 import { openRate } from './feedback.js';
 import { mi } from './icons2.js';
 
@@ -21,7 +21,7 @@ export function openAndroidOptimization() {
   const bandwidth = net.downKbps > 0 ? 'Оценка Android: ' + (net.downKbps / 1000).toFixed(1) + ' Мбит/с' : 'Скорость не измерялась';
   const heat = q.thermal >= 3 ? 'Высокий нагрев' : q.thermal >= 2 ? 'Телефон нагрет' : 'Критического нагрева нет';
   const status = h('div', { class: 'mao-hero' },
-    h('span', { class: 'mao-kicker', text: 'MKW ANDROID · 2.1' }),
+    h('span', { class: 'mao-kicker', text: 'MKW ANDROID · 2.2' }),
     h('b', { text: q.auto ? 'Умная оптимизация включена' : 'Ручной режим графики' }),
     h('p', { text: (slow ? 'Обнаружен медленный канал — MKW уменьшает параллельные запросы и предварительную загрузку. ' : lean ? 'Включён бережный сетевой режим. ' : 'Сетевой режим обычный. ') + 'Настройки не отключают VPN и не меняют системные ограничения Android.' }));
   const metric = (label, value, detail, wide) => h('div', { class: 'mao-metric' + (wide ? ' mao-wide' : '') },
@@ -31,7 +31,7 @@ export function openAndroidOptimization() {
     h('div', { class: 'mao-grid' },
       metric('Подключение', net.type || 'Не определено', vpn),
       metric('Состояние', slow ? 'Медленный канал' : net.validated ? 'Онлайн' : 'Не подтверждено', latency > 0 ? 'Ответ MKW: ' + (latency / 1000).toFixed(1) + ' с по последним запросам' : internet),
-      metric('Трафик', net.metered ? 'Лимитный' : 'Без лимита', dataSaverOn() ? 'Экономия трафика включена' : 'Предзагрузка активнее'),
+      metric('Трафик', net.metered ? 'Мобильный / лимитный' : 'Без лимита', systemDataSaverOn() ? 'Системная экономия Android включена' : dataSaverOn() ? 'Экономия трафика включена' : 'Авто без лишних ограничений'),
       metric('Канал', bandwidth, lean ? 'Ограничена параллельность и предзагрузка' : net.upKbps > 0 ? 'Отдача: ' + (net.upKbps / 1000).toFixed(1) + ' Мбит/с' : 'Оценка, не замер скорости')));
   const deviceCard = h('div', { class: 'mao-section' },
     h('div', { class: 'mao-title', text: 'Телефон и ресурсы' }),
@@ -66,7 +66,7 @@ export function openAndroidOptimization() {
     onclick: () => { setQualityMode(id); closeSheet(); openAndroidOptimization(); toast(id === 'auto' ? 'MKW Android сам подбирает графику' : 'Режим: ' + title); },
   }, h('b', { text: title }), h('small', { text: desc }))));
   const actions = h('div', { class: 'mao-actions' },
-    h('button', { type: 'button', class: 'btn block', onclick: () => { closeSheet(); openRate(); } }, mi('star'), ' Оценить MKW Android 2.1'),
+    h('button', { type: 'button', class: 'btn block', onclick: () => { closeSheet(); openRate(); } }, mi('star'), ' Оценить MKW Android 2.2'),
     h('button', { type: 'button', class: 'btn tonal block', onclick: () => { closeSheet(); import('./diag.js').then((m) => m.openDiag()); } }, mi('activity'), ' Запустить проверку устройства'));
   const box = h('div', { class: 'mao' }, status, netCard, saver, deviceCard,
     h('div', { class: 'mao-section' }, h('div', { class: 'mao-title', text: 'Плавность и переходы' }), modeGrid),

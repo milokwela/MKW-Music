@@ -14,7 +14,7 @@ import { device, quality, qualityMode } from './quality.js';
 import { pushTo, myNick } from './push.js';
 import { OWNER_UID } from './auth.js';
 
-export const RATE_VER = '2.1'; // отдельная оценка системы MKW Android 2.1
+export const RATE_VER = '2.2'; // отдельная оценка системы MKW Android 2.2
 const PART = 900000;            // символов base64 в одном куске
 const MAX_VIDEO = 20 * 1024 * 1024;
 const MAX_ATT = 4;
@@ -235,7 +235,7 @@ export function openRate() {
 /** Карточка в «О MKW». */
 export function feedbackCard() {
   const rateSub = h('small');
-  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Оцените работу MKW Android 2.1: плавность, скорость и стабильность'; };
+  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Оцените работу MKW Android 2.2: плавность, скорость и стабильность'; };
   syncRate();
   window.addEventListener('mkw-rated', syncRate);
   const item = (ic, title, sub, fn) => h('button', { type: 'button', class: 'fb-item', onclick: fn },
@@ -259,7 +259,7 @@ export function initFeedbackIntro() {
     }
     put(INTRO, '1');
     openSheet('Пишите разработчику', h('div', { class: 'fbi-box' },
-      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить новую систему MKW Android 2.1. Всё приходит напрямую разработчику.' }),
+      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить новую систему MKW Android 2.2. Всё приходит напрямую разработчику.' }),
       feedbackCard(),
       h('p', { class: 'fb-note', text: 'Найти это потом: Профиль → меню → О MKW.' }),
       h('button', { class: 'btn tonal block', type: 'button', text: 'Позже', onclick: closeSheet })));
