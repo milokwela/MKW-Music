@@ -186,9 +186,12 @@ public class PlaybackService extends Service {
             handler.removeCallbacks(this);
             if (instance != PlaybackService.this || !playing) return;
             android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-            if ((pm == null || pm.isInteractive()) && WidgetKit.anyWithProgress(PlaybackService.this)) {
+            boolean interactive = pm == null || pm.isInteractive();
+            if (interactive && WidgetKit.anyWithProgress(PlaybackService.this)) {
                 WidgetKit.tick(PlaybackService.this);
-                handler.postDelayed(this, 1000);
+                // На домашнем экране не обновляем виджет каждую секунду: 5 с достаточно,
+                // пока MKW не открыт. Внутри приложения оставляем точную секундную полосу.
+                handler.postDelayed(this, AppActivity.visible ? 1000 : 5000);
             } else {
                 handler.postDelayed(this, 5000);
             }
@@ -351,7 +354,7 @@ public class PlaybackService extends Service {
                 if (wifi == null) {
                     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
                     if (wm != null) {
-                        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "mkw:play");
+                        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "mkw:play");
                         wifi.setReferenceCounted(false);
                     }
                 }

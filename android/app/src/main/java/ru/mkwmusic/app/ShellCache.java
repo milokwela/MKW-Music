@@ -44,12 +44,14 @@ final class ShellCache {
     WebResourceResponse immutable(String url, String type) {
         File f = new File(dir, key(url));
         try {
+            boolean downloaded = false;
             if (!f.exists() || f.length() == 0) {
                 if (!get(url, f)) return null;
+                downloaded = true;
             } else {
                 f.setLastModified(System.currentTimeMillis());
             }
-            trim();
+            if (downloaded) trim();
             Map<String, String> h = new HashMap<>();
             h.put("Access-Control-Allow-Origin", "*");
             h.put("Cache-Control", "public, max-age=31536000, immutable");
