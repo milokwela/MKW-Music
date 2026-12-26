@@ -68,6 +68,7 @@ jobs:
           cp "$WEB/app.js" "$WEB/app.css" "$WEB/version.json" android/app/src/main/assets/site/
           node --check android/app/src/main/assets/site/mkw-newyear.js
           node --check android/app/src/main/assets/site/app.js
+          node --input-type=module --check < docs/recognize-worker.js
           cat android/app/src/main/assets/site/version.json
           du -sh android/app/src/main/assets/site
 
