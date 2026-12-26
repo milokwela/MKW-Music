@@ -366,14 +366,39 @@ async function bgAudio(request) {
   const hit = await cache.match(key);
   if (hit) return hit;
   const origin = u.origin;
+  const yt = /^[\w-]{11}$/.test(id);
+  // Если ID уже найден на YouTube, не тратим время на Deezer/SoundCloud/Audius:
+  // параллельно проверяем проксируемый YouTube-поток и резервные источники.
+  if (yt) {
+    const direct = timed(innertube(id, origin), 10000).then((urls) => {
+      if (!urls.length) throw new Error('YouTube direct unavailable');
+      return { urls, src: 'youtube', conf: 100, label: 'YouTube через MKW', id: `yt${id}` };
+    });
+    const mirrors = new Promise((resolve) => setTimeout(resolve, 450)).then(() =>
+      timed(ytAudio(new Request(`${origin}/yt?id=${id}&mirrors=1`)).then((r) => r.json()), 10000).then((j) => {
+        if (!j.urls || !j.urls.length) throw new Error('YouTube mirrors unavailable');
+        return { urls: j.urls, src: 'mirror', conf: 94, label: 'зеркало YouTube', id: `yt${id}` };
+      })
+    );
+    const cobaltJob = new Promise((resolve) => setTimeout(resolve, 900)).then(() =>
+      timed(cobalt(id), 10000).then((urls) => {
+        if (!urls.length) throw new Error('Cobalt unavailable');
+        return { urls, src: 'cobalt', conf: 93, label: 'YouTube (cobalt)', id: `yt${id}` };
+      })
+    );
+    let best = null;
+    try { best = await Promise.any([direct, mirrors, cobaltJob]); } catch { /* все источники недоступны */ }
+    const cands = best ? [best] : [];
+    const res = { urls: best ? best.urls : [], src: best ? best.src : '', cands, isrc: '' };
+    const out = new Response(JSON.stringify(res), { headers: head });
+    if (cands.length) await cache.put(key, out.clone());
+    return out;
+  }
+
+  // Для треков без YouTube ID используем каталог как ориентир и ищем альтернативные источники.
   const ref = await deezerRef(artist, title);
   const want = { artist, title, dur, refDur: ref && ref.dur, isrc: ref && ref.isrc };
-  const yt = /^[\w-]{11}$/.test(id);
-  // видео YouTube клиент уже подобрал по длительности — это та же песня
   const jobs = [
-    yt ? timed(innertube(id, origin), 14000).then((l) => (l.length ? [{ urls: l, src: 'youtube', conf: 95, label: 'YouTube', id: `yt${id}` }] : [])).catch(() => []) : Promise.resolve([]),
-    yt ? timed(ytAudio(new Request(`${origin}/yt?id=${id}&mirrors=1`)).then((r) => r.json()), 14000).then((j) => (j.urls && j.urls.length ? [{ urls: j.urls, src: 'mirror', conf: 94, label: 'зеркало YouTube', id: `yt${id}` }] : [])).catch(() => []) : Promise.resolve([]),
-    yt ? timed(cobalt(id), 12000).then((l) => (l.length ? [{ urls: l, src: 'cobalt', conf: 93, label: 'YouTube (cobalt)', id: `yt${id}` }] : [])).catch(() => []) : Promise.resolve([]),
     timed(soundcloud(want, origin), 13000).catch(() => []),
     timed(audiusSearch(want), 10000).catch(() => []),
   ];
