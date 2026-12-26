@@ -226,11 +226,12 @@ function openAndroidOptimization() {
   const d = device() || {};
   const q = qualityInfo();
   const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const transport = c && c.type === 'wifi' ? 'Wi-Fi' : c && c.type === 'cellular' ? 'мобильная сеть' : c && (c.type || c.effectiveType) || 'тип сети не определён';
   const network = c
-    ? `${c.type || c.effectiveType || 'тип не определён'}${c.downlink ? ` · до ${c.downlink} Мбит/с по оценке Android` : ''}${c.rtt ? ` · RTT ${c.rtt} мс` : ''}${c.saveData ? ' · экономия трафика включена' : ''}`
+    ? `${transport}${c.effectiveType ? ` · ${c.effectiveType}` : ''}${c.downlink ? ` · до ${c.downlink} Мбит/с по оценке Android` : ''}${c.rtt ? ` · RTT ${c.rtt} мс` : ''}${c.saveData ? ' · экономия трафика включена' : ''}`
     : 'Тип сети недоступен в этой версии WebView';
   const memory = d.ram ? `ОЗУ ${(d.ram / 1024).toFixed(1)} ГБ · свободно ${d.free ? (d.free / 1024).toFixed(1) + ' ГБ' : 'нет данных'} · ${d.cores || '?'} ядер` : 'Характеристики памяти недоступны';
-  const therm = d.thermal >= 3 ? 'высокая температура' : d.thermal >= 2 ? 'телефон нагрелся' : 'перегрев не обнаружен';
+  const therm = Number(d.thermal) <= 0 ? 'статус нагрева не передан Android' : d.thermal >= 3 ? 'высокая температура' : d.thermal >= 2 ? 'телефон нагрелся' : 'перегрев не обнаружен';
   const state = h('p', { class: 'q-dev', text: 'Проверка сети ещё не запускалась' });
   const test = h('button', { class: 'btn block', type: 'button', text: 'Проверить соединение' });
   const ping = async (name, url) => {
@@ -248,13 +249,15 @@ function openAndroidOptimization() {
   test.addEventListener('click', async () => {
     test.disabled = true;
     test.textContent = 'Проверяем маршруты…';
-    state.textContent = 'Проверяем сайт, музыкальный сервер и прокси каталога…';
+    state.textContent = 'Проверяем сайт, поиск YouTube и оба маршрута каталога…';
+    const worker = String(RECOGNIZE_URL || '').replace(/\/$/, '');
     const apple = 'https://itunes.apple.com/search?term=MKW&media=music&entity=song&limit=1';
-    const proxy = `${String(RECOGNIZE_URL || '').replace(/\/$/, '')}/proxy?u=${encodeURIComponent(apple)}`;
+    const proxy = `${worker}/proxy?u=${encodeURIComponent(apple)}`;
     const checks = await Promise.all([
       ping('Сайт MKW', 'https://mkwmusic.ru/version.json'),
-      ping('Музыкальный сервер', `${String(RECOGNIZE_URL || '').replace(/\/$/, '')}/ping`),
-      ping('Каталог через прокси', proxy),
+      ping('YouTube через MKW', `${worker}/ytsearch?q=MKW`),
+      ping('iTunes напрямую', apple),
+      ping('iTunes через MKW', proxy),
     ]);
     state.textContent = checks.join(' · ');
     test.disabled = false;
@@ -272,7 +275,7 @@ function openAndroidOptimization() {
     h('div', { class: 'set-gt', text: '3. ОЗУ и память' }),
     h('p', { class: 'q-dev', text: memory }),
     h('div', { class: 'set-gt', text: '4. Нагрев и автономность' }),
-    h('p', { class: 'q-dev', text: `${therm}${d.batt ? ` · батарея ${(d.batt / 10).toFixed(1)} °C` : ''}${d.saver ? ' · энергосбережение Android включено' : ''}` }),
+    h('p', { class: 'q-dev', text: `${therm}${d.batt > 0 ? ` · батарея ${(d.batt / 10).toFixed(1)} °C` : ''}${d.saver ? ' · энергосбережение Android включено' : ''}` }),
     h('p', { class: 'q-dev', text: 'Во время паузы MKW освобождает фоновые блокировки. При воспроизведении сохраняется только то, что нужно для звука и системного плеера.' }),
     h('div', { class: 'set-gt', text: '5. Оценка и диагностика' }),
     h('button', { class: 'btn block', type: 'button', text: 'Оценить MKW Android 2.1', onclick: openRate }),
