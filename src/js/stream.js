@@ -76,12 +76,15 @@ const W = () => RECOGNIZE_URL.replace(/\/$/, '');
 // Worker ищет сразу везде: YouTube напрямую, SoundCloud, зеркала. Старый Worker без /bg — пробуем /yt.
 async function fromWorker(vid, t, signal) {
   if (!RECOGNIZE_URL) throw new Error('нет Worker');
-  const q = new URLSearchParams({ yt: vid || '', artist: (t && t.artist) || '', title: (t && t.title) || '', dur: String(Math.round((t && t.duration) || 0)) });
   let j = null;
-  try { j = await getJson(`${W()}/bg?${q}`, 6500, signal); } catch (e) {
-    if (!vid || (signal && signal.aborted)) throw e;
-    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}`, 4500, signal);
+  if (vid) {
+    // Для уже найденного YouTube ID используем быстрый endpoint /yt.
+    // /bg дополнительно ищет Deezer, SoundCloud и Audius и может ждать их тайм-ауты.
+    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}`, 7000, signal);
     if (j) j.src = 'mirror';
+  } else {
+    const q = new URLSearchParams({ yt: '', artist: (t && t.artist) || '', title: (t && t.title) || '', dur: String(Math.round((t && t.duration) || 0)) });
+    j = await getJson(`${W()}/bg?${q}`, 8500, signal);
   }
   if (!j || !Array.isArray(j.urls) || !j.urls.length) throw new Error('пусто');
   // новый Worker отдаёт несколько кандидатов с уверенностью; убираем те, что вы пометили «не та песня»
