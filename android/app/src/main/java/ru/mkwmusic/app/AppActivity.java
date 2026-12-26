@@ -1108,8 +1108,8 @@ public class AppActivity extends Activity {
         if (p.getInt("upd_need_build", 0) <= versionCode()) return;
         forcedDialog = new AlertDialog.Builder(this)
                 .setTitle("Нужно обновить MKW Music")
-                .setMessage("Вышла версия " + p.getString("upd_need_ver", "") + ". Старая больше не поддерживается: скачайте новую и "
-                        + "откройте файл — она встанет поверх, вход и данные сохранятся.")
+                .setMessage("Вышла версия " + p.getString("upd_need_ver", "") + ". MKW загрузит обновление и запустит установку. "
+                        + "Если Android потребует подтверждение, появится системное окно. Ваши данные сохранятся.")
                 .setCancelable(false)
                 .setPositiveButton("Обновить", (d, w) -> updater().start(p.getString("upd_need_ver", ""), false, true))
                 .show();
@@ -1205,7 +1205,9 @@ public class AppActivity extends Activity {
             if (isFinishing()) return;
             if (forced) {
                 p.edit().putInt("upd_need_build", build > 0 ? build : versionCode() + 1).putString("upd_need_ver", version).apply();
-                showForced();
+                updVersion = version;
+                if (offline().unmetered()) updater().start(version, true, true);
+                else showForced();
                 return;
             }
             String key = version + "#" + build;
@@ -1235,7 +1237,7 @@ public class AppActivity extends Activity {
                     if (isFinishing()) return;
                     new AlertDialog.Builder(AppActivity.this)
                             .setTitle("Вышла новая версия " + version)
-                            .setMessage("У вас " + current + ". Скачайте новую и откройте файл — она встанет поверх, вход и данные сохранятся.")
+                            .setMessage("У вас " + current + ". MKW скачает APK и установит его. Если Android попросит подтверждение, появится системное окно. Данные и вход сохранятся.")
                             .setPositiveButton("Обновить", (d, w) -> updater().start(version, false, forced))
                             .setNegativeButton("Позже", null)
                             .show();
