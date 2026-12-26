@@ -14,5 +14,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
+// Android 2.1.0: keep dependency resolution resilient to Maven Central throttling.
 rootProject.name = 'MKW-Music'
 include ':app'
