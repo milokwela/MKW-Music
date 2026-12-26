@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,6 +22,7 @@ final class ShellCache {
     private static final int MAX_FILES = 28;
     private static final long MAX_BYTES = 64L * 1024 * 1024;
     private final File dir;
+    private final AtomicBoolean indexSaving = new AtomicBoolean(false);
 
     ShellCache(Context c) {
         dir = new File(c.getFilesDir(), "shell");
@@ -61,11 +63,20 @@ final class ShellCache {
         }
     }
 
-    /** Свежая копия главной страницы — на случай запуска без интернета. */
-    void saveIndex(String url) {
+    /** Свежая копия главной страницы — на случай запуска без интернета.
+     * Не создаём новый поток и не скачиваем HTML при каждом возвращении в приложение. */
+    void saveIndex(String url) { saveIndex(url, false); }
+
+    void saveIndex(String url, boolean force) {
+        File target = new File(dir, "index.html");
+        long now = System.currentTimeMillis();
+        if (!force && target.exists() && now - target.lastModified() < 6L * 60 * 60 * 1000) return;
+        if (!indexSaving.compareAndSet(false, true)) return;
         new Thread(() -> {
-            try { get(url, new File(dir, "index.html")); } catch (Exception ignored) { /* в другой раз */ }
-        }).start();
+            try { get(url, target); }
+            catch (Exception ignored) { /* в другой раз */ }
+            finally { indexSaving.set(false); }
+        }, "MKW-shell-index").start();
     }
 
     String index() {

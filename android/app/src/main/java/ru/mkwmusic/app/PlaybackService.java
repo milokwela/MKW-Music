@@ -351,14 +351,12 @@ public class PlaybackService extends Service {
                     wake.setReferenceCounted(false);
                 }
                 if (!wake.isHeld()) wake.acquire(4 * 60 * 60 * 1000L);
-                // Wi-Fi lock нужен только если поток действительно идёт через Wi-Fi.
-                // На мобильной сети он ничего не ускоряет и лишь удерживает лишний радиомодуль.
+                // Держим Wi-Fi lock только если физический Wi-Fi реально используется.
+                // Под VPN activeNetwork может быть виртуальным, поэтому проверяем доступные сети.
                 boolean onWifi = false;
                 try {
                     android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
                     if (cm != null) {
-                        // При VPN activeNetwork может быть виртуальным интерфейсом.
-                        // Проверяем все доступные сети и находим физический Wi-Fi под VPN, если Android его показывает.
                         for (android.net.Network n : cm.getAllNetworks()) {
                             android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
                             if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)

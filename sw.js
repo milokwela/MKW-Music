@@ -1,6 +1,9 @@
 // Service Worker MKW Music: приложение открывается мгновенно и даже без сети.
 // HTML — сначала из сети (чтобы обновления приходили сразу), файлы с ?v= — из кэша (они не меняются).
-const CACHE = 'mkw-v0.56.2';
+const CACHE = 'mkw-v0.56.1';
+// Android app uses stale-while-revalidate for the document shell: cached UI appears first,
+// while the fresh HTML is fetched in the background. Browser/PWA keeps network-first.
+const ANDROID_APP = /MKWApp\//.test((self.navigator && self.navigator.userAgent) || '');
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
@@ -15,15 +18,46 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // чужие сайты (Firebase, YouTube, iTunes) не трогаем
   if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
-    e.respondWith((async () => {
-      try {
+    if (ANDROID_APP) {
+      const cachePromise = caches.open(CACHE);
+      const canonical = new Request(url.origin + url.pathname);
+      const marker = new Request(url.origin + '/__mkw_nav_refresh');
+      const refresh = cachePromise.then(async (c) => {
+        const stamp = await c.match(marker);
+        const last = stamp ? Number(await stamp.text()) || 0 : 0;
+        const cached = await c.match(canonical);
+        if (cached && Date.now() - last < 5 * 60 * 1000) return null;
         const res = await fetch(req, { cache: 'no-cache' });
-        const c = await caches.open(CACHE); c.put(req, res.clone());
+        if (res && res.ok) {
+          await c.put(canonical, res.clone());
+          await c.put(marker, new Response(String(Date.now())));
+        }
         return res;
-      } catch {
-        return (await caches.match(req)) || (await caches.match('./')) || Response.error();
-      }
-    })());
+      });
+      // waitUntil вызывается синхронно в обработчике события, а не после await.
+      e.waitUntil(refresh.catch(() => {}));
+      e.respondWith((async () => {
+        const c = await cachePromise;
+        const hit = (await c.match(req)) || (await c.match(canonical));
+        if (hit) return hit;
+        try {
+          const fresh = await refresh;
+          if (fresh) return fresh;
+        } catch { /* ниже пробуем последнюю сохранённую копию */ }
+        return (await c.match(req)) || (await c.match(canonical)) || (await c.match('./')) || Response.error();
+      })());
+    } else {
+      // PWA/browser остаётся на прежней стратегии network-first.
+      e.respondWith((async () => {
+        try {
+          const res = await fetch(req, { cache: 'no-cache' });
+          const c = await caches.open(CACHE); c.put(req, res.clone());
+          return res;
+        } catch {
+          return (await caches.match(req)) || (await caches.match('./')) || Response.error();
+        }
+      })());
+    }
     return;
   }
   if (/\.(js|css|png|jpg|webp|svg|webmanifest)$/.test(url.pathname)) {

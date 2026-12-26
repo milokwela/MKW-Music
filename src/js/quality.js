@@ -198,10 +198,7 @@ export function initQuality() {
   if (d) {
     thermal = Number(d.thermal) || 0;
     saver = Boolean(d.saver);
-    const totalRam = Number(d.ram) || 0;
-    const freeRam = Number(d.free) || 0;
-    const lowMemoryThreshold = totalRam > 0 && totalRam <= 3072 ? 480 : totalRam > 0 && totalRam <= 4096 ? 400 : 320;
-    memLow = Boolean(d.lowMem) || (freeRam > 0 && freeRam < lowMemoryThreshold);
+    memLow = Boolean(d.lowMem) || (Number(d.free) > 0 && Number(d.free) < 320);
     qStats.thMax = thermal;
     qStats.saver = saver;
     if (memLow) qStats.memLow += 1;
@@ -219,6 +216,12 @@ export function initQuality() {
     if (o.batt) qStats.batt = Math.max(qStats.batt, Number(o.batt) || 0);
     if (o.mem) { if (o.mem === 10 || o.mem === 15) { memLow = true; qStats.memLow += 1; } fire('mkw-mem', o.mem); }
     apply();
+  };
+  // Нативный Android сообщает смену Wi-Fi/мобильной сети/VPN без перезапуска страницы.
+  window.__mkwNetwork = (net) => {
+    const d = device();
+    if (d) d.net = net || {};
+    fire('mkw-network', net || {});
   };
   apply();
 
@@ -247,5 +250,5 @@ export function qualityInfo() {
     else if (memLow) why = 'мало свободной памяти';
     else if (learned() < baseLevel()) why = 'подстроено под плавность';
   }
-  return { level, name: names[level] || '', why, auto: qualityMode() === 'auto' };
+  return { level, name: names[level] || '', why, auto: qualityMode() === 'auto', thermal, saver, memLow, batt: qStats.batt, device: device() };
 }

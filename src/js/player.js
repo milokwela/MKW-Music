@@ -5,6 +5,7 @@ import { offlineSrc } from './offline.js';
 import { findYouTubeId, peekYouTubeId, loadYouTubeApi, youtubeEnabled } from './youtube.js';
 import { logPlay, addListened, state as lib } from './store.js';
 import { artUrl } from './utils.js';
+import { prefetchTrackLimit, canPrefetchSpare, sparePrefetchLimit } from './android-network.js';
 import { proxify } from './bypass.js';
 import { resolveStream, peekStream, dropStream, streamsOn, markWrong, streamInfo } from './stream.js';
 
@@ -203,8 +204,9 @@ export function warmUp() {
 // Пока играет текущий трек, заранее ищем видео для следующего.
 function prefetchNext() {
   if (!youtubeEnabled()) return;
-  // для фона ищем звук на 2 трека вперёд: когда экран погашен, следующий трек должен начаться сразу
-  for (const nxt of queue.items.slice(queue.index + 1, queue.index + (streamsOn() ? 3 : 2))) {
+  // На мобильной сети готовим только ближайший трек; по Wi-Fi можно подготовить два.
+  const count = streamsOn() ? prefetchTrackLimit() : 1;
+  for (const nxt of queue.items.slice(queue.index + 1, queue.index + 1 + count)) {
     const known = nxt.ytId || peekYouTubeId(nxt);
     if (known) { resolveStream(known, nxt); continue; }
     findYouTubeId(nxt).then((v) => { resolveStream(v || `sc:${nxt.id}`, nxt); }).catch(() => {});
@@ -972,12 +974,13 @@ let spareAt = 0, aheadFor = '';
 const keyOf = (t) => t.ytId || peekYouTubeId(t);
 function spareReady() { return spares.some((x) => peekStream(x.key)); }
 function warmSpares() {
-  if (!streamsOn() || !lib.likes.length || Date.now() - spareAt < 60000) return;
+  const limit = sparePrefetchLimit();
+  if (!streamsOn() || !canPrefetchSpare() || limit <= 0 || !lib.likes.length || Date.now() - spareAt < 60000) return;
   spareAt = Date.now();
   const cur = new Set(queue.items.slice(Math.max(0, queue.index - 3), queue.index + 4).map((t) => String(t.id)));
   for (let i = spares.length - 1; i >= 0; i--) if (cur.has(String(spares[i].t.id)) || !peekStream(spares[i].key)) spares.splice(i, 1);
   const pool = lib.likes.filter((t) => !cur.has(String(t.id)) && !t.auId && !spares.some((x) => x.t.id === t.id));
-  for (let n = spares.length; n < 3 && pool.length; n++) {
+  for (let n = spares.length; n < limit && pool.length; n++) {
     const t = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
     const add = (k) => { if (k) resolveStream(k, t).then((u) => { if (u && u.length && !spares.some((x) => x.t.id === t.id)) spares.push({ t, key: k }); }); };
     const k = keyOf(t);

@@ -1,51 +1,56 @@
 // Поиск видео на YouTube для трека и загрузка IFrame Player API.
 import { YOUTUBE_API_KEY } from './config.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
+import { mirrorLimit, mirrorDelayMs, leanNetworkMode, isAndroidApp, recordNetworkLatency } from './android-network.js';
 
 // Полные треки ищем без ключа и без дневного лимита: через сервер MKW (Worker) и открытые зеркала YouTube.
 // Ключ YouTube Data API — запасной путь, если всё остальное недоступно.
 export const youtubeEnabled = () => true;
 const WK = () => String(RECOGNIZE_URL || '').replace(/\/$/, '');
 const MIRRORS = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de', 'https://yewtu.be', 'https://invidious.f5.si', 'https://iv.melmac.space', 'https://inv.tux.pizza'];
-async function getJ(url, ms = 6000, signal) {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(), ms);
-  const abort = () => c.abort();
-  if (signal) {
-    if (signal.aborted) c.abort();
-    else signal.addEventListener('abort', abort, { once: true });
-  }
-  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); }
-  finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', abort); }
+async function getJ(url, ms = 8000, signal) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  const abort = () => c.abort(); const started = performance.now();
+  if (signal) { if (signal.aborted) c.abort(); else signal.addEventListener('abort', abort, { once: true }); }
+  try {
+    const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(String(r.status));
+    const data = await r.json(); recordNetworkLatency(performance.now() - started); return data;
+  } catch (e) {
+    if (!signal || !signal.aborted) recordNetworkLatency(ms);
+    throw e;
+  } finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', abort); }
 }
-// Сначала даём Worker короткую фору. Если маршрут через VPN медленный,
-// зеркала стартуют следом, а проигравшие запросы отменяются.
+// Сервер MKW и небольшая группа зеркал работают с коротким разносом.
+// При медленном VPN не ждём полный тайм-аут сервера, но не опрашиваем все зеркала сразу.
 async function searchFree(q) {
-  const workerAbort = new AbortController();
-  const mirrorAbort = new AbortController();
+  const controller = new AbortController();
+  let timer = null;
   const tasks = [];
-  if (WK()) {
-    tasks.push(getJ(`${WK()}/ytsearch?q=${encodeURIComponent(q)}`, 4200, workerAbort.signal).then((j) => {
-      const it = (j.items || []).filter((x) => x.id);
-      if (!it.length) throw new Error('пусто');
-      return it;
-    }));
-  }
-  tasks.push(new Promise((resolve) => setTimeout(resolve, WK() ? 360 : 0)).then(() => searchMirrors(q, mirrorAbort.signal)));
+  if (WK()) tasks.push(getJ(WK() + '/ytsearch?q=' + encodeURIComponent(q), 4200, controller.signal).then((j) => {
+    const items = (j.items || []).filter((x) => x.id);
+    if (!items.length) throw new Error('пусто');
+    return items;
+  }));
+  const mirrors = new Promise((resolve, reject) => {
+    const delay = WK() ? mirrorDelayMs() : 0;
+    timer = setTimeout(() => searchMirrors(q, controller.signal).then((items) => {
+      if (items.length) resolve(items); else reject(new Error('зеркала пусты'));
+    }, reject), delay);
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  });
+  tasks.push(mirrors);
   try { return await Promise.any(tasks); }
   catch { return []; }
-  finally { workerAbort.abort(); mirrorAbort.abort(); }
+  finally { clearTimeout(timer); controller.abort(); }
 }
 async function searchMirrors(q, signal) {
-  const tries = [];
-  for (const m of MIRRORS.slice(0, 3)) {
-    tries.push(getJ(`${m}/api/v1/search?q=${encodeURIComponent(q)}&type=video&fields=videoId,title,author,lengthSeconds`, 5500, signal).then((j) => {
-      const it = (Array.isArray(j) ? j : []).filter((x) => x.videoId).map((x) => ({ id: x.videoId, title: x.title || '', channel: x.author || '', dur: Number(x.lengthSeconds) || 0 }));
-      if (!it.length) throw new Error('пусто'); return it;
-    }));
-  }
-  return Promise.any(tries);
+  const tries = MIRRORS.slice(0, mirrorLimit()).map((m) => getJ(m + '/api/v1/search?q=' + encodeURIComponent(q) + '&type=video&fields=videoId,title,author,lengthSeconds', 5600, signal).then((j) => {
+    const items = (Array.isArray(j) ? j : []).filter((x) => x.videoId).map((x) => ({ id: x.videoId, title: x.title || '', channel: x.author || '', dur: Number(x.lengthSeconds) || 0 }));
+    if (!items.length) throw new Error('пусто'); return items;
+  }));
+  return Promise.any(tries).catch(() => []);
 }
+
 function pickFree(items, track) {
   const want = Number(track.duration) || 0, tl = String(track.title || '').toLowerCase(), al = String(track.artist || '').toLowerCase().split(/[,&]/)[0].trim();
   const score = (it, idx) => {
@@ -138,17 +143,10 @@ export async function findYouTubeId(track) {
 }
 
 export async function prefetchYouTubeIds(tracks) {
-  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-  const type = String(c && c.effectiveType || '');
-  const down = Number(c && c.downlink) || 0;
-  const rtt = Number(c && c.rtt) || 0;
-  const slow = Boolean(c && c.saveData) || /slow-2g|2g/.test(type) || (down > 0 && down < 1.5) || rtt > 800;
-  const androidApp = /MKWApp\//.test(navigator.userAgent);
-  const medium = type === '3g' || (down > 0 && down < 4) || rtt > 350 || (androidApp && (!c || (!type && !down && !rtt)));
-  const limit = slow ? 1 : medium ? 2 : 6;
-  const batch = slow ? 1 : 2;
-  const todo = (tracks || []).filter((track) => track && track.id && track.title && track.artist && !track.ytId && !peekYouTubeId(track)).slice(0, limit);
-  // На медленной мобильной сети готовим только ближайший трек, а не шесть лишних поисков.
+  const limited = isAndroidApp() && leanNetworkMode();
+  const todo = (tracks || []).filter((track) => track && track.id && track.title && track.artist && !track.ytId && !peekYouTubeId(track))
+    .slice(0, limited ? 2 : isAndroidApp() ? 4 : 6);
+  const batch = limited ? 1 : 2;
   for (let i = 0; i < todo.length; i += batch) {
     await Promise.allSettled(todo.slice(i, i + batch).map(findYouTubeId));
   }

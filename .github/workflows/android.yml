@@ -14,7 +14,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, 'apk/**']
+    branches: [main, 'apk/**', 'android/**']
     paths: ['android/**', 'src/**', 'scripts/build.sh', '.github/workflows/android.yml']
   workflow_dispatch:
 
@@ -46,7 +46,7 @@ jobs:
       - name: Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Версия
         id: ver
@@ -178,16 +178,19 @@ jobs:
           if [ "${{ steps.ver.outputs.name }}" = "2.1.0" ]; then
             cat >> dist/notes.md <<'RELEASE_NOTES'
 
-          **MKW Android 2.1 — оптимизация сети и производительности**
-          - Поиск показывает первые готовые результаты, не ожидая остальные музыкальные источники.
-          - Прямой поиск iTunes и резервный прокси MKW запускаются с коротким интервалом; проигравшие запросы отменяются.
+          **MKW Android 2.1 — глубокая оптимизация**
+          - Android сначала показывает сохранённую оболочку, а свежую страницу загружает в фоне; повторный запуск меньше зависит от задержек VPN.
+          - Результаты поиска появляются по мере ответа источников, не дожидаясь самого медленного каталога.
+          - Прямой iTunes и резервный прокси MKW запускаются параллельно; проигравшие запросы отменяются.
           - YouTube-поиск быстрее переходит к резервным источникам, а предварительный поиск сокращается на медленной мобильной сети.
-          - Для слабого соединения выбирается более подходящий битрейт аудио; на быстрой сети сохраняется высокое качество.
-          - Число одновременных запросов для получения аудиопотока ограничено двумя последовательными волнами вместо десятка одновременных обращений.
-          - Обновлён Firebase JS SDK до 13.5.1; Firestore использует автоматическое определение необходимости long-polling.
-          - Обновлён AndroidX WebKit до 1.18.0 и добавлен безопасный preconnect к основным сервисам.
-          - В настройках появился отдельный экран «MKW Android» с проверкой сети/VPN, памяти, экрана, нагрева и энергосбережения.
-          - Не запрашивается глобальное исключение из оптимизации батареи при первом запуске; Wi-Fi lock используется только при подключении через Wi-Fi.
+          - Для слабого соединения автоматически выбирается подходящий битрейт; на быстрой сети сохраняется высокое качество.
+          - Поиск и получение аудиопотока используют ограниченные группы источников вместо десятков одновременных запросов.
+          - На мобильной сети сокращаются число регионов поиска, параллельность зеркал и предзагрузка треков; медленный VPN учитывается по реальной задержке ответов.
+          - Обновлён Firebase JS SDK до 13.5.1 и Android Messaging SDK; Firestore автоматически выбирает long-polling, когда это нужно сети.
+          - Обновлён AndroidX WebKit до 1.18.0; WebView запускается заранее и прогревает соединения с основными сервисами.
+          - Отдельная панель MKW Android показывает сеть/VPN, ОЗУ, хранилище, нагрев, экран и энергосбережение.
+          - FCM-токен не запрашивается заново при каждом перезапуске страницы; Wi-Fi lock удерживается только при физическом Wi-Fi, не на мобильной сети.
+          - APK ждёт публикации соответствующего веб-бандла, чтобы не отдавать старый интерфейс.
           RELEASE_NOTES
           fi
           if [ "${{ steps.ver.outputs.name }}" = "2.0.0" ]; then
@@ -224,6 +227,22 @@ jobs:
             dist/MKW-Music.apk
             dist/MKW-Music.apk.sha256
           retention-days: 30
+
+      - name: Дождаться публикации веб-версии для APK
+        if: github.ref == 'refs/heads/main'
+        run: |
+          WANT=$(node -e "console.log(require('./android/app/src/main/assets/site/version.json').v)")
+          echo "Ожидаем веб-бандл $WANT"
+          for i in $(seq 1 90); do
+            LIVE=$(curl -fsS "https://mkwmusic.ru/version.json?t=$(date +%s)" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).v||'')}catch(e){process.exit(1)}})" 2>/dev/null || true)
+            if [ "$LIVE" = "$WANT" ]; then
+              echo "Веб-бандл $LIVE уже опубликован; APK и сайт синхронизированы."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Веб-бандл $WANT ещё не опубликован. APK не выкладываем, чтобы приложение не получило старый интерфейс."
+          exit 1
 
       - name: Выложить в релиз android-beta
         if: github.ref == 'refs/heads/main'
@@ -291,3 +310,22 @@ jobs:
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Проверка в эмуляторе (служебный релиз)" \
             --notes "Скриншоты и логи автоматической проверки приложения. Не для установки."
+
+  min-api:
+    name: Android 7.0 (API 24) compatibility
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-apk
+          path: dl
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash android/ci/min-api.sh dl/app-debug.apk
