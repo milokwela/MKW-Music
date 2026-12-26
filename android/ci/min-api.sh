@@ -25,9 +25,9 @@ if printf '%s\n' "$LOG" | grep -A12 -B2 'FATAL EXCEPTION' | grep -q "$PKG"; then
   exit 1
 fi
 if printf '%s\n' "$LOG" | grep -q 'MKWWebViewStartup.*WebView startup failed'; then
-  echo "Async WebView warm-up failed; checking the normal WebView fallback."
-  printf '%s\n' "$LOG" | grep -A10 -B3 'MKWWebViewStartup' || true
-  printf '\n- Async WebView warm-up: fallback path used; Activity/UI checks below determine compatibility.\n' >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "Async WebView startup failed on API 24"
+  printf '%s\n' "$LOG" | grep -A10 -B3 'MKWWebViewStartup'
+  exit 1
 fi
 
 adb shell uiautomator dump /sdcard/mkw-window.xml >/dev/null 2>&1 || true

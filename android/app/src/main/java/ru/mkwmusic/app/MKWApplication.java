@@ -47,7 +47,7 @@ public final class MKWApplication extends Application {
                         }
                         @Override public void onError(WebViewStartupException error) {
                             executor.shutdown();
-                            Log.e(TAG, "WebView startup failed; Activity will try the normal WebView path", error);
+                            Log.e(TAG, "WebView startup failed; no further WebView calls will be attempted", error);
                             finishStartup(-1, error);
                         }
                     });

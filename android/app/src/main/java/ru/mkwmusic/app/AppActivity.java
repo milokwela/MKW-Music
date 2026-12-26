@@ -136,12 +136,9 @@ public class AppActivity extends Activity {
         MKWApplication.whenWebViewReady(new MKWApplication.Callback() {
             @Override public void onReady() { initWebView(savedInstanceState); }
             @Override public void onError(Throwable error) {
-                Log.w(TAG, "Async WebView warm-up failed; retrying normal initialization", error);
-                try { initWebView(savedInstanceState); }
-                catch (Throwable fallbackError) {
-                    fallbackError.addSuppressed(error);
-                    showWebViewStartupError(fallbackError);
-                }
+                // AndroidX сообщает об ошибке только при реальном сбое инициализации Chromium.
+                // После такого callback повторно создавать WebView небезопасно.
+                showWebViewStartupError(error);
             }
         });
     }
