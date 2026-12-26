@@ -209,16 +209,17 @@ function qualityLine() {
 function openQuality() {
   const cur = qualityMode();
   const d = device();
+  const androidApp = /MKWApp\//.test(navigator.userAgent);
   const opt = (id, title, desc) => h('button', { class: `sheet-item q-opt${cur === id ? ' on' : ''}`, type: 'button', onclick: () => { setQualityMode(id); closeSheet(); syncControls(); toast(id === 'auto' ? 'Качество подбирается автоматически' : `Качество графики: ${title}`); } },
     h('span', { class: 'q-dot' }), h('span', { class: 'q-txt' }, h('b', { text: title }), h('small', { text: desc })));
   const box = h('div', { class: 'q-list' },
-    opt('auto', 'Авто (рекомендуется)', 'Приложение следит за плавностью и нагревом и само убавляет эффекты, если телефон не успевает'),
+    opt('auto', androidApp ? 'Умная оптимизация' : 'Авто (рекомендуется)', 'Приложение следит за плавностью, нагревом, зарядом и памятью и автоматически подстраивает эффекты'),
     opt('3', 'Максимум', 'Все эффекты: стекло, свечение, снег. Для мощных телефонов'),
     opt('2', 'Сбалансированно', 'Стекло только у меню и мини-плеера, меньше украшений'),
     opt('1', 'Лёгкий', 'Без размытия и украшений, переходы остаются. Меньше нагрев и расход батареи'),
     opt('0', 'Экономия', 'Без анимаций вовсе — для самых слабых телефонов'),
-    d && d.ram ? h('p', { class: 'q-dev', text: `Этот телефон: память ${Math.round((d.ram || 0) / 1024 * 10) / 10} ГБ, ядер ${d.cores || '?'}, экран ${d.hz || 60} Гц` }) : null);
-  openSheet('Качество графики', box);
+    d && d.ram ? h('p', { class: 'q-dev', text: `Телефон: ОЗУ ${(d.ram / 1024).toFixed(1)} ГБ${d.free ? `, свободно ${(d.free / 1024).toFixed(1)} ГБ` : ''}, ${d.cores || '?'} ядер, экран ${d.hz || 60} Гц${d.wv ? `, WebView ${d.wv}` : ''}${d.saver ? ' · энергосбережение включено' : ''}${d.thermal >= 2 ? ' · есть нагрев' : ''}` }) : null);
+  openSheet(androidApp ? 'Оптимизация Android 2.0' : 'Качество графики', box);
 }
 
 function syncControls() {
@@ -1165,7 +1166,7 @@ export function buildProfile(nick) {
         h('div', { class: 'vpn-note' }, h('span', { class: 'set-ic' }, mi('shield')), h('div', {}, h('b', { text: 'Нет звука или обложек из России?' }), h('small', { text: 'Провайдеры блокируют часть музыкальных серверов. Включите любой VPN, и всё заработает.' })))),
       group('Устройство',
         window.mkwDesktop?.isDesktop ? row('Настройки Windows', 'Системный остров, горячие клавиши, трей и обновления ПК', chev(), () => window.mkwDesktop.openSettings(), 'monitor') : null,
-        refs.qrow = row('Качество графики', qualityLine(), chev(), openQuality, 'rocket'),
+        refs.qrow = row(/MKWApp\//.test(navigator.userAgent) ? 'Оптимизация Android 2.0' : 'Качество графики', qualityLine(), chev(), openQuality, 'rocket'),
         row('Жесты (бета)', 'Управление рукой через камеру, взмах ладонью — сменить трек', refs.gest, null, 'hand-open'),
         row('Уведомления', 'Звонки, сообщения и заявки в друзья — уведомлением на телефон и компьютер, даже когда MKW закрыт', refs.notify, null, 'bell'),
         row('Рингтон звонка', (() => { const r = getRingtone(); return r ? `${r.artist} — ${r.title}. Нажмите, чтобы вернуть гудки` : 'Гудки. Любую песню: меню трека (⋮) → «Поставить на звонок»'; })(), chev(), () => { if (getRingtone()) { clearRingtone(); setTimeout(() => { const t = refs.tab; refs.tab = ''; buildProfile(curNick); setTab(t || 'set'); }, 200); } else toast('Откройте меню любой песни (⋮) → «Поставить на звонок»'); }, 'bell'),

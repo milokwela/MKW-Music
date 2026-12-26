@@ -18,12 +18,15 @@ import java.util.Map;
  * один раз сохраняются в память приложения. Неизменные файлы (с версией в адресе) потом берутся отсюда — так ещё и быстрее.
  */
 final class ShellCache {
+    private static final int MAX_FILES = 28;
+    private static final long MAX_BYTES = 64L * 1024 * 1024;
     private final File dir;
 
     ShellCache(Context c) {
         dir = new File(c.getFilesDir(), "shell");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
+        trim();
     }
 
     private static String key(String url) {
@@ -41,10 +44,14 @@ final class ShellCache {
     WebResourceResponse immutable(String url, String type) {
         File f = new File(dir, key(url));
         try {
+            boolean downloaded = false;
             if (!f.exists() || f.length() == 0) {
                 if (!get(url, f)) return null;
-                trim();
+                downloaded = true;
+            } else {
+                f.setLastModified(System.currentTimeMillis());
             }
+            if (downloaded) trim();
             Map<String, String> h = new HashMap<>();
             h.put("Access-Control-Allow-Origin", "*");
             h.put("Cache-Control", "public, max-age=31536000, immutable");
@@ -94,12 +101,21 @@ final class ShellCache {
         }
     }
 
-    /** Старые версии кода не копим: держим не больше 40 файлов, самые давние удаляем. */
+    /** Ограничиваем кэш по числу файлов и размеру; самые старые ресурсы удаляются первыми. */
     private void trim() {
         File[] fs = dir.listFiles((d, n) -> !n.equals("index.html") && !n.endsWith(".part"));
-        if (fs == null || fs.length <= 40) return;
+        if (fs == null) return;
+        long total = 0;
+        for (File f : fs) total += Math.max(0, f.length());
         java.util.Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-        for (int i = 0; i < fs.length - 40; i++) { //noinspection ResultOfMethodCallIgnored
-            fs[i].delete(); }
+        int count = fs.length;
+        for (File f : fs) {
+            if (count <= MAX_FILES && total <= MAX_BYTES) break;
+            long size = Math.max(0, f.length());
+            if (f.delete()) {
+                count--;
+                total -= size;
+            }
+        }
     }
 }

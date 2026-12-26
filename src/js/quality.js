@@ -68,10 +68,15 @@ function learned() {
 
 function compute() {
   const mode = qualityMode();
-  if (mode !== 'auto') return thermal >= 3 ? Math.min(Number(mode), 1) : Number(mode);
+  if (mode !== 'auto') {
+    let selected = Number(mode);
+    if (saver || memLow || thermal >= 3) selected = Math.min(selected, 1);
+    else if (thermal >= 2) selected = Math.min(selected, 2);
+    return selected;
+  }
   let l = Math.min(baseLevel(), learned());
   if (saver) l = Math.min(l, 1);
-  if (memLow) l = Math.min(l, 2);
+  if (memLow) l = Math.min(l, 1);
   if (thermal >= 3) l = Math.min(l, 1); else if (thermal >= 2) l = Math.min(l, 2);
   return l;
 }
@@ -190,7 +195,14 @@ function probe() {
 
 export function initQuality() {
   const d = device();
-  if (d) { thermal = Number(d.thermal) || 0; saver = Boolean(d.saver); qStats.thMax = thermal; qStats.saver = saver; }
+  if (d) {
+    thermal = Number(d.thermal) || 0;
+    saver = Boolean(d.saver);
+    memLow = Boolean(d.lowMem) || (Number(d.free) > 0 && Number(d.free) < 320);
+    qStats.thMax = thermal;
+    qStats.saver = saver;
+    if (memLow) qStats.memLow += 1;
+  }
   // раньше «режим для слабых устройств» включался сам на телефонах с 4 ядрами — теперь это делает «Авто», и мягче
   if (get('mkw.lowpower') !== null) {
     if (get('mkw.lowpower') === '1' && get(MODE) === null && get(CAP) === null) put(CAP, JSON.stringify({ v: 1, at: Date.now() }));
@@ -229,7 +241,7 @@ export function qualityInfo() {
   if (qualityMode() === 'auto') {
     if (saver) why = 'включено энергосбережение';
     else if (thermal >= 2) why = 'телефон нагрелся';
-    else if (memLow && baseLevel() > 2 && learned() > 2) why = 'мало свободной памяти';
+    else if (memLow) why = 'мало свободной памяти';
     else if (learned() < baseLevel()) why = 'подстроено под плавность';
   }
   return { level, name: names[level] || '', why, auto: qualityMode() === 'auto' };

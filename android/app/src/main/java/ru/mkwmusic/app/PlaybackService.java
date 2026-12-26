@@ -147,9 +147,11 @@ public class PlaybackService extends Service {
         title = nt;
         artist = a == null ? "" : a;
         playing = p;
+        AppActivity.holdVisible(p);
         String art = artUrl == null ? "" : artUrl;
         if (!art.equals(coverUrl)) {
             coverUrl = art;
+            if (cover != null && !cover.isRecycled()) cover.recycle();
             cover = null;
             fetchCover(art);
         }
@@ -184,9 +186,12 @@ public class PlaybackService extends Service {
             handler.removeCallbacks(this);
             if (instance != PlaybackService.this || !playing) return;
             android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-            if ((pm == null || pm.isInteractive()) && WidgetKit.anyWithProgress(PlaybackService.this)) {
+            boolean interactive = pm == null || pm.isInteractive();
+            if (interactive && WidgetKit.anyWithProgress(PlaybackService.this)) {
                 WidgetKit.tick(PlaybackService.this);
-                handler.postDelayed(this, 1000);
+                // На домашнем экране не обновляем виджет каждую секунду: 5 с достаточно,
+                // пока MKW не открыт. Внутри приложения оставляем точную секундную полосу.
+                handler.postDelayed(this, AppActivity.visible ? 1000 : 5000);
             } else {
                 handler.postDelayed(this, 5000);
             }
@@ -287,30 +292,52 @@ public class PlaybackService extends Service {
     private void fetchCover(final String url) {
         if (!url.startsWith("https://")) return;
         new Thread(() -> {
+            HttpURLConnection c = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(8000);
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(6000);
                 c.setReadTimeout(8000);
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() != 200) return;
+                ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
                 try (InputStream in = c.getInputStream()) {
                     byte[] buf = new byte[8192];
                     int n;
                     while ((n = in.read(buf)) > 0) {
                         out.write(buf, 0, n);
-                        if (out.size() > 3 * 1024 * 1024) return;
+                        if (out.size() > 2 * 1024 * 1024) return;
                     }
                 }
-                Bitmap raw = BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size());
+                byte[] bytes = out.toByteArray();
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return;
+                int sample = 1;
+                while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2;
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
                 if (raw == null) return;
-                final Bitmap bmp = Bitmap.createScaledBitmap(raw, 256, 256, true);
+                float scale = Math.min(1f, 256f / Math.max(raw.getWidth(), raw.getHeight()));
+                int w = Math.max(1, Math.round(raw.getWidth() * scale));
+                int h = Math.max(1, Math.round(raw.getHeight() * scale));
+                final Bitmap bmp = (w == raw.getWidth() && h == raw.getHeight())
+                        ? raw : Bitmap.createScaledBitmap(raw, w, h, true);
+                if (bmp != raw) raw.recycle();
                 handler.post(() -> {
                     if (instance == this && url.equals(coverUrl)) {
+                        if (cover != null && cover != bmp && !cover.isRecycled()) cover.recycle();
                         cover = bmp;
                         refresh();
+                    } else if (!bmp.isRecycled()) {
+                        bmp.recycle();
                     }
                 });
             } catch (Exception ignored) {
-                // обложка не загрузилась — остаётся без неё
+                // Обложка не загрузилась — продолжаем без неё.
+            } finally {
+                if (c != null) c.disconnect();
             }
         }).start();
     }
@@ -327,7 +354,7 @@ public class PlaybackService extends Service {
                 if (wifi == null) {
                     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
                     if (wm != null) {
-                        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "mkw:play");
+                        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "mkw:play");
                         wifi.setReferenceCounted(false);
                     }
                 }
