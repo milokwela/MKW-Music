@@ -80,7 +80,7 @@ async function fromWorker(vid, t, signal) {
   if (vid) {
     // Для уже найденного YouTube ID используем быстрый endpoint /yt.
     // /bg дополнительно ищет Deezer, SoundCloud и Audius и может ждать их тайм-ауты.
-    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}`, 7000, signal);
+    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}&quality=${networkBudget()}`, 9500, signal);
     if (j) j.src = 'mirror';
   } else {
     const q = new URLSearchParams({ yt: '', artist: (t && t.artist) || '', title: (t && t.title) || '', dur: String(Math.round((t && t.duration) || 0)) });
