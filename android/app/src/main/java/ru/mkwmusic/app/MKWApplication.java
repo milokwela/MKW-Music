@@ -13,7 +13,7 @@ import androidx.webkit.WebViewStartupException;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Подготавливает Chromium/WebView в фоне до первого создания WebView в Activity. */
@@ -32,7 +32,7 @@ public final class MKWApplication extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
-        Executor executor = Executors.newSingleThreadExecutor(r -> {
+        ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
             Thread thread = new Thread(r, "MKW-WebView-Startup");
             thread.setPriority(Thread.NORM_PRIORITY);
             return thread;
@@ -42,17 +42,21 @@ public final class MKWApplication extends Application {
             WebViewCompat.startUpWebView(getApplicationContext(), config,
                     new WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException>() {
                         @Override public void onResult(WebViewStartUpResult result) {
+                            executor.shutdown();
                             finishStartup(1, null);
                         }
                         @Override public void onError(WebViewStartupException error) {
-                            Log.e(TAG, "WebView startup failed", error);
+                            executor.shutdown();
+                            Log.e(TAG, "WebView startup failed; Activity will try the normal WebView path", error);
                             finishStartup(-1, error);
                         }
                     });
         } catch (UnsupportedOperationException e) {
+            executor.shutdown();
             Log.w(TAG, "Async WebView startup unavailable; using platform startup", e);
             finishStartup(1, null);
         } catch (Throwable e) {
+            executor.shutdown();
             Log.e(TAG, "Cannot schedule WebView startup", e);
             finishStartup(-1, e);
         }

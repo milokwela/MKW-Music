@@ -97,6 +97,10 @@ final class DeviceProfile {
                 }
             }
             boolean metered = cm != null && cm.isActiveNetworkMetered();
+            boolean dataSaver = false;
+            if (cm != null && Build.VERSION.SDK_INT >= 24) {
+                dataSaver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
+            }
             if (wifi && !mobile) metered = false;
             if (mobile && !wifi) metered = true;
             String base = wifi ? "Wi-Fi" : mobile ? "мобильная сеть" : ethernet ? "Ethernet" : "сеть";
@@ -106,6 +110,7 @@ final class DeviceProfile {
             out.put("mobile", mobile);
             out.put("ethernet", ethernet);
             out.put("metered", metered);
+            out.put("dataSaver", dataSaver);
             out.put("validated", validated);
             out.put("downKbps", down);
             out.put("upKbps", up);

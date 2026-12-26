@@ -135,7 +135,14 @@ public class AppActivity extends Activity {
         // пользователь сразу видит нативную заставку, а главный поток не ждёт холодный Chromium.
         MKWApplication.whenWebViewReady(new MKWApplication.Callback() {
             @Override public void onReady() { initWebView(savedInstanceState); }
-            @Override public void onError(Throwable error) { showWebViewStartupError(error); }
+            @Override public void onError(Throwable error) {
+                Log.w(TAG, "Async WebView warm-up failed; retrying normal initialization", error);
+                try { initWebView(savedInstanceState); }
+                catch (Throwable fallbackError) {
+                    fallbackError.addSuppressed(error);
+                    showWebViewStartupError(fallbackError);
+                }
+            }
         });
     }
 
@@ -1174,17 +1181,17 @@ public class AppActivity extends Activity {
         if (root != null) root.postDelayed(this::checkUpdate, 3000);
     }
 
-    /** Один раз после установки 2.1.0 показываем заметку о системе MKW Android. */
+    /** Один раз после установки 2.2.0 показываем заметку о системе MKW Android. */
     private void maybeShowVersionWelcome() {
-        if (!"2.1.0".equals(versionName())) return;
-        final String key = "welcome_shown_2_1_0";
+        if (!"2.2.0".equals(versionName())) return;
+        final String key = "welcome_shown_2_2_0";
         if (prefs().getBoolean(key, false) || root == null) return;
         root.postDelayed(() -> {
             if (isFinishing() || setupShowing || !pageReady || prefs().getBoolean(key, false)) return;
             prefs().edit().putBoolean(key, true).apply();
             new AlertDialog.Builder(AppActivity.this)
-                    .setTitle("Вышло MKW Music 2.1.0")
-                    .setMessage("MKW Android: переработаны запуск, поиск музыки и подключение к сети. Приложение быстрее показывает сохранённый экран, экономнее использует мобильный интернет и адаптирует графику к памяти, нагреву и возможностям телефона.")
+                    .setTitle("Вышло MKW Music 2.2.0")
+                    .setMessage("MKW Android 2.2: исправлены зависания резервного поиска и получения аудиопотока, ускорено переключение между источниками. Поиск учитывает реальную задержку VPN, мобильную сеть и Wi-Fi. Умнее расходуются ОЗУ, трафик и заряд, а переходы подстраиваются под возможности телефона.")
                     .setPositiveButton("Понятно", null)
                     .show();
         }, 2200);
@@ -1418,6 +1425,7 @@ public class AppActivity extends Activity {
         if (level == TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_RUNNING_LOW) {
             runJs("window.__mkwPerf&&window.__mkwPerf({mem:" + level + "})");
         }
+        if (level >= TRIM_MEMORY_RUNNING_LOW) PlaybackService.trimMemory(level);
     }
 
     // ---------- окно ----------

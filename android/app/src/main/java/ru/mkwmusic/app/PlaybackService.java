@@ -161,6 +161,17 @@ public class PlaybackService extends Service {
         refresh();
     }
 
+    /** Освобождаем крупную обложку, когда Android сообщает о реальном дефиците памяти. */
+    static void trimMemory(int level) {
+        PlaybackService s = instance;
+        if (s == null || level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return;
+        if (s.cover != null && !s.cover.isRecycled()) {
+            s.cover.recycle();
+            s.cover = null;
+            s.refresh();
+        }
+    }
+
     static boolean alive() { return instance != null; }
     /** Музыка сейчас играет (служба запущена и не на паузе). */
     static boolean playingNow() { PlaybackService s = instance; return s != null && s.playing; }
