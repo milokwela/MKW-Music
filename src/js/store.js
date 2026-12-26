@@ -4,7 +4,7 @@ import { countPlay } from './tplays.js';
 import { db } from './firebase.js';
 import {
   collection, doc, setDoc, deleteDoc, addDoc, updateDoc, onSnapshot, query, orderBy, limit, increment,
-} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { pickTrack } from './utils.js';
 
 const MAX_PLAYLIST = 300;

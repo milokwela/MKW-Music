@@ -3,7 +3,7 @@
 // а отправляет уведомление наш Cloudflare Worker — подписки он читает от имени отправителя,
 // поэтому получить их могут только взаимные друзья.
 import { db, auth, app } from './firebase.js';
-import { doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 
 const W = () => String(RECOGNIZE_URL || '').replace(/\/$/, '');

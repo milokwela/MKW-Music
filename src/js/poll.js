@@ -1,7 +1,7 @@
 // «О MKW»: обращение к слушателям (бета) и опрос «какое обновление следующее».
 // Голос хранится в polls/{id}/votes/{uid} — один голос на человека, можно передумать.
 import { db } from './firebase.js';
-import { getDocs, collection } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { getDocs, collection } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, openSheet, closeSheet, isSheetOpen } from './ui.js';
 import { countryCode } from './geo.js';
 import { mi } from './icons2.js';

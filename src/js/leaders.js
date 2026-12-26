@@ -1,6 +1,6 @@
 // Рейтинг слушателей: у каждого публичная карточка leaders/{uid} (ник, часы, статус, значки, маленькое фото).
 import { db, auth } from './firebase.js';
-import { doc, getDoc, setDoc, deleteDoc, collection, query, orderBy, limit, getDocs, where, getCountFromServer, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, setDoc, deleteDoc, collection, query, orderBy, limit, getDocs, where, getCountFromServer, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { srvNow, offlineStamp, onlineStamp } from './clock.js';
 
 const KEY = 'mkw.leaders.hide';

@@ -1,7 +1,7 @@
 // Значок Contributor: выдаёт и забирает только создатель (Настройки → «Значок Contributor»).
 // contrib/{uid} = { nick, on, at }. Получили — праздничное окно, забрали — грустный котик.
 import { db, auth } from './firebase.js';
-import { doc, setDoc, collection, onSnapshot, limit, query } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc, collection, onSnapshot, limit, query } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet } from './ui.js';
 import { mi } from './icons2.js';
 import { srvNow } from './clock.js';

@@ -6,7 +6,7 @@
 import { h, toast } from './ui.js';
 import { mi } from './icons2.js';
 import { db } from './firebase.js';
-import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as player from './player.js';
 
 export const CIRCLE_TXT = '🎥 Видеосообщение';

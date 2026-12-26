@@ -198,7 +198,10 @@ export function initQuality() {
   if (d) {
     thermal = Number(d.thermal) || 0;
     saver = Boolean(d.saver);
-    memLow = Boolean(d.lowMem) || (Number(d.free) > 0 && Number(d.free) < 320);
+    const totalRam = Number(d.ram) || 0;
+    const freeRam = Number(d.free) || 0;
+    const lowMemoryThreshold = totalRam > 0 && totalRam <= 3072 ? 480 : totalRam > 0 && totalRam <= 4096 ? 400 : 320;
+    memLow = Boolean(d.lowMem) || (freeRam > 0 && freeRam < lowMemoryThreshold);
     qStats.thMax = thermal;
     qStats.saver = saver;
     if (memLow) qStats.memLow += 1;

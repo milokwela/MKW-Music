@@ -1,7 +1,7 @@
 // Ежедневные задания: три задания в день. Выполнили все три — выбираете любой эмодзи или стикер MKW
 // и ставите его рядом с ником (видят все: в профиле, в топе, в чатах). Каждый день — ещё один в коллекцию.
 import { db } from './firebase.js';
-import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as store from './store.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
 import { mi } from './icons2.js';

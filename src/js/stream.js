@@ -25,32 +25,50 @@ export const streamsOn = () => { if (!inApp) return false; try { const v = local
 export function setStreams(v) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* ignore */ } }
 export const peekStream = (vid) => done.get(vid) || null;
 
-async function getJson(url, ms) {
+async function getJson(url, ms, signal) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  const abort = () => c.abort();
+  if (signal) { if (signal.aborted) c.abort(); else signal.addEventListener('abort', abort, { once: true }); }
   try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); }
-  finally { clearTimeout(t); }
+  finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', abort); }
+}
+
+function networkBudget() {
+  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const type = String(c && c.effectiveType || '');
+  const down = Number(c && c.downlink) || 0;
+  const rtt = Number(c && c.rtt) || 0;
+  const androidApp = /MKWApp\//.test(navigator.userAgent);
+  if (androidApp && (!c || (!type && !down && !rtt))) return 'medium';
+  if (c && c.saveData || /slow-2g|2g/.test(type) || (down > 0 && down < 1.5) || rtt > 800) return 'low';
+  if (type === '3g' || (down > 0 && down < 4) || rtt > 350) return 'medium';
+  return 'high';
 }
 
 // Сначала m4a (играет везде, включая iPhone), потом opus/webm; внутри — по битрейту
 // В приложении и в Chrome играет и opus — он на YouTube звучит лучше (≈160 кбит/с против ≈128 у m4a), поэтому там берём самый качественный поток.
 const opusOk = (() => { try { const ua = navigator.userAgent || ''; if (/iPhone|iPad|iPod/.test(ua) || (/Safari/.test(ua) && !/Chrome|Chromium|Android/.test(ua))) return false; return new Audio().canPlayType('audio/webm; codecs="opus"') !== ''; } catch { return false; } })();
 function rank(list) {
-  const score = (f) => (opusOk
-    ? (Number(f.bitrate) || 0) * (/opus|webm/.test(f.type) ? 1.3 : 1)
-    : (/mp4|m4a/.test(f.type) ? 1e7 : 0) + (Number(f.bitrate) || 0));
+  const budget = networkBudget();
+  const target = budget === 'low' ? 72000 : budget === 'medium' ? 120000 : (opusOk ? 160000 : 128000);
+  const score = (f) => {
+    const bitrate = Number(f.bitrate) || 0;
+    const codec = opusOk ? /opus|webm/.test(f.type) : /mp4|m4a/.test(f.type);
+    return -Math.abs((bitrate || target) - target) + (codec ? 24000 : -24000);
+  };
   return list.sort((a, b) => score(b) - score(a)).map((f) => f.url);
 }
 
-async function fromInvidious(inst, vid) {
-  const j = await getJson(`${inst}/api/v1/videos/${vid}?local=true&fields=adaptiveFormats`, 7000);
+async function fromInvidious(inst, vid, signal) {
+  const j = await getJson(`${inst}/api/v1/videos/${vid}?local=true&fields=adaptiveFormats`, 5500, signal);
   const fm = (j.adaptiveFormats || []).filter((f) => String(f.type || '').startsWith('audio/') && f.url)
     .map((f) => ({ type: f.type, bitrate: f.bitrate, url: f.url.startsWith('http') ? f.url : `${inst}${f.url}` }));
   if (!fm.length) throw new Error('нет звука');
   return { urls: rank(fm), src: inst, label: 'зеркало YouTube', id: `yt${vid}` };
 }
 
-async function fromPiped(api, vid) {
-  const j = await getJson(`${api}/streams/${vid}`, 7000);
+async function fromPiped(api, vid, signal) {
+  const j = await getJson(`${api}/streams/${vid}`, 5500, signal);
   const fm = (j.audioStreams || []).filter((f) => f.url).map((f) => ({ type: f.mimeType || '', bitrate: f.bitrate, url: f.url }));
   if (!fm.length) throw new Error('нет звука');
   return { urls: rank(fm), src: api, label: 'зеркало YouTube', id: `yt${vid}` };
@@ -58,14 +76,17 @@ async function fromPiped(api, vid) {
 
 const W = () => RECOGNIZE_URL.replace(/\/$/, '');
 // Worker ищет сразу везде: YouTube напрямую, SoundCloud, зеркала. Старый Worker без /bg — пробуем /yt.
-async function fromWorker(vid, t) {
+async function fromWorker(vid, t, signal) {
   if (!RECOGNIZE_URL) throw new Error('нет Worker');
-  const q = new URLSearchParams({ yt: vid || '', artist: (t && t.artist) || '', title: (t && t.title) || '', dur: String(Math.round((t && t.duration) || 0)) });
   let j = null;
-  try { j = await getJson(`${W()}/bg?${q}`, 17000); } catch (e) {
-    if (!vid) throw e;
-    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}`, 12000);
+  if (vid) {
+    // Для уже найденного YouTube ID используем быстрый endpoint /yt.
+    // /bg дополнительно ищет Deezer, SoundCloud и Audius и может ждать их тайм-ауты.
+    j = await getJson(`${W()}/yt?id=${encodeURIComponent(vid)}&quality=${networkBudget()}`, 9500, signal);
     if (j) j.src = 'mirror';
+  } else {
+    const q = new URLSearchParams({ yt: '', artist: (t && t.artist) || '', title: (t && t.title) || '', dur: String(Math.round((t && t.duration) || 0)) });
+    j = await getJson(`${W()}/bg?${q}`, 8500, signal);
   }
   if (!j || !Array.isArray(j.urls) || !j.urls.length) throw new Error('пусто');
   // новый Worker отдаёт несколько кандидатов с уверенностью; убираем те, что вы пометили «не та песня»
@@ -74,7 +95,15 @@ async function fromWorker(vid, t) {
   if (!cands.length) throw new Error('все варианты отклонены');
   const urls = [];
   // ссылки YouTube внутри варианта: лучший по качеству поток первым (itag 251 — opus 160, 140 — m4a 128, 250/249 — opus пониже)
-  const itagRank = (u) => { const m = /[?&]itag=(\d+)/.exec(u); const t = m ? m[1] : ''; return opusOk ? ({ 251: 4, 140: 3, 250: 2, 249: 1 }[t] || 0) : ({ 140: 4, 251: 1 }[t] || 0); };
+  const budget = networkBudget();
+  const itagRank = (u) => {
+    const m = /[?&]itag=(\d+)/.exec(u);
+    const tag = m ? m[1] : '';
+    if (!opusOk) return ({ 140: 4, 251: 1, 250: 0, 249: 0 }[tag] || 0);
+    if (budget === 'low') return ({ 250: 4, 249: 3, 140: 2, 251: 1 }[tag] || 0);
+    if (budget === 'medium') return ({ 140: 4, 250: 3, 251: 2, 249: 1 }[tag] || 0);
+    return ({ 251: 4, 140: 3, 250: 2, 249: 1 }[tag] || 0);
+  };
   for (const c of cands) {
     const list = [...c.urls].map((u, i) => ({ u, i })).sort((a, b) => (itagRank(b.u) - itagRank(a.u)) || (a.i - b.i)).map((x) => x.u);
     for (const u of list) { urls.push(u); meta.set(u, { src: c.src, label: c.label || '', id: c.id }); }
@@ -99,14 +128,39 @@ export function markWrong(tid, vid, url) {
 
 // Список ссылок на звук (лучшая первой) или null. Повторные вызовы для одного видео не делают новых запросов.
 export const streamSource = new Map(); // id видео → откуда звук (youtube / soundcloud / mirror)
+async function firstAvailable(tasks) {
+  const ctl = new AbortController();
+  try { return await Promise.any(tasks.map((task) => task(ctl.signal))); }
+  finally { ctl.abort(); }
+}
+
 export function resolveStream(vid, t, force) {
   if (!vid || (!streamsOn() && !force)) return Promise.resolve(null);
   if (done.has(vid)) return Promise.resolve(done.get(vid));
   if (memo.has(vid)) return memo.get(vid);
-  const inv = [...INV].sort((a, b) => (b === lastOk) - (a === lastOk) || Math.random() - 0.5);
-  const isYt = /^[\w-]{11}$/.test(vid); // «sc:…» — трека нет на YouTube, ищем по названию (SoundCloud)
-  const tries = [fromWorker(isYt ? vid : '', t), ...(isYt ? [...inv.slice(0, 7).map((i) => fromInvidious(i, vid)), ...PIPED.map((p) => fromPiped(p, vid))] : [])];
-  const p = Promise.any(tries).then((r) => {
+  const inv = [...INV].sort((a, b) => (b === lastOk) - (a === lastOk));
+  const piped = [...PIPED].sort((a, b) => (b === lastOk) - (a === lastOk));
+  const isYt = /^[\w-]{11}$/.test(vid);
+  const lookup = async () => {
+    const first = [(signal) => fromWorker(isYt ? vid : '', t, signal)];
+    if (isYt) {
+      first.push((signal) => fromInvidious(inv[0], vid, signal));
+      first.push((signal) => fromInvidious(inv[1], vid, signal));
+      first.push((signal) => fromPiped(piped[0], vid, signal));
+    }
+    try {
+      return await firstAvailable(first);
+    } catch (firstError) {
+      if (!isYt) throw firstError;
+      // Резервная волна запускается только если первая не нашла поток. Не создаём 12 запросов сразу.
+      const second = [
+        ...inv.slice(2, 5).map((host) => (signal) => fromInvidious(host, vid, signal)),
+        ...piped.slice(1, 3).map((host) => (signal) => fromPiped(host, vid, signal)),
+      ];
+      return firstAvailable(second);
+    }
+  };
+  const p = lookup().then((r) => {
     if (!r.worker) for (const u of r.urls) meta.set(u, { src: 'mirror', label: r.label || 'зеркало YouTube', id: r.id || `yt${vid}` });
     done.set(vid, r.urls);
     streamSource.set(vid, /^https?:/.test(r.src) ? 'mirror' : r.src);

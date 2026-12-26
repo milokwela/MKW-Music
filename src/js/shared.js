@@ -1,7 +1,7 @@
 // Общие плейлисты: один плейлист на переписку (с другом или группой), пополняют все участники.
 // shared/{id переписки}: { members, owner, name, tracks: [...], at }
 import { db } from './firebase.js';
-import { doc, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot, query, collection, where, limit } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot, query, collection, where, limit } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { pickTrack } from './utils.js';
 import { me } from './friends.js';
 import { srvNow } from './clock.js';

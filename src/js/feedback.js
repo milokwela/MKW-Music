@@ -5,7 +5,7 @@
 // Порядок записи: сначала отзыв с пометкой up:true («загружается»), потом куски, потом up:false —
 // так создатель видит даже недогруженное сообщение и может его удалить вместе с кусками.
 import { db, auth } from './firebase.js';
-import { doc, setDoc, updateDoc, collection } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc, updateDoc, collection } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet, isSheetOpen } from './ui.js';
 import { mi } from './icons2.js';
 import { appVersion } from './apk.js';
@@ -14,7 +14,7 @@ import { device, quality, qualityMode } from './quality.js';
 import { pushTo, myNick } from './push.js';
 import { OWNER_UID } from './auth.js';
 
-export const RATE_VER = '2.0'; // отдельная оценка Android-оптимизации 2.0
+export const RATE_VER = '2.1'; // отдельная оценка системы MKW Android 2.1
 const PART = 900000;            // символов base64 в одном куске
 const MAX_VIDEO = 20 * 1024 * 1024;
 const MAX_ATT = 4;
@@ -235,7 +235,7 @@ export function openRate() {
 /** Карточка в «О MKW». */
 export function feedbackCard() {
   const rateSub = h('small');
-  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Стало ли плавнее после 2.0? Оцените от 0 до 10'; };
+  const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Стало ли быстрее и плавнее после MKW Android 2.1? Оцените от 0 до 10'; };
   syncRate();
   window.addEventListener('mkw-rated', syncRate);
   const item = (ic, title, sub, fn) => h('button', { type: 'button', class: 'fb-item', onclick: fn },
@@ -247,7 +247,7 @@ export function feedbackCard() {
 }
 
 // Один раз после обновления: окно «Теперь можно написать разработчику» с теми же двумя пунктами, что и в «О MKW».
-const INTRO = 'mkw.fb.intro.1';
+const INTRO = 'mkw.fb.intro.2';
 export function initFeedbackIntro() {
   if (get(INTRO)) return;
   let tries = 0;
@@ -259,7 +259,7 @@ export function initFeedbackIntro() {
     }
     put(INTRO, '1');
     openSheet('Пишите разработчику', h('div', { class: 'fbi-box' },
-      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить оптимизацию 2.0. Всё приходит напрямую разработчику, он читает каждое сообщение.' }),
+      h('p', { text: 'Теперь прямо из MKW можно сообщить об ошибке — с описанием, скриншотом или записью экрана — и оценить MKW Android 2.1. Всё приходит напрямую разработчику, он читает каждое сообщение.' }),
       feedbackCard(),
       h('p', { class: 'fb-note', text: 'Найти это потом: Профиль → меню → О MKW.' }),
       h('button', { class: 'btn tonal block', type: 'button', text: 'Позже', onclick: closeSheet })));

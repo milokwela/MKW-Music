@@ -1,7 +1,7 @@
 // Сколько раз трек включили на MKW в этом месяце: общий счётчик на всех слушателей (tplays/{месяц}_{трек}).
 // Если правила Firestore для счётчика ещё не опубликованы, запись и чтение тихо не срабатывают — строка просто не показывается.
 import { db, auth } from './firebase.js';
-import { doc, getDoc, setDoc, increment } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, setDoc, increment } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { srvNow } from './clock.js';
 
 const month = () => new Date(srvNow()).toISOString().slice(0, 7);

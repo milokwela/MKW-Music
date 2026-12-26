@@ -3,7 +3,7 @@
 //   Оценки — оценки оптимизации 0–10, среднее и разброс;
 //   Статистика — анонимные данные о работе MKW на разных телефонах за 7 дней (telemetry.js).
 import { db, auth } from './firebase.js';
-import { doc, getDoc, getDocs, collection, query, where, orderBy, limit, getCountFromServer, writeBatch } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, getDoc, getDocs, collection, query, where, orderBy, limit, getCountFromServer, writeBatch } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
 import { mi } from './icons2.js';
 import { openImage } from './viewer.js';

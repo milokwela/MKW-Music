@@ -3,7 +3,7 @@
 //  • кто переключил трек, поставил паузу или перемотал — тот и записывает новое состояние;
 //  • остальные подстраиваются: включают тот же трек и встают на ту же секунду (по общему времени сервера).
 import { db } from './firebase.js';
-import { doc, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import { doc, setDoc, updateDoc, deleteDoc, getDoc, onSnapshot, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import * as player from './player.js';
 import { srvNow } from './clock.js';
 import { me } from './friends.js';

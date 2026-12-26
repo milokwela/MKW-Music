@@ -9,8 +9,11 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Google-hosted Maven Central mirror avoids transient 429 responses from repo.maven.apache.org.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
     }
 }
+// Android 2.1.0: keep dependency resolution resilient to Maven Central throttling.
 rootProject.name = 'MKW-Music'
 include ':app'

@@ -149,45 +149,41 @@ async function run(term, explicit = false) {
   $('#search-recs').replaceChildren();
   renderMore('');
   status.replaceChildren(skeleton(6));
+  results = [];
+  renderResults();
 
-  // При явном поиске (Enter) сразу ищем и на YouTube: у этих треков видео уже известно, они стартуют мгновенно.
   const mode = getSourceMode();
   const useItunes = mode === 'all' || mode === 'itunes';
-  const useAudius = false; // Audius убран из поиска (1.6): им почти не пользовались
+  const useAudius = false;
   const wantYt = youtubeEnabled() && (mode === 'youtube' ? true : (mode === 'all' && explicit && autoYouTube()));
-  if (mode === 'youtube' && !explicit) { status.replaceChildren(); results = []; renderResults(); status.textContent = 'Нажмите Enter, чтобы искать на YouTube'; return; }
+  if (mode === 'youtube' && !explicit) { status.replaceChildren(); status.textContent = 'Нажмите Enter, чтобы искать на YouTube'; return; }
+
   let ytError = '';
-  const ytPromise = wantYt ? searchYouTube(q).catch((e) => { ytError = String(e.message || e); return []; }) : Promise.resolve([]);
-
-  const auPromise = (audiusEnabled() && useAudius) ? searchAudius(q, controller.signal).catch(() => []) : Promise.resolve([]);
-  let found = [];
   let failed = false;
-  try {
-    found = useItunes ? await searchTracks(q, controller.signal) : [];
-  } catch (e) {
-    if (e.name === 'AbortError' || mine !== seq) return;
-    console.error(e);
-    failed = true;
-  }
-  if (mine !== seq) return;
-  results = found;
-  renderResults();
-  status.replaceChildren();
-
-  {
-    const au = await auPromise;
-    if (mine !== seq) return;
-    if (au.length) { const have = new Set(results.map((t) => t.id)); results = [...results, ...au.filter((t) => !have.has(t.id))]; renderResults(); }
-  }
-
-  if (wantYt) {
-    const ytFound = await ytPromise;
-    if (mine !== seq) return;
+  const merge = (items) => {
+    if (mine !== seq || !Array.isArray(items) || !items.length) return;
     const have = new Set(results.map((t) => t.id));
-    results = [...results, ...ytFound.filter((t) => !have.has(t.id))];
+    const added = items.filter((t) => !have.has(t.id));
+    if (!added.length) return;
+    results = [...results, ...added];
+    status.replaceChildren();
     renderResults();
-  }
+  };
 
+  // Результаты рисуются сразу по мере ответа источников. Медленный каталог Apple
+  // больше не блокирует уже найденные YouTube-треки (и наоборот).
+  const itunesPromise = useItunes ? searchTracks(q, controller.signal).then((items) => { merge(items); return items; }).catch((e) => {
+    if (e.name === 'AbortError' || mine !== seq) return [];
+    console.error(e); failed = true; return [];
+  }) : Promise.resolve([]);
+  const ytPromise = wantYt ? searchYouTube(q).then((items) => { merge(items); return items; }).catch((e) => {
+    ytError = String(e.message || e); return [];
+  }) : Promise.resolve([]);
+  const auPromise = (audiusEnabled() && useAudius) ? searchAudius(q, controller.signal).then((items) => { merge(items); return items; }).catch(() => []) : Promise.resolve([]);
+
+  await Promise.all([itunesPromise, ytPromise, auPromise]);
+  if (mine !== seq) return;
+  status.replaceChildren();
   if (ytError && !results.length) status.textContent = ytError.includes('Лимит') ? 'Лимит YouTube на сегодня закончился (сбросится вечером). Выберите другой источник в Профиле' : 'YouTube не ответил';
   else if (ytError) toast(ytError.includes('Лимит') ? 'Лимит YouTube закончился: показаны остальные источники' : 'YouTube не ответил');
   if (!results.length && !ytError) {
@@ -202,7 +198,7 @@ async function run(term, explicit = false) {
 export function initSearch() {
   const input = $('#search-input');
   const clear = $('#search-clear');
-  const live = debounce(() => run(input.value), 450);
+  const live = debounce(() => run(input.value), /MKWApp\//.test(navigator.userAgent) ? 260 : 360);
   input.addEventListener('input', () => { clear.hidden = !input.value; syncWave(); live(); });
   $('#search-form').addEventListener('submit', (e) => { e.preventDefault(); live.cancel(); run(input.value, true); input.blur(); });
   initShazam((term) => { input.value = term; clear.hidden = false; run(term, true); });

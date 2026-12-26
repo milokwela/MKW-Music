@@ -43,7 +43,7 @@ export function mapItunes(r) {
   };
 }
 
-async function timedJson(url, signal, ms = 6500) {
+async function timedJson(url, signal, ms = 4200) {
   const c = new AbortController();
   const timer = setTimeout(() => c.abort(), ms);
   const abort = () => c.abort();
@@ -61,15 +61,30 @@ async function timedJson(url, signal, ms = 6500) {
   }
 }
 
-// Сначала прямое соединение, при сетевой ошибке — тот же запрос через Worker MKW.
-// Это помогает на сетях, где VPN/оператор блокирует iTunes или его CDN.
+// На слабом VPN не ждём долгий тайм-аут Apple: прямой маршрут и Worker MKW
+// запускаются почти одновременно. Победивший запрос отменяет проигравший.
 async function itunesJson(url, signal) {
+  const direct = new AbortController();
+  const proxy = new AbortController();
+  const abortBoth = () => { direct.abort(); proxy.abort(); };
+  if (signal) {
+    if (signal.aborted) abortBoth();
+    else signal.addEventListener('abort', abortBoth, { once: true });
+  }
+  const tasks = [timedJson(url, direct.signal, 3800)];
+  if (worker()) {
+    tasks.push(new Promise((resolve, reject) => {
+      const delay = setTimeout(() => {
+        timedJson(`${worker()}/proxy?u=${encodeURIComponent(url)}`, proxy.signal, 5000).then(resolve, reject);
+      }, 220);
+      proxy.signal.addEventListener('abort', () => { clearTimeout(delay); reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+    }));
+  }
   try {
-    return await timedJson(url, signal, 6500);
-  } catch (e) {
-    if (signal && signal.aborted) throw e;
-    if (!worker()) throw e;
-    return timedJson(`${worker()}/proxy?u=${encodeURIComponent(url)}`, signal, 5500);
+    return await Promise.any(tasks);
+  } finally {
+    abortBoth();
+    if (signal) signal.removeEventListener('abort', abortBoth);
   }
 }
 
@@ -84,23 +99,35 @@ function unpackItunes(data) {
 }
 
 async function fetchTracksFresh(q, signal) {
-  const countries = (ITUNES_COUNTRIES || []).slice(0, 4);
+  const own = new AbortController();
+  const abort = () => own.abort();
+  if (signal) {
+    if (signal.aborted) own.abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  }
+  const countries = (ITUNES_COUNTRIES || []).slice(0, 3);
   const tries = countries.map(async (country) => {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=30&country=${country}`;
-    const out = unpackItunes(await itunesJson(url, signal));
+    const out = unpackItunes(await itunesJson(url, own.signal));
     if (!out.length) throw new Error(`iTunes ${country}: пусто`);
     return out;
   });
   try {
-    return await Promise.any(tries);
-  } catch (e) {
-    if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
-    const out = await searchDeezer(q, signal).catch((err) => {
-      if (err && err.name === 'AbortError') throw err;
-      return [];
-    });
-    if (out.length) return out;
-    throw e;
+    try {
+      // Первый успешный регион выигрывает; остальные запросы сразу отменяются.
+      return await Promise.any(tries);
+    } catch (e) {
+      if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
+      const out = await searchDeezer(q, signal).catch((err) => {
+        if (err && err.name === 'AbortError') throw err;
+        return [];
+      });
+      if (out.length) return out;
+      throw e;
+    }
+  } finally {
+    own.abort();
+    if (signal) signal.removeEventListener('abort', abort);
   }
 }
 function refreshSearchCache(q) {

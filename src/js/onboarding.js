@@ -3,7 +3,7 @@
 import { db, auth } from './firebase.js';
 import {
   doc, getDoc, setDoc, addDoc, collection, getDocs, query, orderBy, limit
-} from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, openSheet, closeSheet, toast, isSheetOpen } from './ui.js';
 
 const OWNER_UID = 'IqBq9kGF1oZG4Iz0m6LU1nSyx5H2';

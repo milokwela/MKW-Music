@@ -129,6 +129,7 @@ public class AppActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         configure(web);
+        preconnectNetwork(web);
         installBridge();
         interceptLocalImages();
 
@@ -323,6 +324,25 @@ public class AppActivity extends Activity {
     }
 
     // ---------- WebView ----------
+
+    /** Warm up critical origins without creating a second WebView profile or touching cookies. */
+    private void preconnectNetwork(WebView view) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+                    || !WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) return;
+            androidx.webkit.Profile profile = WebViewCompat.getProfile(view);
+            for (String origin : new String[] {
+                    "https://www.gstatic.com",
+                    "https://firestore.googleapis.com",
+                    "https://mkw-recognize.milokwela.workers.dev",
+                    "https://itunes.apple.com"
+            }) {
+                try { profile.preconnect(origin); } catch (Exception ignored) { }
+            }
+        } catch (Throwable e) {
+            Log.d(TAG, "network preconnect unavailable", e);
+        }
+    }
 
     private void configure(WebView view) {
         WebSettings s = view.getSettings();
@@ -935,13 +955,14 @@ public class AppActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Настроим MKW Music")
                 .setMessage("Чтобы музыка играла при выключенном экране, а сообщения и звонки не пропадали, "
-                        + "разрешите:\n\n• уведомления\n• работу без ограничений по батарее\n\n"
-                        + "Камера и микрофон спросят отдельно — когда вы включите жесты, голос или распознавание песни.")
+                        + "разрешите уведомления. Фоновая музыка работает через системную медиаслужбу Android. "
+                        + "Мы не просим отключать системную оптимизацию батареи для всего приложения. "
+                        + "Камера и микрофон спросят отдельно — только когда вы включите жесты, голос или распознавание песни.")
                 .setCancelable(false)
                 .setPositiveButton("Продолжить", (d, w) -> {
                     p.edit().putBoolean("setup_done", true).apply();
                     setupShowing = false;
-                    requestNotifications(this::askBattery);
+                    requestNotifications(() -> { /* глобальное исключение из оптимизации батареи не требуется по умолчанию */ });
                 })
                 .setNegativeButton("Позже", (d, w) -> {
                     p.edit().putBoolean("setup_done", true).apply();
