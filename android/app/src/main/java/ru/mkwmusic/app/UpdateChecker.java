@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /** Спрашивает у GitHub, не вышла ли версия новее установленной (читает «Версия приложения: X» из описания релиза). */
 final class UpdateChecker {
-    static final String APK_URL = "https://github.com/milokwela/MKW-Music/releases/latest/download/MKW-Music.apk";
+    static final String APK_URL = "https://github.com/milokwela/MKW-Music/releases/download/android-beta/MKW-Music.apk";
     private static final String API = "https://api.github.com/repos/milokwela/MKW-Music/releases/tags/android-beta";
     private static final Pattern VER = Pattern.compile("Версия приложения: ([0-9]+(?:\\.[0-9]+)*)");
 
