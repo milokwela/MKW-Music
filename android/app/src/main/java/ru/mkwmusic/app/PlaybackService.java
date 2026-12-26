@@ -357,20 +357,9 @@ public class PlaybackService extends Service {
                 try {
                     android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
                     if (cm != null) {
-                        // При VPN activeNetwork указывает на виртуальный интерфейс.
-                        // Ищем физический Wi-Fi среди underlying/all networks, чтобы не потерять его wake lock.
-                        android.net.Network active = cm.getActiveNetwork();
-                        android.net.NetworkCapabilities activeCaps = active == null ? null : cm.getNetworkCapabilities(active);
-                        if (android.os.Build.VERSION.SDK_INT >= 31 && activeCaps != null
-                                && activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
-                            java.util.List<android.net.Network> under = activeCaps.getUnderlyingNetworks();
-                            if (under != null) for (android.net.Network n : under) {
-                                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
-                                if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                        && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) { onWifi = true; break; }
-                            }
-                        }
-                        if (!onWifi) for (android.net.Network n : cm.getAllNetworks()) {
+                        // При VPN activeNetwork может быть виртуальным интерфейсом.
+                        // Проверяем все доступные сети и находим физический Wi-Fi под VPN, если Android его показывает.
+                        for (android.net.Network n : cm.getAllNetworks()) {
                             android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
                             if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
                                     && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) { onWifi = true; break; }
