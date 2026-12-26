@@ -40,6 +40,8 @@ final class DeviceProfile {
             int cores = Runtime.getRuntime().availableProcessors();
             int khz = maxCpuKhz(cores);
             o.put("ram", ramMb);
+            o.put("free", mi.availMem / (1024L * 1024L));
+            o.put("lowMem", mi.lowMemory);
             o.put("lowRam", lowRam);
             o.put("cores", cores);
             o.put("khz", khz);

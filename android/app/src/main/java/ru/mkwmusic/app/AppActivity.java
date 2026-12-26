@@ -144,44 +144,62 @@ public class AppActivity extends Activity {
 
     // ---------- заставка (только в приложении) ----------
 
-    private WebView splash;
+    // Нативная заставка: не создаём второй WebView/Chromium-процесс только ради логотипа.
+    private View splash;
     private final Handler splashHandler = new Handler(android.os.Looper.getMainLooper());
 
-    /** Заставка MKW: лого, «MKW Music», «created by MiloKwel». 3 секунды, нажатие пропускает. Пока она идёт, сайт уже грузится под ней. */
-    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void showSplash() {
-        String html;
-        try (InputStream in = getAssets().open("splash.html")) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            html = out.toString("UTF-8");
-        } catch (Exception e) {
-            return; // нет файла — без заставки
-        }
-        splash = new WebView(this);
-        splash.setBackgroundColor(Color.BLACK);
-        WebSettings s = splash.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        splash.setVerticalScrollBarEnabled(false);
-        splash.setHorizontalScrollBarEnabled(false);
-        splash.addJavascriptInterface(new Object() {
-            @android.webkit.JavascriptInterface
-            public void skip() { splashHandler.post(AppActivity.this::hideSplash); }
-        }, "MKWSplash");
-        splash.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; } // никуда не переходит
-        });
-        root.addView(splash, new FrameLayout.LayoutParams(
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(Color.BLACK);
+        android.widget.LinearLayout center = new android.widget.LinearLayout(this);
+        center.setOrientation(android.widget.LinearLayout.VERTICAL);
+        center.setGravity(android.view.Gravity.CENTER);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int logoSize = (int) (148 * getResources().getDisplayMetrics().density);
+        center.addView(logo, new android.widget.LinearLayout.LayoutParams(logoSize, logoSize));
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("MKW MUSIC");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(22);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        title.setLetterSpacing(0.22f);
+        title.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams titleLp =
+                new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = (int) (18 * getResources().getDisplayMetrics().density);
+        center.addView(title, titleLp);
+        android.widget.TextView by = new android.widget.TextView(this);
+        by.setText("created by MiloKwel");
+        by.setTextColor(0x99FFFFFF);
+        by.setTextSize(12);
+        by.setLetterSpacing(0.12f);
+        by.setGravity(android.view.Gravity.CENTER);
+        android.widget.FrameLayout.LayoutParams byLp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        byLp.bottomMargin = (int) (42 * getResources().getDisplayMetrics().density);
+        overlay.addView(center, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER));
+        overlay.addView(by, byLp);
+        overlay.setOnClickListener(v -> hideSplash());
+        root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        splash.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null);
+        splash = overlay;
+        logo.setAlpha(0f);
+        logo.setScaleX(0.88f);
+        logo.setScaleY(0.88f);
+        logo.setRotation(-14f);
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setStartDelay(40).setDuration(620).start();
+        title.setAlpha(0f);
+        title.setTranslationY(8f);
+        title.animate().alpha(1f).translationY(0f).setStartDelay(360).setDuration(420).start();
+        by.setAlpha(0f);
+        by.animate().alpha(1f).setStartDelay(650).setDuration(380).start();
         splashStart = android.os.SystemClock.uptimeMillis();
         splashHandler.postDelayed(this::maybeHideSplash, 1600);
-        splashHandler.postDelayed(this::hideSplash, 12000); // страховка, если сайт долго грузится
+        splashHandler.postDelayed(this::hideSplash, 12000);
     }
 
     private long splashStart;
@@ -207,7 +225,9 @@ public class AppActivity extends Activity {
     private long prefetchAt;
     private void prefetchSite() {
         long now = System.currentTimeMillis();
-        if (now - prefetchAt < 10 * 60 * 1000) return;
+        // Предварительная загрузка не тратит мобильный трафик и не запускается в фоне/энергосбережении.
+        if (!visible || !offline().unmetered() || DeviceProfile.powerSave(this)) return;
+        if (now - prefetchAt < 6L * 60 * 60 * 1000) return;
         prefetchAt = now;
         new Thread(() -> {
             try {
@@ -280,15 +300,11 @@ public class AppActivity extends Activity {
     private void toastShort(String t) { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show(); }
 
     private void hideSplash() {
-        final WebView v = splash;
+        final View v = splash;
         if (v == null) return;
         splash = null;
         splashHandler.removeCallbacksAndMessages(null);
-        if (web != null) web.evaluateJavascript("(function(){var e=document.getElementById('splash');if(e)e.remove();})()", null);
-        v.animate().alpha(0f).setDuration(300).withEndAction(() -> {
-            root.removeView(v);
-            v.destroy();
-        }).start();
+        v.animate().alpha(0f).setDuration(220).withEndAction(() -> root.removeView(v)).start();
     }
 
     /** Пока работает служба музыки, страница не узнаёт, что приложение свёрнуто (см. BgWebView). */
@@ -297,6 +313,12 @@ public class AppActivity extends Activity {
         if (m == null) return;
         m.runOnUiThread(() -> {
             if (m.web instanceof BgWebView) ((BgWebView) m.web).setHold(on);
+            // Повышенный приоритет нужен только пока реально играет музыка.
+            if (Build.VERSION.SDK_INT >= 26 && m.web != null) {
+                m.web.setRendererPriorityPolicy(
+                        on ? WebView.RENDERER_PRIORITY_IMPORTANT : WebView.RENDERER_PRIORITY_BOUND,
+                        !on);
+            }
         });
     }
 
@@ -327,8 +349,9 @@ public class AppActivity extends Activity {
                 androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, false);
             }
         } catch (Throwable ignored) { /* старый WebView — настройки нет */ }
-        // Рендерер страницы остаётся «важным» и в фоне — иначе Android усыпляет музыку при выключенном экране
-        if (Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        // В обычном режиме WebView может уступить память системе. PlaybackService поднимет
+        // приоритет рендерера только на время фонового воспроизведения.
+        if (Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true);
 
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -352,6 +375,7 @@ public class AppActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 pageReady = isOurs(url == null ? null : Uri.parse(url));
                 if (pageReady && refreshWebCacheForVersion(v)) return;
+                if (pageReady) maybeShowVersionWelcome();
                 if (pageReady && !offlineShown && offline().online()) shell().saveIndex(SITE_ROOT);
                 if (pageReady) v.postDelayed(AppActivity.this::prefetchSite, 20000);
                 // токен уведомлений устройства — страница сохранит его в аккаунте, и звонки дойдут даже до закрытого MKW
@@ -1053,7 +1077,6 @@ public class AppActivity extends Activity {
         super.onStop();
         visible = false;
         unwatchPerf();
-        prefetchSite();
         runJs("window.__mkwFg=false;window.dispatchEvent(new Event('mkw-fg'))");
         // после звонка приложение не должно оставаться поверх экрана блокировки
         try { if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false); } catch (Exception ignored) { /* не критично */ }
@@ -1095,6 +1118,22 @@ public class AppActivity extends Activity {
         Notifier.cancelCalls(this);
         showForced();
         if (root != null) root.postDelayed(this::checkUpdate, 3000);
+    }
+
+    /** Один раз после установки 2.0.0 показываем заметку об Android-оптимизации. */
+    private void maybeShowVersionWelcome() {
+        if (!"2.0.0".equals(versionName())) return;
+        final String key = "welcome_shown_2_0_0";
+        if (prefs().getBoolean(key, false) || root == null) return;
+        root.postDelayed(() -> {
+            if (isFinishing() || setupShowing || !pageReady || prefs().getBoolean(key, false)) return;
+            prefs().edit().putBoolean(key, true).apply();
+            new AlertDialog.Builder(AppActivity.this)
+                    .setTitle("Вышло MKW Music 2.0.0")
+                    .setMessage("Исправлены ошибки и обновлена оптимизация Android. Приложение стало отзывчивее: меньше лишней работы в фоне, бережнее расходуются память, интернет и заряд. Графика автоматически подстраивается под возможности телефона.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+        }, 2200);
     }
 
     private void checkUpdate() {
