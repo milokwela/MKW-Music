@@ -111,6 +111,9 @@ export function initBoost() {
   document.addEventListener('animationstart', (event) => {
     const el = event.target;
     if (!io || !el || el.nodeType !== 1 || watched.has(el)) return;
+    let hasInfinite = false;
+    try { hasInfinite = el.getAnimations().some((a) => a.playState === 'running' && infinite(a)); } catch { return; }
+    if (!hasInfinite) return;
     watched.add(el);
     io.observe(el);
   }, true);
