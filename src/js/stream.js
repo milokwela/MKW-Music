@@ -38,6 +38,8 @@ function networkBudget() {
   const type = String(c && c.effectiveType || '');
   const down = Number(c && c.downlink) || 0;
   const rtt = Number(c && c.rtt) || 0;
+  const androidApp = /MKWApp\//.test(navigator.userAgent);
+  if (androidApp && (!c || (!type && !down && !rtt))) return 'medium';
   if (c && c.saveData || /slow-2g|2g/.test(type) || (down > 0 && down < 1.5) || rtt > 800) return 'low';
   if (type === '3g' || (down > 0 && down < 4) || rtt > 350) return 'medium';
   return 'high';
