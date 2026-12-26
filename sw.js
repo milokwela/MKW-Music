@@ -1,6 +1,6 @@
 // Service Worker MKW Music: приложение открывается мгновенно и даже без сети.
 // HTML — сначала из сети (чтобы обновления приходили сразу), файлы с ?v= — из кэша (они не меняются).
-const CACHE = 'mkw-v0.56.1';
+const CACHE = 'mkw-v0.56.3';
 // Android app uses stale-while-revalidate for the document shell: cached UI appears first,
 // while the fresh HTML is fetched in the background. Browser/PWA keeps network-first.
 const ANDROID_APP = /MKWApp\//.test((self.navigator && self.navigator.userAgent) || '');
