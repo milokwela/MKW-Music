@@ -47,8 +47,8 @@ final class Updater {
     boolean running() { return running; }
 
     /**
-     * silent=true — загрузка запускается автоматически на немеренной сети.
-     * При готовности сразу пробуем установить; если приложение свернули — продолжаем при возврате.
+     * silent=true — автоматическая загрузка без окна прогресса на немеренной сети.
+     * После нажатия «Обновить» загрузка с индикатором тоже сразу переходит к установке.
      */
     void start(final String version, final boolean silent, final boolean forced) {
         if (running) {
@@ -59,8 +59,7 @@ final class Updater {
         pendingForced = forced;
         File f = ApkProvider.file(act);
         if (fresh(f, version)) {
-            if (silent) installWhenVisible(version, forced);
-            else askInstall(version, forced);
+            installWhenVisible(version, forced);
             return;
         }
         running = true;
@@ -78,8 +77,7 @@ final class Updater {
                 }
                 if (act.isFinishing()) return;
                 if (done) {
-                    if (silent) installWhenVisible(version, forced);
-                    else askInstall(version, forced);
+                    installWhenVisible(version, forced);
                 } else if (!silent) {
                     fail(version, forced);
                 } else {
@@ -195,23 +193,6 @@ final class Updater {
                 .setCancelable(!forced)
                 .setPositiveButton("Ещё раз", (d, w) -> start(version, false, forced))
                 .setNegativeButton(forced ? null : "Позже", null)
-                .show();
-    }
-
-    private void askInstall(String version, boolean forced) {
-        if (act.isFinishing()) return;
-        pendingVersion = version;
-        pendingForced = forced;
-        new AlertDialog.Builder(act)
-                .setTitle("Обновление " + version + " готово")
-                .setMessage(forced
-                        ? "Это обязательное обновление. Нажмите «Установить»: Android завершит установку сам или покажет системное подтверждение. Вход, лайки и музыка сохранятся."
-                        : "Обновление скачано. MKW установит его автоматически, если Android разрешит; иначе появится системное подтверждение. Вход, лайки и музыка сохранятся.")
-                .setCancelable(!forced)
-                .setPositiveButton("Установить", (d, w) -> install(version, forced))
-                .setNegativeButton(forced ? null : "Нет, остаться", (d, w) ->
-                        act.getSharedPreferences("mkw", android.content.Context.MODE_PRIVATE)
-                                .edit().putString("upd_skip_ver", version).apply())
                 .show();
     }
 
