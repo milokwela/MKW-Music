@@ -143,7 +143,8 @@ export async function prefetchYouTubeIds(tracks) {
   const down = Number(c && c.downlink) || 0;
   const rtt = Number(c && c.rtt) || 0;
   const slow = Boolean(c && c.saveData) || /slow-2g|2g/.test(type) || (down > 0 && down < 1.5) || rtt > 800;
-  const medium = type === '3g' || (down > 0 && down < 4) || rtt > 350;
+  const androidApp = /MKWApp\//.test(navigator.userAgent);
+  const medium = type === '3g' || (down > 0 && down < 4) || rtt > 350 || (androidApp && (!c || (!type && !down && !rtt)));
   const limit = slow ? 1 : medium ? 2 : 6;
   const batch = slow ? 1 : 2;
   const todo = (tracks || []).filter((track) => track && track.id && track.title && track.artist && !track.ytId && !peekYouTubeId(track)).slice(0, limit);
