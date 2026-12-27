@@ -8,6 +8,10 @@ cd "$ROOT/src"
 rm -rf "$D" && mkdir -p "$D"
 cp css/*.css js/*.js assets/*.png assets/*.jpg assets/*.svg assets/*.webp manifest.webmanifest firestore.rules $D/
 cp "$ROOT/src/mkw-newyear.js" "$D/mkw-newyear.js"
+# Search-engine landing page and sitemap are part of the published site.
+mkdir -p "$D/news"
+cp "$ROOT/src/news/novogodnee-obnovlenie-2026.html" "$D/news/novogodnee-obnovlenie-2026.html"
+cp "$ROOT/src/sitemap.xml" "$D/sitemap.xml"
 sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g" > $D/index.html
 cd $D
 sed -i 's#assets/##g' manifest.webmanifest *.js
