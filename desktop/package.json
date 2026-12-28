@@ -69,7 +69,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "MKW Music",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
       "menuCategory": "MKW Music",
       "uninstallDisplayName": "MKW Music",
       "installerIcon": "icon.ico",
@@ -78,7 +77,9 @@
       "installerLanguages": [
         "ru_RU"
       ],
-      "displayLanguageSelector": false
+      "displayLanguageSelector": false,
+      "include": "installer.nsh",
+      "packElevateHelper": false
     }
   }
 }
