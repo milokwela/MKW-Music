@@ -253,9 +253,9 @@ function showMainWindow() {
 }
 
 function islandDimensions() {
-  if (desktopSettings.islandSize === 'compact') return { width: 340, height: 70 };
-  if (desktopSettings.islandSize === 'wide') return { width: 500, height: 82 };
-  return { width: 420, height: 76 };
+  if (desktopSettings.islandSize === 'compact') return { width: 370, height: 78 };
+  if (desktopSettings.islandSize === 'wide') return { width: 560, height: 96 };
+  return { width: 480, height: 88 };
 }
 
 function islandBounds() {
@@ -545,6 +545,10 @@ ipcMain.on('mkw:open-settings', (event) => {
 ipcMain.on('mkw:track-state', (event, state) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
   updateMediaState(state);
+});
+ipcMain.on('mkw:island:control', (event, action) => {
+  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
+  sendMediaAction(action);
 });
 ipcMain.on('mkw:media-control', (event, action) => {
   if (isTrustedSender(event)) sendMediaAction(action);
