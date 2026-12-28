@@ -43,6 +43,9 @@ let tray = null;
 let quitting = false;
 let launchHidden = false;
 let windowStateTimer = null;
+let appPageReady = false;
+let pendingSettingsOpen = false;
+let offlinePageActive = false;
 let updater = null;
 let discordPresence = null;
 let discordStatus = { connected: false, message: 'Ожидание Discord' };
@@ -215,6 +218,30 @@ function notifyTrack() {
     } catch (error) { console.warn('Уведомление о треке недоступно:', error); }
   }
   lastNotifiedTrackId = mediaState.trackId;
+}
+
+function showOfflinePage() {
+  if (!mainWindow || mainWindow.isDestroyed() || offlinePageActive) return;
+  offlinePageActive = true;
+  appPageReady = false;
+  mainWindow.loadFile(path.join(__dirname, 'offline.html')).catch((error) => {
+    console.error('Не удалось открыть экран автономного режима:', error);
+  });
+}
+
+function loadAppFromStartup() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  appPageReady = false;
+  offlinePageActive = false;
+  mainWindow.loadFile(path.join(__dirname, 'startup.html')).then(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.loadURL(APP_URL).catch(showOfflinePage);
+    }, 320);
+  }).catch(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(APP_URL).catch(showOfflinePage);
+  });
 }
 
 function showMainWindow() {
@@ -417,6 +444,22 @@ function createMainWindow() {
     }
     return { action: 'deny' };
   });
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (isAppUrl(mainWindow.webContents.getURL())) {
+      appPageReady = true;
+      offlinePageActive = false;
+      if (pendingSettingsOpen) {
+        pendingSettingsOpen = false;
+        mainWindow.webContents.send('mkw:settings:open');
+      }
+    }
+  });
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || !isAppUrl(validatedURL)) return;
+    console.warn('Не удалось загрузить MKW Music:', errorCode, errorDescription);
+    showOfflinePage();
+  });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isAppUrl(url)) return;
     event.preventDefault();
@@ -455,25 +498,14 @@ function createMainWindow() {
     if (islandWindow && !islandWindow.isDestroyed()) islandWindow.close();
     if (process.platform !== 'darwin' && !quitting) app.quit();
   });
-  mainWindow.loadURL(APP_URL).catch((error) => {
-    console.error('Не удалось открыть MKW Music:', error);
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
-  });
+  loadAppFromStartup();
 }
 
 function openSettingsWindow() {
   showMainWindow();
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const sendOpenRequest = () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:settings:open');
-  };
-  // The tray can be clicked while the remote app is still loading. Queue the
-  // request so the preload listener cannot miss it during first launch.
-  if (mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', sendOpenRequest);
-  } else {
-    sendOpenRequest();
-  }
+  if (!appPageReady) { pendingSettingsOpen = true; return; }
+  mainWindow.webContents.send('mkw:settings:open');
 }
 
 function createTray() {
@@ -501,6 +533,11 @@ function createTray() {
   tray.on('double-click', showMainWindow);
 }
 
+ipcMain.on('mkw:app:retry', (event) => {
+  if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
+  pendingSettingsOpen = false;
+  loadAppFromStartup();
+});
 ipcMain.on('mkw:open-settings', (event) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
   openSettingsWindow();
