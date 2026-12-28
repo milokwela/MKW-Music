@@ -9,6 +9,9 @@ on:
       - 'src/js/app.js'
       - 'src/js/profile.js'
       - 'src/js/player.js'
+      - 'src/js/playerui.js'
+      - 'src/js/lyrics.js'
+      - 'src/js/feedback.js'
       - 'src/js/install.js'
   workflow_dispatch:
 
@@ -50,11 +53,15 @@ jobs:
           node --check updater.cjs
           node --check prepare-icon.cjs
           node --check window-layout.cjs
-          node --test test/window-layout.test.cjs
+          node --check media-controls.cjs
+          node --test test/window-layout.test.cjs test/media-controls.test.cjs
           node --experimental-default-type=module --check ../src/js/app.js
           node --experimental-default-type=module --check ../src/js/profile.js
           node --experimental-default-type=module --check ../src/js/changelog.js
           node --experimental-default-type=module --check ../src/js/player.js
+          node --experimental-default-type=module --check ../src/js/playerui.js
+          node --experimental-default-type=module --check ../src/js/lyrics.js
+          node --experimental-default-type=module --check ../src/js/feedback.js
 
       - name: Build installer
         working-directory: desktop
@@ -72,8 +79,8 @@ jobs:
             throw "Auto-update manifest latest.yml was not produced."
           }
           $manifest = Get-Content "dist/latest.yml" -Raw
-          if ($manifest -notmatch "version:\s*0\.6\.0") {
-            throw "Auto-update manifest version does not match Windows 0.6.0."
+          if ($manifest -notmatch "version:\s*0\.7\.0") {
+            throw "Auto-update manifest version does not match Windows 0.7.0."
           }
           $files | ForEach-Object {
             Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
@@ -103,4 +110,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --prerelease --title "MKW Music для Windows — beta" --notes "Windows 10/11 beta 0.6.0 — тестовая сборка: русскоязычный установщик для текущего пользователя, адаптивное окно, экран запуска и офлайн-восстановления, встроенные настройки и исправления Windows-интеграции. Перед установкой удалять предыдущую версию не требуется. Пожалуйста, сообщайте об ошибках в PR #163."
+          gh release edit windows-beta --prerelease --title "MKW Music для Windows — beta" --notes "Windows 10/11 beta 0.7.0 — исправлены кнопки системного острова, прокрутка колёсиком и отображение версии; улучшены чтение текста песни и оформление острова. Удалены мобильные карточки из Windows-интерфейса. Включает установщик 0.6.0 и исправления Windows 11. Перед установкой удалять предыдущую версию не требуется. Пожалуйста, сообщайте об ошибках в PR #163."
