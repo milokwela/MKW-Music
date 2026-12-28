@@ -82,8 +82,8 @@ jobs:
             throw "Auto-update manifest latest.yml was not produced."
           }
           $manifest = Get-Content "dist/latest.yml" -Raw
-          if ($manifest -notmatch "version:\s*0\.8\.0") {
-            throw "Auto-update manifest version does not match Windows 0.8.0."
+          if ($manifest -notmatch "version:\s*0\.8\.1") {
+            throw "Auto-update manifest version does not match Windows 0.8.1."
           }
           $files | ForEach-Object {
             Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
