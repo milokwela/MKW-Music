@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>MKW Music</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0}
+body{display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 18% 0%,rgba(51,157,181,.24),transparent 48%),radial-gradient(ellipse at 90% 100%,rgba(151,88,190,.25),transparent 50%),#0c0b11;color:#f8f4fb;font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{width:min(420px,calc(100% - 44px));text-align:center}
+.mark{width:74px;height:74px;margin:0 auto 22px;display:grid;place-items:center;border:1px solid #ffffff20;border-radius:24px;background:linear-gradient(145deg,#292532,#17141c);box-shadow:0 18px 56px #0008,0 0 42px #e779b522;color:#f49ac7;font-size:34px;font-weight:800;letter-spacing:-.08em}
+h1{margin:0;font-size:25px;letter-spacing:-.05em}
+p{margin:8px 0 24px;color:#a9a2b1;font-size:12px}
+.track{height:4px;overflow:hidden;border-radius:99px;background:#ffffff16}
+.track i{display:block;width:36%;height:100%;border-radius:99px;background:linear-gradient(90deg,#58c8cf,#ef81b8,#a58df2);animation:load 1.65s ease-in-out infinite}
+@keyframes load{0%{transform:translateX(-120%)}100%{transform:translateX(300%)}}
+@media(prefers-reduced-motion:reduce){.track i{animation:none;width:100%}}
+</style>
+</head>
+<body><main><div class="mark">M</div><h1>MKW Music</h1><p>Подключаем музыкальный каталог и готовим плеер…</p><div class="track" aria-label="Загрузка"><i></i></div></main></body>
+</html>
