@@ -9,6 +9,7 @@ on:
       - 'src/js/app.js'
       - 'index.html'
       - 'src/js/profile.js'
+      - 'src/js/changelog.js'
       - 'src/js/player.js'
       - 'src/js/playerui.js'
       - 'src/js/lyrics.js'
