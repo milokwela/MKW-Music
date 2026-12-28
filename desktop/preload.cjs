@@ -275,7 +275,6 @@ function mountDesktopMode() {
   // Deliver media commands to the page's player module without synthetic DOM clicks.
   attachMediaControlBridge(ipcRenderer, window);
   attachWheelScrollBridge(document, window);
-  attachWheelScrollBridge(document, window);
 }
 
 window.addEventListener('DOMContentLoaded', mountDesktopMode, { once: true });
