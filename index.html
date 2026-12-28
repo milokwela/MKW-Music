@@ -321,7 +321,7 @@ try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e
 (() => {
   const button = document.getElementById('mkw-wrapped-open');
   if (!button) return;
-  const moduleUrl = './mkw-newyear.js?v=0.56.3';
+  const moduleUrl = './mkw-newyear.js?v=0.56.4';
   const loadModule = (retry = false) => import(retry ? moduleUrl + '&retry=' + Date.now() : moduleUrl);
   // Не загружаем Firebase-модуль до запуска основного приложения: иначе два независимых
   // старта могут конкурировать за default app / Firestore в WebView.
