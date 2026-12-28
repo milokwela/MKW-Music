@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { createDiscordPresence } = require('./discord.cjs');
 const { createUpdater } = require('./updater.cjs');
+const { fitWindowBounds } = require('./window-layout.cjs');
 const {
   app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, globalShortcut,
   shell, session, screen, Notification
@@ -38,11 +39,13 @@ const DEFAULT_SETTINGS = Object.freeze({
 let desktopSettings = { ...DEFAULT_SETTINGS };
 let mainWindow = null;
 let islandWindow = null;
-let settingsWindow = null;
 let tray = null;
 let quitting = false;
 let launchHidden = false;
-let islandMoveTimer = null;
+let windowStateTimer = null;
+let appPageReady = false;
+let pendingSettingsOpen = false;
+let offlinePageActive = false;
 let updater = null;
 let discordPresence = null;
 let discordStatus = { connected: false, message: 'Ожидание Discord' };
@@ -71,6 +74,49 @@ function getIcon() {
 }
 
 function settingsPath() { return path.join(app.getPath('userData'), 'desktop-settings.json'); }
+function windowStatePath() { return path.join(app.getPath('userData'), 'window-state.json'); }
+
+function readWindowState() {
+  try {
+    const value = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+    if (value && Number.isFinite(value.x) && Number.isFinite(value.y) &&
+        Number.isFinite(value.width) && Number.isFinite(value.height)) return value;
+  } catch { /* first launch or damaged state: use a safe default */ }
+  return null;
+}
+
+function getWindowLayout() {
+  const saved = readWindowState();
+  const fallback = screen.getPrimaryDisplay();
+  let display = fallback;
+  if (saved) {
+    try { display = screen.getDisplayMatching(saved); } catch { display = fallback; }
+  }
+  return fitWindowBounds(display.workArea, saved);
+}
+
+function saveWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+  try {
+    const bounds = mainWindow.getNormalBounds();
+    fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
+    fs.writeFileSync(windowStatePath(), JSON.stringify({
+      ...bounds,
+      maximized: mainWindow.isMaximized()
+    }, null, 2), 'utf8');
+  } catch (error) {
+    console.warn('Не удалось сохранить размер окна Windows:', error);
+  }
+}
+
+function scheduleWindowStateSave() {
+  if (windowStateTimer) clearTimeout(windowStateTimer);
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = null;
+    saveWindowState();
+  }, 450);
+  if (windowStateTimer.unref) windowStateTimer.unref();
+}
 
 function normalizeSettings(input = {}) {
   const next = { ...DEFAULT_SETTINGS };
@@ -79,9 +125,8 @@ function normalizeSettings(input = {}) {
   if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
   if (typeof input.showProgress === 'boolean') next.showProgress = input.showProgress;
   if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
-  if (['left', 'center', 'right', 'custom'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
-  if (Number.isFinite(input.islandX)) next.islandX = Math.round(input.islandX);
-  if (Number.isFinite(input.islandY)) next.islandY = Math.round(input.islandY);
+  if (['left', 'center', 'right'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
+  // User-dragged coordinates are intentionally ignored: the island is anchored to the screen.
   if (typeof input.autoStart === 'boolean') next.autoStart = input.autoStart;
   if (typeof input.startMinimized === 'boolean') next.startMinimized = input.startMinimized;
   if (typeof input.autoUpdate === 'boolean') next.autoUpdate = input.autoUpdate;
@@ -109,7 +154,7 @@ function persistSettings() {
 }
 
 function isTrustedSender(event) {
-  return [mainWindow, settingsWindow, islandWindow].some((win) =>
+  return [mainWindow, islandWindow].some((win) =>
     win && !win.isDestroyed() && event.sender.id === win.webContents.id);
 }
 
@@ -175,6 +220,30 @@ function notifyTrack() {
   lastNotifiedTrackId = mediaState.trackId;
 }
 
+function showOfflinePage() {
+  if (!mainWindow || mainWindow.isDestroyed() || offlinePageActive) return;
+  offlinePageActive = true;
+  appPageReady = false;
+  mainWindow.loadFile(path.join(__dirname, 'offline.html')).catch((error) => {
+    console.error('Не удалось открыть экран автономного режима:', error);
+  });
+}
+
+function loadAppFromStartup() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  appPageReady = false;
+  offlinePageActive = false;
+  mainWindow.loadFile(path.join(__dirname, 'startup.html')).then(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.loadURL(APP_URL).catch(showOfflinePage);
+    }, 320);
+  }).catch(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(APP_URL).catch(showOfflinePage);
+  });
+}
+
 function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
   if (!mainWindow) return;
@@ -198,18 +267,20 @@ function islandBounds() {
   let y = area.y + 8;
   if (desktopSettings.islandPosition === 'left') x = area.x + 16;
   if (desktopSettings.islandPosition === 'right') x = area.x + area.width - width - 16;
-  if (desktopSettings.islandPosition === 'custom' && Number.isFinite(desktopSettings.islandX) && Number.isFinite(desktopSettings.islandY)) {
-    x = Math.max(area.x + 8, Math.min(desktopSettings.islandX, area.x + area.width - width - 8));
-    y = Math.max(area.y + 8, Math.min(desktopSettings.islandY, area.y + area.height - size.height - 8));
-  }
   return { x, y, width, height: size.height };
 }
 
 function resizeIsland() {
   if (!islandWindow || islandWindow.isDestroyed()) return;
   const bounds = islandBounds();
-  islandWindow.setBounds(bounds, false);
-  islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
+  const current = islandWindow.getBounds();
+  if (current.x !== bounds.x || current.y !== bounds.y ||
+      current.width !== bounds.width || current.height !== bounds.height) {
+    islandWindow.setBounds(bounds, false);
+  }
+  if (!islandWindow.webContents.isLoading()) {
+    islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
+  }
 }
 
 function islandDisplayState() {
@@ -289,7 +360,7 @@ function applySettings(patch) {
   persistSettings();
   resizeIsland();
   updateIslandVisibility();
-  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:settings:changed', desktopSettings);
   return {
     ...desktopSettings,
     desktopVersion: app.getVersion(),
@@ -309,7 +380,7 @@ function createIslandWindow() {
     backgroundColor: '#00000000',
     hasShadow: false,
     resizable: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -326,14 +397,6 @@ function createIslandWindow() {
   });
   islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  islandWindow.on('move', () => {
-    if (desktopSettings.islandPosition !== 'custom' || !islandWindow || islandWindow.isDestroyed()) return;
-    const [x, y] = islandWindow.getPosition();
-    desktopSettings.islandX = x;
-    desktopSettings.islandY = y;
-    if (islandMoveTimer) clearTimeout(islandMoveTimer);
-    islandMoveTimer = setTimeout(() => { islandMoveTimer = null; persistSettings(); }, 180);
-  });
   islandWindow.on('closed', () => { islandWindow = null; });
   islandWindow.webContents.on('did-finish-load', updateIslandVisibility);
   islandWindow.loadFile(path.join(__dirname, 'island.html')).catch((error) => console.error('Остров:', error));
@@ -341,11 +404,14 @@ function createIslandWindow() {
 
 function createMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) return;
+  const layout = getWindowLayout();
   mainWindow = new BrowserWindow({
-    width: 1500,
-    height: 960,
-    minWidth: MIN_WIDTH,
-    minHeight: MIN_HEIGHT,
+    x: layout.x,
+    y: layout.y,
+    width: layout.width,
+    height: layout.height,
+    minWidth: layout.minWidth,
+    minHeight: layout.minHeight,
     show: false,
     frame: true,
     title: 'MKW Music',
@@ -378,6 +444,22 @@ function createMainWindow() {
     }
     return { action: 'deny' };
   });
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (isAppUrl(mainWindow.webContents.getURL())) {
+      appPageReady = true;
+      offlinePageActive = false;
+      if (pendingSettingsOpen) {
+        pendingSettingsOpen = false;
+        mainWindow.webContents.send('mkw:settings:open');
+      }
+    }
+  });
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || !isAppUrl(validatedURL)) return;
+    console.warn('Не удалось загрузить MKW Music:', errorCode, errorDescription);
+    showOfflinePage();
+  });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isAppUrl(url)) return;
     event.preventDefault();
@@ -396,58 +478,34 @@ function createMainWindow() {
       openSettingsWindow();
     }
   });
-  mainWindow.on('move', () => {
-    if (desktopSettings.islandPosition !== 'custom') updateIslandVisibility();
-  });
+  const refreshWindowLayout = () => {
+    scheduleWindowStateSave();
+    updateIslandVisibility();
+  };
+  mainWindow.on('move', refreshWindowLayout);
+  mainWindow.on('resize', scheduleWindowStateSave);
+  mainWindow.on('maximize', scheduleWindowStateSave);
+  mainWindow.on('unmaximize', scheduleWindowStateSave);
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (layout.maximized) mainWindow.maximize();
     if (launchHidden) { mainWindow.hide(); return; }
     mainWindow.show(); mainWindow.focus();
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    if (windowStateTimer) { clearTimeout(windowStateTimer); windowStateTimer = null; }
     if (islandWindow && !islandWindow.isDestroyed()) islandWindow.close();
-    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
     if (process.platform !== 'darwin' && !quitting) app.quit();
   });
-  mainWindow.loadURL(APP_URL).catch((error) => {
-    console.error('Не удалось открыть MKW Music:', error);
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
-  });
+  loadAppFromStartup();
 }
 
 function openSettingsWindow() {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    if (settingsWindow.isMinimized()) settingsWindow.restore();
-    settingsWindow.show();
-    settingsWindow.focus();
-    return;
-  }
-  settingsWindow = new BrowserWindow({
-    width: 620,
-    height: 760,
-    minWidth: 560,
-    minHeight: 640,
-    show: false,
-    frame: true,
-    resizable: true,
-    title: 'Настройки MKW Music для Windows',
-    backgroundColor: '#111015',
-    autoHideMenuBar: true,
-    icon: getIcon(),
-    parent: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined,
-    webPreferences: {
-      preload: path.join(__dirname, 'settings-preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true
-    }
-  });
-  settingsWindow.removeMenu();
-  settingsWindow.once('ready-to-show', () => settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.show());
-  settingsWindow.on('closed', () => { settingsWindow = null; });
-  settingsWindow.loadFile(path.join(__dirname, 'settings.html')).catch((error) => console.error('Настройки:', error));
+  showMainWindow();
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!appPageReady) { pendingSettingsOpen = true; return; }
+  mainWindow.webContents.send('mkw:settings:open');
 }
 
 function createTray() {
@@ -475,8 +533,10 @@ function createTray() {
   tray.on('double-click', showMainWindow);
 }
 
-ipcMain.on('mkw:settings:close', (event) => {
-  if (settingsWindow && event.sender.id === settingsWindow.webContents.id) settingsWindow.close();
+ipcMain.on('mkw:app:retry', (event) => {
+  if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
+  pendingSettingsOpen = false;
+  loadAppFromStartup();
 });
 ipcMain.on('mkw:open-settings', (event) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
@@ -493,7 +553,7 @@ ipcMain.on('mkw:island:seek', (event, seconds) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
   const value = Number(seconds);
   if (!Number.isFinite(value) || value < 0) return;
-  if (desktopSettings.islandPreview) {
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) {
     previewOffset = Math.min(value, 217.9);
     previewStartedAt = Date.now();
     updateIslandVisibility();
@@ -505,11 +565,6 @@ ipcMain.on('mkw:island:seek', (event, seconds) => {
 ipcMain.on('mkw:media-volume-adjust', (event, delta) => {
   if (!isTrustedSender(event)) return;
   sendVolumeDelta(delta);
-});
-ipcMain.on('mkw:island:drag-start', (event) => {
-  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
-  desktopSettings.islandPosition = 'custom';
-  persistSettings();
 });
 ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? {
   ...desktopSettings,
@@ -543,7 +598,7 @@ app.whenReady().then(() => {
     app,
     Notification,
     onState: (state) => {
-      for (const win of [mainWindow, settingsWindow]) {
+      for (const win of [mainWindow]) {
         if (win && !win.isDestroyed()) win.webContents.send('mkw:updates:state', state);
       }
     }
@@ -553,7 +608,7 @@ app.whenReady().then(() => {
     pid: process.pid,
     onStatus: (status) => {
       discordStatus = status;
-      if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:discord:state', status);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:discord:state', status);
     }
   });
   updater.setEnabled(desktopSettings.autoUpdate);
@@ -576,14 +631,16 @@ app.whenReady().then(() => {
   createIslandWindow();
   createTray();
   registerGlobalShortcuts();
-  screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
-  screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
-  screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
+  screen.on('display-metrics-changed', updateIslandVisibility);
+  screen.on('display-added', updateIslandVisibility);
+  screen.on('display-removed', updateIslandVisibility);
   app.on('activate', showMainWindow);
 });
 
 app.on('before-quit', () => {
   quitting = true;
+  if (windowStateTimer) { clearTimeout(windowStateTimer); windowStateTimer = null; }
+  saveWindowState();
   if (updater) updater.close();
   if (discordPresence) discordPresence.close();
   globalShortcut.unregisterAll();

@@ -232,7 +232,7 @@ export function openRate() {
     nums, label, text, sendBtn));
 }
 
-/** Карточка в «О MKW». */
+/** Карточка в «О MKW» для Android и веб-версии. */
 export function feedbackCard() {
   const rateSub = h('small');
   const syncRate = () => { const r = myRate(); rateSub.textContent = r >= 0 ? `Ваша оценка: ${r}/10 — ${RATE_TEXT[r]}. Можно изменить` : 'Оцените работу MKW Android 2.2: плавность, скорость и стабильность'; };
@@ -246,10 +246,18 @@ export function feedbackCard() {
     item('signal', 'Проверка устройства', h('small', { text: 'Телефон греется или тормозит? 10 минут — и станет понятно почему' }), () => import('./diag.js').then((m) => m.openDiag())));
 }
 
+/** В Windows оставляем только отчёт об ошибках ПК-приложения. */
+export function windowsFeedbackCard() {
+  const item = (ic, title, sub, fn) => h('button', { type: 'button', class: 'fb-item', onclick: fn },
+    h('span', { class: 'set-ic' }, mi(ic)), h('span', { class: 'fb-item-t' }, h('b', { text: title }), sub), h('span', { class: 'chev', text: '›' }));
+  return h('div', { class: 'fb-card' },
+    item('chat', 'Сообщить об ошибке', h('small', { text: 'Опишите проблему в Windows-версии и приложите скриншот или видео' }), openBugReport));
+}
+
 // Один раз после обновления: окно «Теперь можно написать разработчику» с теми же двумя пунктами, что и в «О MKW».
 const INTRO = 'mkw.fb.intro.1';
 export function initFeedbackIntro() {
-  if (get(INTRO)) return;
+  if (window.mkwDesktop?.isDesktop || get(INTRO)) return;
   let tries = 0;
   const show = () => {
     // ждём, пока человек войдёт и на экране не будет другого окна (обновление, подсказка про WebView и т.п.)

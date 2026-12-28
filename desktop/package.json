@@ -1,7 +1,7 @@
 {
   "name": "mkw-music-desktop",
-  "version": "0.4.0",
-  "description": "Native Windows player with a configurable music island and desktop settings",
+  "version": "0.7.0",
+  "description": "MKW Music for Windows with native controls, desktop island and automatic updates",
   "private": true,
   "main": "main.cjs",
   "author": "MiloKwel",
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "electron .",
     "prepare:icon": "node prepare-icon.cjs",
-    "dist:win": "npm run prepare:icon && electron-builder --win nsis --x64 --publish always"
+    "dist:win": "npm run prepare:icon && npm run test:windows && electron-builder --win nsis --x64 --publish never",
+    "test:windows": "node --test test/window-layout.test.cjs test/media-controls.test.cjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12"
@@ -38,11 +39,13 @@
       "updater.cjs",
       "island.html",
       "island-preload.cjs",
-      "settings.html",
-      "settings-preload.cjs",
       "icon.png",
       "icon.ico",
-      "package.json"
+      "package.json",
+      "startup.html",
+      "offline.html",
+      "window-layout.cjs",
+      "media-controls.cjs"
     ],
     "win": {
       "target": [
@@ -61,13 +64,23 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": true,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "MKW Music",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "menuCategory": "MKW Music",
+      "uninstallDisplayName": "MKW Music",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "language": "1049",
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "displayLanguageSelector": false,
+      "include": "installer.nsh",
+      "packElevateHelper": false
     }
   }
 }

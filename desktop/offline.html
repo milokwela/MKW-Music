@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Нет подключения · MKW Music</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;min-height:100%;margin:0}
+body{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 15% 0%,rgba(51,157,181,.2),transparent 45%),radial-gradient(ellipse at 95% 100%,rgba(151,88,190,.2),transparent 50%),#0c0b11;color:#f8f4fb;font:14px/1.55 "Segoe UI",system-ui,sans-serif}
+main{width:min(480px,100%);padding:30px;border:1px solid #ffffff18;border-radius:26px;background:#1a1720eF;box-shadow:0 24px 70px #0008;text-align:center}
+.mark{width:58px;height:58px;margin:0 auto 18px;display:grid;place-items:center;border-radius:19px;background:#ffffff10;color:#f49ac7;font-size:27px;font-weight:800}
+h1{margin:0;font-size:23px;letter-spacing:-.04em}
+p{margin:9px 0 20px;color:#aaa4b2;font-size:13px}
+.actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+button,a{min-height:42px;padding:11px 16px;border:0;border-radius:13px;font:700 12px "Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
+button{background:#ee83b7;color:#21131b}
+a{display:inline-flex;align-items:center;background:#ffffff12;color:#f7f2fa}
+#message{min-height:18px;margin-top:14px;color:#aaa4b2;font-size:11px}
+</style>
+</head>
+<body><main><div class="mark">M</div><h1>Не удалось подключиться</h1><p>Проверь интернет-соединение. Музыкальный каталог MKW Music загружается с сайта.</p><div class="actions"><button id="retry" type="button">Повторить подключение</button><a href="https://mkwmusic.ru/" target="_blank" rel="noreferrer">Открыть в браузере</a></div><div id="message" role="status" aria-live="polite"></div></main>
+<script>
+document.getElementById('retry').addEventListener('click',()=>{
+  const button=document.getElementById('retry');
+  button.disabled=true;button.textContent='Подключаемся…';
+  document.getElementById('message').textContent='Повторная попытка запуска MKW Music';
+  window.mkwDesktop?.retryConnection();
+});
+</script></body></html>

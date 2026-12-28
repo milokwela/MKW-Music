@@ -48,21 +48,27 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 
 <div class="section">Что нового в Windows</div>
 <div class="card pc-changelog">
-  <h3><span class="ver">Windows 0.4.0</span> · 26 декабря 2026</h3>
-  <p>Отдельные функции настольной версии — без мобильных и браузерных обновлений.</p>
+  <h3><span class="ver">Windows 0.7.0</span> · 28 декабря 2026</h3>
+  <p>Отдельные улучшения для Windows 11 и Windows 10.</p>
   <ul>
-    <li>Глобальные клавиши Windows и управление громкостью с клавиатуры.</li>
-    <li>Сворачивание по крестику в системный трей и быстрое возвращение в приложение.</li>
-    <li>Необязательные уведомления о новых треках.</li>
-    <li>Полоса воспроизведения на значке MKW в панели задач.</li>
-    <li>Собственные обновления и журнал Windows-версии.</li>
+    <li>Исправлено управление паузой, следующим и предыдущим треком через системный остров.</li>
+    <li>Колёсико мыши прокручивает страницы и длинные списки; вложенные панели сохраняют собственную прокрутку.</li>
+    <li>Обновлён вид острова: полупрозрачная поверхность, мягкая подсветка, улучшенные кнопки и шкала.</li>
+    <li>Текст песни стал крупнее и удобнее для чтения, с доступной прокруткой.</li>
+    <li>Версия в разделе «О MKW» соответствует установленному Windows-приложению.</li>
+    <li>Убраны телефонная проверка и мобильная оценка Android; оставлена отправка ошибок Windows-версии.</li>
   </ul>
-  <h3><span class="ver">Windows 0.3.0</span></h3>
+  <h3><span class="ver">Windows 0.6.0</span> · 28 декабря 2026</h3>
   <ul>
-    <li>Предпросмотр острова и перемотка мышью.</li>
-    <li>Компактное положение по центру верхней части экрана.</li>
-    <li>Оптимизация наблюдения за интерфейсом для снижения лишней нагрузки.</li>
-    <li>Улучшено распознавание перемотки для Discord Rich Presence.</li>
+    <li>Русский установщик для текущего пользователя без обязательных прав администратора.</li>
+    <li>Ярлыки рабочего стола и меню «Пуск», запуск приложения после установки.</li>
+    <li>Адаптивное окно, сохранение положения и восстановление после отключения монитора.</li>
+    <li>Отдельные экраны запуска и восстановления подключения.</li>
+  </ul>
+  <h3><span class="ver">Windows 0.4.0</span></h3>
+  <ul>
+    <li>Глобальные клавиши, системный трей, уведомления и прогресс на панели задач.</li>
+    <li>Отдельные настройки и автоматическое обновление EXE.</li>
   </ul>
 </div>
 
@@ -72,7 +78,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
   <div class="row"><div class="copy"><b>Предпросмотр острова</b><small>Показывает демонстрационный трек и перемотку, даже когда музыка не запущена.</small></div><button class="switch" id="islandPreview" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Показывать на паузе</b><small>По умолчанию появляется только при воспроизведении.</small></div><button class="switch" id="showWhenPaused" type="button" role="switch" aria-checked="false"><i></i></button></div>
   <div class="row"><div class="copy"><b>Полоса времени</b><small>Время трека и прогресс прямо внутри острова.</small></div><button class="switch" id="showProgress" type="button" role="switch" aria-checked="true"><i></i></button></div>
-  <div class="row"><div class="copy"><b>Расположение</b><small>Можно перетащить сам остров мышкой — положение сохранится.</small></div><select id="islandPosition"><option value="left">Слева сверху</option><option value="center">По центру сверху</option><option value="right">Справа сверху</option><option value="custom">Моё положение</option></select></div>
+  <div class="row"><div class="copy"><b>Расположение</b><small>Выберите сторону экрана — остров закрепится сверху выбранного монитора.</small></div><select id="islandPosition"><option value="left">Слева сверху</option><option value="center">По центру сверху</option><option value="right">Справа сверху</option><option value="custom">Моё положение</option></select></div>
   <div class="row"><div class="copy"><b>Размер острова</b><small>Ширина и плотность элементов.</small></div><select id="islandSize"><option value="compact">Компактный</option><option value="regular">Обычный</option><option value="wide">Широкий</option></select></div>
 </div>
 
