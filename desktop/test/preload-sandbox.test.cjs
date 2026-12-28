@@ -70,7 +70,6 @@ test('desktop bridge reports the package version and exposes Windows settings', 
 });
 
 test('preload does not import local modules or package metadata', () => {
-  const requests = [...preloadSource.matchAll(/\\brequire\\s*\\(\\s*(['"])(.*?)\\1\\s*\\)/g)]
-    .map((match) => match[2]);
-  assert.deepEqual(requests, ['electron']);
+  const imports = preloadSource.split('\n').filter((line) => line.includes('require('));
+  assert.deepEqual(imports, ["const { contextBridge, ipcRenderer } = require('electron');"]);
 });
