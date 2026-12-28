@@ -284,7 +284,7 @@ function applySettings(patch) {
   persistSettings();
   resizeIsland();
   updateIslandVisibility();
-  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:settings:changed', desktopSettings);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:settings:changed', desktopSettings);
   return {
     ...desktopSettings,
     desktopVersion: app.getVersion(),
@@ -404,37 +404,10 @@ function createMainWindow() {
 }
 
 function openSettingsWindow() {
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    if (settingsWindow.isMinimized()) settingsWindow.restore();
-    settingsWindow.show();
-    settingsWindow.focus();
-    return;
+  showMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mkw:settings:open');
   }
-  settingsWindow = new BrowserWindow({
-    width: 620,
-    height: 760,
-    minWidth: 560,
-    minHeight: 640,
-    show: false,
-    frame: true,
-    resizable: true,
-    title: 'Настройки MKW Music для Windows',
-    backgroundColor: '#111015',
-    autoHideMenuBar: true,
-    icon: getIcon(),
-    parent: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined,
-    webPreferences: {
-      preload: path.join(__dirname, 'settings-preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true
-    }
-  });
-  settingsWindow.removeMenu();
-  settingsWindow.once('ready-to-show', () => settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.show());
-  settingsWindow.on('closed', () => { settingsWindow = null; });
-  settingsWindow.loadFile(path.join(__dirname, 'settings.html')).catch((error) => console.error('Настройки:', error));
 }
 
 function createTray() {
@@ -525,7 +498,7 @@ app.whenReady().then(() => {
     app,
     Notification,
     onState: (state) => {
-      for (const win of [mainWindow, settingsWindow]) {
+      for (const win of [mainWindow]) {
         if (win && !win.isDestroyed()) win.webContents.send('mkw:updates:state', state);
       }
     }
@@ -535,7 +508,7 @@ app.whenReady().then(() => {
     pid: process.pid,
     onStatus: (status) => {
       discordStatus = status;
-      if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('mkw:discord:state', status);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:discord:state', status);
     }
   });
   updater.setEnabled(desktopSettings.autoUpdate);
