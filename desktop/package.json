@@ -1,6 +1,6 @@
 {
   "name": "mkw-music-desktop",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "MKW Music for Windows with native controls, desktop island and automatic updates",
   "private": true,
   "main": "main.cjs",
@@ -10,7 +10,7 @@
     "start": "electron .",
     "prepare:icon": "node prepare-icon.cjs",
     "dist:win": "npm run prepare:icon && npm run test:windows && electron-builder --win nsis --x64 --publish never",
-    "test:windows": "node --test test/window-layout.test.cjs"
+    "test:windows": "node --test test/window-layout.test.cjs test/media-controls.test.cjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12"
@@ -44,7 +44,8 @@
       "package.json",
       "startup.html",
       "offline.html",
-      "window-layout.cjs"
+      "window-layout.cjs",
+      "media-controls.cjs"
     ],
     "win": {
       "target": [
