@@ -553,7 +553,7 @@ ipcMain.on('mkw:island:seek', (event, seconds) => {
   if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
   const value = Number(seconds);
   if (!Number.isFinite(value) || value < 0) return;
-  if (desktopSettings.islandPreview) {
+  if (desktopSettings.islandPreview && !mediaState.hasTrack) {
     previewOffset = Math.min(value, 217.9);
     previewStartedAt = Date.now();
     updateIslandVisibility();
