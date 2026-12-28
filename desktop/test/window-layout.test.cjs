@@ -33,8 +33,8 @@ test('clamps a previously saved window after monitor removal', () => {
     { x: 0, y: 0, width: 1280, height: 720 },
     { x: 4300, y: -900, width: 1800, height: 1200, maximized: true }
   );
-  assert.equal(result.x, 0);
-  assert.equal(result.y, 0);
+  assert.equal(result.x, 12);
+  assert.equal(result.y, 20);
   assert.equal(result.width, 1256);
   assert.equal(result.height, 680);
   assert.equal(result.maximized, true);
