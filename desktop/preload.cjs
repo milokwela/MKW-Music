@@ -1,9 +1,11 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
+const { attachMediaControlBridge } = require('./media-controls.cjs');
 
 contextBridge.exposeInMainWorld('mkwDesktop', {
   isDesktop: true,
+  version: require('./package.json').version,
   openSettings: () => ipcRenderer.send('mkw:open-settings'),
   getSettings: () => ipcRenderer.invoke('mkw:settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('mkw:settings:set', patch),
@@ -211,10 +213,20 @@ function mountDesktopMode() {
   const style = document.createElement('style');
   style.id = 'mkw-desktop-app-style';
   style.textContent = [
-    'html.mkw-desktop-app { min-height:100% !important; height:auto !important; overflow-x:hidden !important; overflow-y:auto !important; scrollbar-gutter:stable; }',
-    'html.mkw-desktop-app body { box-sizing:border-box !important; min-height:100vh !important; height:auto !important; overflow-x:hidden !important; overflow-y:auto !important; padding:0 !important; overscroll-behavior-y:contain; }',
-    'html.mkw-desktop-app #app { width:min(100% - 64px,1480px) !important; max-width:1480px !important; min-height:calc(100vh - 24px) !important; height:auto !important; overflow:visible !important; margin:0 auto !important; padding-bottom:140px !important; }',
+    'html.mkw-desktop-app, html.mkw-desktop-app body { width:100% !important; height:100% !important; min-height:0 !important; overflow:hidden !important; }',
+    'html.mkw-desktop-app body { position:relative !important; box-sizing:border-box !important; padding:0 !important; overscroll-behavior:none; }',
+    'html.mkw-desktop-app #app { width:min(100% - 64px,1480px) !important; max-width:1480px !important; height:100vh !important; min-height:0 !important; max-height:100vh !important; overflow-x:hidden !important; overflow-y:auto !important; overscroll-behavior-y:contain; scrollbar-gutter:stable; scrollbar-width:thin; margin:0 auto !important; padding-bottom:140px !important; }',
     'html.mkw-desktop-app #auth-screen { min-height:calc(100vh - 32px) !important; }',
+    'html.mkw-desktop-app #artist-page, html.mkw-desktop-app #user-page { scrollbar-width:thin; scrollbar-color:rgba(237,131,183,.55) transparent; }',
+    'html.mkw-desktop-app #fp-lyrics { width:min(100%,860px) !important; max-width:min(100%,860px) !important; height:min(72vh,760px) !important; min-height:360px !important; max-height:76vh !important; margin:0 auto !important; -webkit-mask-image:none !important; mask-image:none !important; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-scroll { height:100% !important; min-height:0 !important; padding:clamp(72px,12vh,150px) clamp(24px,4vw,58px) !important; overflow-y:auto !important; scrollbar-width:thin !important; scrollbar-color:rgba(237,131,183,.72) rgba(255,255,255,.08) !important; scroll-behavior:smooth; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-line { max-width:760px; margin-inline:auto; font-size:clamp(19px,1.7vw,28px) !important; line-height:1.55 !important; font-weight:700 !important; padding:9px 0 !important; overflow-wrap:anywhere; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-line.static { font-size:clamp(16px,1.25vw,21px) !important; font-weight:550 !important; line-height:1.7 !important; opacity:.96 !important; }',
+    'html.mkw-desktop-app #full-player.fp2 #fp-stage > #fp-lyrics { display:flex !important; inset:0 !important; width:auto !important; height:auto !important; min-height:0 !important; max-height:none !important; max-width:none !important; margin:0 !important; }',
+    'html.mkw-desktop-app #full-player.fp2 #fp-stage > #fp-lyrics .ly-scroll { padding:clamp(34px,7vh,88px) clamp(22px,3vw,46px) !important; }',
+    'html.mkw-desktop-app #full-player.fp2 #fp-stage #fp-lyrics .ly-line { font-size:clamp(17px,1.5vw,25px) !important; line-height:1.5 !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-inner { overflow-y:auto; scrollbar-width:thin; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-inner #fp-stage { min-height:0; }',
     'html.mkw-desktop-app #dock { left:50% !important; right:auto !important; width:min(1120px,calc(100vw - 80px)) !important; transform:translateX(-50%); padding-bottom:14px !important; }',
     'html.mkw-desktop-app #bottom-nav, html.mkw-desktop-app #bottom-nav .nav-inner { max-width:1120px !important; }',
     'html.mkw-desktop-app #mini-player { max-width:720px !important; }',
@@ -225,7 +237,38 @@ function mountDesktopMode() {
   document.head.appendChild(style);
   // Playback clock comes from src/js/player.js through reportPlayback(). Do not poll
   // DOM or #preview-player here: that used to overwrite YouTube/audio time with zero.
-  window.mkwDesktop?.onMediaControl(performMediaAction);
+  // This preload runs in Electron's isolated world. Listen to IPC here directly;
+  // the contextBridge API exists in the page world and is not readable from here.
+  attachMediaControlBridge(ipcRenderer, document);
+
+  const appRoot = document.getElementById('app');
+  document.addEventListener('wheel', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!target) return;
+    const multiplier = event.deltaMode === 1
+      ? (parseFloat(getComputedStyle(target).lineHeight) || 20)
+      : event.deltaMode === 2 ? (appRoot?.clientHeight || window.innerHeight) : 1;
+    const delta = event.deltaY * multiplier;
+    if (!Number.isFinite(delta) || !delta) return;
+
+    // Keep nested panels usable. If an inner panel can scroll in this direction,
+    // let Chromium handle it normally; overlays must never scroll the page behind them.
+    const overlay = target.closest('#artist-page, #user-page, #sheet, #full-player, .mkw-ws-panel, .pmd-panel');
+    for (let node = target; node && node !== appRoot; node = node.parentElement) {
+      const overflowY = getComputedStyle(node).overflowY;
+      if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) {
+        const canScroll = delta < 0
+          ? node.scrollTop > 0
+          : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+        if (canScroll || overlay) return;
+      }
+    }
+    if (overlay || !appRoot || appRoot.hidden) return;
+    const before = appRoot.scrollTop;
+    appRoot.scrollTop += delta;
+    if (appRoot.scrollTop !== before) event.preventDefault();
+  }, { capture: true, passive: false });
 }
 
 window.addEventListener('DOMContentLoaded', mountDesktopMode, { once: true });
