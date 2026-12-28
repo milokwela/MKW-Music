@@ -43,18 +43,6 @@ contextBridge.exposeInMainWorld('mkwDesktop', {
   retryConnection: () => ipcRenderer.send('mkw:app:retry')
 });
 
-function clickFirst(selectors) {
-  for (const selector of selectors) {
-    const element = document.querySelector(selector);
-    if (element && !element.disabled) { element.click(); return true; }
-  }
-  return false;
-}
-function performMediaAction(action) {
-  if (action === 'toggle') clickFirst(['#mini-toggle', '#fp-toggle']);
-  if (action === 'next') clickFirst(['#mini-next', '#fp-next']);
-  if (action === 'previous') clickFirst(['#fp-prev']);
-}
 function openWindowsSettingsPanel() {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', openWindowsSettingsPanel, { once: true });
