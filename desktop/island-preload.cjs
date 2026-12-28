@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('mkwIsland', {
     ipcRenderer.on('mkw:island:size', listener);
     return () => ipcRenderer.removeListener('mkw:island:size', listener);
   },
-  action: (name) => ipcRenderer.send('mkw:media-control', name),
+  action: (name) => ipcRenderer.send('mkw:island:control', name),
   seek: (seconds) => ipcRenderer.send('mkw:island:seek', seconds)
 });
 

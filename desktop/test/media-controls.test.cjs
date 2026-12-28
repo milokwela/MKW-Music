@@ -2,61 +2,59 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { attachMediaControlBridge } = require('../media-controls.cjs');
+const { attachMediaControlBridge, EVENT_NAME } = require('../media-controls.cjs');
 
-function harness(elements = {}) {
+function harness() {
   const listeners = new Map();
+  const events = [];
+  class CustomEvent {
+    constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
+  }
   const ipcRenderer = {
     on: (name, callback) => listeners.set(name, callback),
     removeListener: (name, callback) => {
       if (listeners.get(name) === callback) listeners.delete(name);
     }
   };
-  const document = { querySelector: (selector) => elements[selector] || null };
+  const targetWindow = {
+    CustomEvent,
+    dispatchEvent: (event) => { events.push(event); return true; }
+  };
   return {
-    ipcRenderer,
+    ipcRenderer, targetWindow, events,
     dispatch: (action) => listeners.get('mkw:media-control')?.({}, action),
-    hasListener: () => listeners.has('mkw:media-control'),
-    document
+    hasListener: () => listeners.has('mkw:media-control')
   };
 }
 
-test('island play/pause button reaches the player toggle', () => {
-  let clicks = 0;
-  const h = harness({ '#mini-toggle': { disabled: false, click: () => clicks++ } });
-  attachMediaControlBridge(h.ipcRenderer, h.document);
+test('island pause command dispatches a direct player event', () => {
+  const h = harness();
+  attachMediaControlBridge(h.ipcRenderer, h.targetWindow);
   h.dispatch('toggle');
-  assert.equal(clicks, 1);
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].type, EVENT_NAME);
+  assert.equal(h.events[0].detail, 'toggle');
 });
 
-test('island next and previous buttons reach the player controls', () => {
-  let next = 0, previous = 0;
-  const h = harness({
-    '#mini-next': { disabled: false, click: () => next++ },
-    '#fp-prev': { disabled: false, click: () => previous++ }
-  });
-  attachMediaControlBridge(h.ipcRenderer, h.document);
+test('island next and previous commands dispatch directly', () => {
+  const h = harness();
+  attachMediaControlBridge(h.ipcRenderer, h.targetWindow);
   h.dispatch('next');
   h.dispatch('previous');
-  assert.equal(next, 1);
-  assert.equal(previous, 1);
+  assert.deepEqual(h.events.map(event => event.detail), ['next', 'previous']);
 });
 
-test('disabled and unknown media actions are ignored', () => {
-  let clicks = 0;
-  const h = harness({
-    '#mini-toggle': { disabled: true, click: () => clicks++ },
-    '#mini-next': { disabled: false, click: () => clicks++ }
-  });
-  attachMediaControlBridge(h.ipcRenderer, h.document);
-  h.dispatch('toggle');
-  h.dispatch('not-a-media-action');
-  assert.equal(clicks, 0);
+test('unknown media actions are rejected', () => {
+  const h = harness();
+  attachMediaControlBridge(h.ipcRenderer, h.targetWindow);
+  h.dispatch('stop');
+  h.dispatch(null);
+  assert.equal(h.events.length, 0);
 });
 
 test('media-control listener can be detached', () => {
   const h = harness();
-  const dispose = attachMediaControlBridge(h.ipcRenderer, h.document);
+  const dispose = attachMediaControlBridge(h.ipcRenderer, h.targetWindow);
   assert.equal(h.hasListener(), true);
   dispose();
   assert.equal(h.hasListener(), false);

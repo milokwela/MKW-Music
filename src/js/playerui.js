@@ -289,6 +289,12 @@ function openSleep() {
 }
 
 export function initPlayerUI() {
+  window.addEventListener('mkw-desktop-media-control', (event) => {
+    const action = event?.detail;
+    if (action === 'toggle') player.toggle();
+    else if (action === 'next') player.next();
+    else if (action === 'previous') player.prev();
+  });
   initCarousel();
   initDock();
   initDrag();

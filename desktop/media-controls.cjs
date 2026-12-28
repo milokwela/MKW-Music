@@ -1,25 +1,17 @@
 'use strict';
 
-const ACTION_SELECTORS = Object.freeze({
-  toggle: ['#mini-toggle', '#fp-toggle'],
-  next: ['#mini-next', '#fp-next'],
-  previous: ['#fp-prev']
-});
+const ALLOWED_ACTIONS = new Set(['toggle', 'next', 'previous']);
+const EVENT_NAME = 'mkw-desktop-media-control';
 
-function attachMediaControlBridge(ipcRenderer, document) {
+function attachMediaControlBridge(ipcRenderer, targetWindow) {
   const listener = (_event, action) => {
-    const selectors = ACTION_SELECTORS[action];
-    if (!selectors) return;
-    for (const selector of selectors) {
-      const button = document.querySelector(selector);
-      if (button && !button.disabled) {
-        button.click();
-        return;
-      }
-    }
+    if (!ALLOWED_ACTIONS.has(action)) return;
+    if (!targetWindow || typeof targetWindow.dispatchEvent !== 'function' ||
+        typeof targetWindow.CustomEvent !== 'function') return;
+    targetWindow.dispatchEvent(new targetWindow.CustomEvent(EVENT_NAME, { detail: action }));
   };
   ipcRenderer.on('mkw:media-control', listener);
   return () => ipcRenderer.removeListener('mkw:media-control', listener);
 }
 
-module.exports = { ACTION_SELECTORS, attachMediaControlBridge };
+module.exports = { ALLOWED_ACTIONS, EVENT_NAME, attachMediaControlBridge };

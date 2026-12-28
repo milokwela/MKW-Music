@@ -307,7 +307,7 @@ const DESKTOP_CHANGELOG = [
   ], fixed: [] }
 ];
 
-const desktopVersion = () => window.mkwDesktop?.version || '—';
+const desktopVersion = () => String(window.mkwDesktop?.version || '0.8.0').trim();
 
 const AV = (n) => `mkw.avatar.${n}`;
 // подсказка «поставьте своё фото», пока стоит человечек по умолчанию

@@ -56,7 +56,8 @@ jobs:
           node --check prepare-icon.cjs
           node --check window-layout.cjs
           node --check media-controls.cjs
-          node --test test/window-layout.test.cjs test/media-controls.test.cjs
+          node --check wheel-scroll.cjs
+          node --test test/window-layout.test.cjs test/media-controls.test.cjs test/wheel-scroll.test.cjs
           node --experimental-default-type=module --check ../src/js/app.js
           node --experimental-default-type=module --check ../src/js/profile.js
           node --experimental-default-type=module --check ../src/js/changelog.js
@@ -81,8 +82,8 @@ jobs:
             throw "Auto-update manifest latest.yml was not produced."
           }
           $manifest = Get-Content "dist/latest.yml" -Raw
-          if ($manifest -notmatch "version:\s*0\.7\.0") {
-            throw "Auto-update manifest version does not match Windows 0.7.0."
+          if ($manifest -notmatch "version:\s*0\.8\.0") {
+            throw "Auto-update manifest version does not match Windows 0.8.0."
           }
           $files | ForEach-Object {
             Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
@@ -100,7 +101,7 @@ jobs:
           retention-days: 30
 
       - name: Publish Windows beta release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/desktop/windows-0.5.0-island-discord-scroll'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/desktop/windows-0.8.0-scroll-island'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -112,4 +113,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --prerelease --title "MKW Music для Windows — beta" --notes "Windows 10/11 beta 0.7.0 — исправлены кнопки системного острова, прокрутка колёсиком и отображение версии; улучшены чтение текста песни и оформление острова. Удалены мобильные карточки из Windows-интерфейса. Включает установщик 0.6.0 и исправления Windows 11. Перед установкой удалять предыдущую версию не требуется. Пожалуйста, сообщайте об ошибках в PR #163."
+          gh release edit windows-beta --prerelease --title "MKW Music для Windows — beta" --notes "Windows 10/11 beta 0.8.0 — полный ремонт маршрута прокрутки колесом мыши и управления островом, новая широкая раскладка текстов песен, полностью обновлённый внешний вид острова и настроек, корректная версия Windows в профиле. Установка поверх предыдущей версии сохраняет пользовательские настройки."
