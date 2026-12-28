@@ -22,8 +22,21 @@ function fitWindowBounds(workArea, saved = null) {
   const defaultHeight = Math.min(960, Math.max(minHeight, Math.round(areaHeight * 0.92)));
   const width = clamp(Number.isFinite(saved && saved.width) ? Math.round(saved.width) : defaultWidth, minWidth, maxWidth);
   const height = clamp(Number.isFinite(saved && saved.height) ? Math.round(saved.height) : defaultHeight, minHeight, maxHeight);
-  const left = Number.isFinite(saved && saved.x) ? Math.round(saved.x) : x + Math.round((areaWidth - width) / 2);
-  const top = Number.isFinite(saved && saved.y) ? Math.round(saved.y) : y + Math.round((areaHeight - height) / 2);
+  const savedRectIsVisible = Boolean(
+    saved &&
+    saved.x < x + areaWidth &&
+    saved.x + saved.width > x &&
+    saved.y < y + areaHeight &&
+    saved.y + saved.height > y
+  );
+  // If the monitor that owned the saved window was disconnected, don't pin
+  // the restored app to the nearest screen edge: center it on the fallback.
+  const left = savedRectIsVisible && Number.isFinite(saved.x)
+    ? Math.round(saved.x)
+    : x + Math.round((areaWidth - width) / 2);
+  const top = savedRectIsVisible && Number.isFinite(saved.y)
+    ? Math.round(saved.y)
+    : y + Math.round((areaHeight - height) / 2);
 
   return {
     x: clamp(left, x, x + areaWidth - width),
