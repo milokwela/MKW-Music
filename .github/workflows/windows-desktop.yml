@@ -91,7 +91,7 @@ jobs:
           retention-days: 30
 
       - name: Publish Windows beta release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/desktop/windows-0.5.0-island-discord-scroll'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -103,4 +103,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --notes "Windows 10/11 beta 0.6.0: адаптивное окно и восстановление положения, экран запуска и офлайн-восстановления, удобные встроенные настройки, установка для текущего пользователя без обязательных прав администратора."
+          gh release edit windows-beta --prerelease --title "MKW Music для Windows — beta" --notes "Windows 10/11 beta 0.6.0 — тестовая сборка: русскоязычный установщик для текущего пользователя, адаптивное окно, экран запуска и офлайн-восстановления, встроенные настройки и исправления Windows-интеграции. Перед установкой удалять предыдущую версию не требуется. Пожалуйста, сообщайте об ошибках в PR #163."
