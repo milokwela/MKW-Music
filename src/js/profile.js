@@ -18,7 +18,7 @@ import { gesturesOn, setGestures, showGestureGuide } from './gestures.js';
 import { listenerStats } from './stats.js';
 import { liveBg, setLiveBg } from './viz.js';
 import { qualityMode, setQualityMode, qualityInfo, device, awake } from './quality.js';
-import { feedbackCard } from './feedback.js';
+import { feedbackCard, windowsFeedbackCard } from './feedback.js';
 import { telemetryOn, setTelemetry, openTelemetryInfo } from './telemetry.js';
 import { isOwnerMe, openInbox, unreadCount } from './inbox.js';
 import { openDevPanel } from './onboarding.js';
@@ -275,7 +275,22 @@ function changelogEntry(entry, open) {
 }
 
 const DESKTOP_CHANGELOG = [
-  { version: '0.4.0', date: '26 декабря 2026', text: 'Большое обновление Windows-версии: функции, которые работают на уровне рабочего стола.', new: [
+  { version: '0.7.0', date: '28 декабря 2026', text: 'Windows 11: полноценное управление островом, исправленная прокрутка мышью и отдельный интерфейс ПК.', new: [
+    'Кнопки паузы, следующего и предыдущего трека в системном острове подключены напрямую к плееру',
+    'Прокрутка колёсиком мыши вынесена в отдельную Windows-схему: список страниц прокручивается даже при сложной вложенной вёрстке',
+    'Остров получил обновлённое оформление в стиле Windows 11: полупрозрачная поверхность, мягкая подсветка, аккуратные кнопки и шкала',
+    'Текст песни на большом экране стал крупнее и удобнее для чтения; полоса прокрутки текста доступна мышью',
+    'В разделе «О MKW» показывается фактическая версия установленного Windows-приложения',
+    'В Windows убраны мобильная оценка MKW Android и телефонная проверка устройства; оставлена отправка ошибок ПК-версии'
+  ], fixed: [] },
+  { version: '0.6.0', date: '28 декабря 2026', text: 'Установка и поведение Windows-приложения.', new: [
+    'Установщик на русском языке для текущего пользователя, без обязательных прав администратора',
+    'Ярлыки рабочего стола и меню «Пуск», запуск после установки',
+    'Адаптивное окно: сохраняет размер и положение, восстанавливается после отключения монитора',
+    'Отдельные экраны запуска и восстановления после потери интернета',
+    'Встроенные настройки Windows и исправления автообновления'
+  ], fixed: [] },
+  { version: '0.4.0', date: '26 декабря 2026', text: 'Функции, которые работают на уровне рабочего стола.', new: [
     'Глобальные мультимедийные клавиши и управление громкостью с клавиатуры',
     'Закрытие окна в системный трей и возврат через значок MKW',
     'Нативные уведомления Windows о новых треках',
@@ -291,6 +306,8 @@ const DESKTOP_CHANGELOG = [
     'Снижена лишняя нагрузка от наблюдения за изменениями интерфейса'
   ], fixed: [] }
 ];
+
+const desktopVersion = () => window.mkwDesktop?.version || '—';
 
 const AV = (n) => `mkw.avatar.${n}`;
 // подсказка «поставьте своё фото», пока стоит человечек по умолчанию
@@ -913,7 +930,7 @@ function openProfileMenu() {
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
       item('set', 'palette', 'Настройки', window.mkwDesktop?.isDesktop ? 'Тема, звук, остров и функции Windows' : 'Тема, звук, уведомления, приложение'),
       item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
-    h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? 'MKW Music · Windows 0.4.0' : `MKW Music · v${VERSION}` }));
+    h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? `MKW Music · Windows ${desktopVersion()}` : `MKW Music · v${VERSION}` }));
   const wrap = h('div', { class: 'pmd' }, h('div', { class: 'pmd-bg', onclick: close }), panel);
   document.body.appendChild(wrap);
   // свайп вправо по шторке — закрыть (шторка едет за пальцем)
@@ -1193,8 +1210,8 @@ export function buildProfile(nick) {
     h('div', { class: 'ppane', 'data-pane': 'about', hidden: '' },
       // Windows показывает только свой EXE-журнал; мобильные APK и общие веб-версии сюда не подмешиваются.
       window.mkwDesktop?.isDesktop ? h('div', { class: 'about-card' },
-        h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music для Windows' }), h('span', { class: 'beta-badge', text: 'Windows · v0.4.0' }))),
-        feedbackCard(),
+        h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music' }), h('span', { class: 'beta-badge', text: `Windows · v${desktopVersion()}` }))),
+        windowsFeedbackCard(),
         refs.listeners,
         h('p', { class: 'profile-note', text: 'Отдельная версия для Windows 10 и 11. Собственные настройки рабочего стола, системный остров, Discord и автоматические обновления EXE.' }),
         DESKTOP_CHANGELOG.map((e, i) => changelogEntry(e, i === 0))) :
