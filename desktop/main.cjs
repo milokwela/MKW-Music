@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { createDiscordPresence } = require('./discord.cjs');
 const { createUpdater } = require('./updater.cjs');
+const { fitWindowBounds } = require('./window-layout.cjs');
 const {
   app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, globalShortcut,
   shell, session, screen, Notification
@@ -38,11 +39,10 @@ const DEFAULT_SETTINGS = Object.freeze({
 let desktopSettings = { ...DEFAULT_SETTINGS };
 let mainWindow = null;
 let islandWindow = null;
-let settingsWindow = null;
 let tray = null;
 let quitting = false;
 let launchHidden = false;
-let islandMoveTimer = null;
+let windowStateTimer = null;
 let updater = null;
 let discordPresence = null;
 let discordStatus = { connected: false, message: 'Ожидание Discord' };
@@ -71,6 +71,49 @@ function getIcon() {
 }
 
 function settingsPath() { return path.join(app.getPath('userData'), 'desktop-settings.json'); }
+function windowStatePath() { return path.join(app.getPath('userData'), 'window-state.json'); }
+
+function readWindowState() {
+  try {
+    const value = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+    if (value && Number.isFinite(value.x) && Number.isFinite(value.y) &&
+        Number.isFinite(value.width) && Number.isFinite(value.height)) return value;
+  } catch { /* first launch or damaged state: use a safe default */ }
+  return null;
+}
+
+function getWindowLayout() {
+  const saved = readWindowState();
+  const fallback = screen.getPrimaryDisplay();
+  let display = fallback;
+  if (saved) {
+    try { display = screen.getDisplayMatching(saved); } catch { display = fallback; }
+  }
+  return fitWindowBounds(display.workArea, saved);
+}
+
+function saveWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+  try {
+    const bounds = mainWindow.getNormalBounds();
+    fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
+    fs.writeFileSync(windowStatePath(), JSON.stringify({
+      ...bounds,
+      maximized: mainWindow.isMaximized()
+    }, null, 2), 'utf8');
+  } catch (error) {
+    console.warn('Не удалось сохранить размер окна Windows:', error);
+  }
+}
+
+function scheduleWindowStateSave() {
+  if (windowStateTimer) clearTimeout(windowStateTimer);
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = null;
+    saveWindowState();
+  }, 450);
+  if (windowStateTimer.unref) windowStateTimer.unref();
+}
 
 function normalizeSettings(input = {}) {
   const next = { ...DEFAULT_SETTINGS };
@@ -108,7 +151,7 @@ function persistSettings() {
 }
 
 function isTrustedSender(event) {
-  return [mainWindow, settingsWindow, islandWindow].some((win) =>
+  return [mainWindow, islandWindow].some((win) =>
     win && !win.isDestroyed() && event.sender.id === win.webContents.id);
 }
 
@@ -203,8 +246,14 @@ function islandBounds() {
 function resizeIsland() {
   if (!islandWindow || islandWindow.isDestroyed()) return;
   const bounds = islandBounds();
-  islandWindow.setBounds(bounds, false);
-  islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
+  const current = islandWindow.getBounds();
+  if (current.x !== bounds.x || current.y !== bounds.y ||
+      current.width !== bounds.width || current.height !== bounds.height) {
+    islandWindow.setBounds(bounds, false);
+  }
+  if (!islandWindow.webContents.isLoading()) {
+    islandWindow.webContents.send('mkw:island:size', desktopSettings.islandSize);
+  }
 }
 
 function islandDisplayState() {
@@ -328,11 +377,14 @@ function createIslandWindow() {
 
 function createMainWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) return;
+  const layout = getWindowLayout();
   mainWindow = new BrowserWindow({
-    width: 1500,
-    height: 960,
-    minWidth: MIN_WIDTH,
-    minHeight: MIN_HEIGHT,
+    x: layout.x,
+    y: layout.y,
+    width: layout.width,
+    height: layout.height,
+    minWidth: layout.minWidth,
+    minHeight: layout.minHeight,
     show: false,
     frame: true,
     title: 'MKW Music',
@@ -383,18 +435,24 @@ function createMainWindow() {
       openSettingsWindow();
     }
   });
-  mainWindow.on('move', () => {
+  const refreshWindowLayout = () => {
+    scheduleWindowStateSave();
     updateIslandVisibility();
-  });
+  };
+  mainWindow.on('move', refreshWindowLayout);
+  mainWindow.on('resize', scheduleWindowStateSave);
+  mainWindow.on('maximize', scheduleWindowStateSave);
+  mainWindow.on('unmaximize', scheduleWindowStateSave);
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (layout.maximized) mainWindow.maximize();
     if (launchHidden) { mainWindow.hide(); return; }
     mainWindow.show(); mainWindow.focus();
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    if (windowStateTimer) { clearTimeout(windowStateTimer); windowStateTimer = null; }
     if (islandWindow && !islandWindow.isDestroyed()) islandWindow.close();
-    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
     if (process.platform !== 'darwin' && !quitting) app.quit();
   });
   mainWindow.loadURL(APP_URL).catch((error) => {
@@ -405,8 +463,16 @@ function createMainWindow() {
 
 function openSettingsWindow() {
   showMainWindow();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('mkw:settings:open');
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const sendOpenRequest = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mkw:settings:open');
+  };
+  // The tray can be clicked while the remote app is still loading. Queue the
+  // request so the preload listener cannot miss it during first launch.
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', sendOpenRequest);
+  } else {
+    sendOpenRequest();
   }
 }
 
@@ -435,9 +501,6 @@ function createTray() {
   tray.on('double-click', showMainWindow);
 }
 
-ipcMain.on('mkw:settings:close', (event) => {
-  if (settingsWindow && event.sender.id === settingsWindow.webContents.id) settingsWindow.close();
-});
 ipcMain.on('mkw:open-settings', (event) => {
   if (!mainWindow || event.sender.id !== mainWindow.webContents.id) return;
   openSettingsWindow();
@@ -539,6 +602,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   quitting = true;
+  if (windowStateTimer) { clearTimeout(windowStateTimer); windowStateTimer = null; }
+  saveWindowState();
   if (updater) updater.close();
   if (discordPresence) discordPresence.close();
   globalShortcut.unregisterAll();
