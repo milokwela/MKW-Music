@@ -79,9 +79,8 @@ function normalizeSettings(input = {}) {
   if (typeof input.showWhenPaused === 'boolean') next.showWhenPaused = input.showWhenPaused;
   if (typeof input.showProgress === 'boolean') next.showProgress = input.showProgress;
   if (['compact', 'regular', 'wide'].includes(input.islandSize)) next.islandSize = input.islandSize;
-  if (['left', 'center', 'right', 'custom'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
-  if (Number.isFinite(input.islandX)) next.islandX = Math.round(input.islandX);
-  if (Number.isFinite(input.islandY)) next.islandY = Math.round(input.islandY);
+  if (['left', 'center', 'right'].includes(input.islandPosition)) next.islandPosition = input.islandPosition;
+  // User-dragged coordinates are intentionally ignored: the island is anchored to the screen.
   if (typeof input.autoStart === 'boolean') next.autoStart = input.autoStart;
   if (typeof input.startMinimized === 'boolean') next.startMinimized = input.startMinimized;
   if (typeof input.autoUpdate === 'boolean') next.autoUpdate = input.autoUpdate;
@@ -198,10 +197,6 @@ function islandBounds() {
   let y = area.y + 8;
   if (desktopSettings.islandPosition === 'left') x = area.x + 16;
   if (desktopSettings.islandPosition === 'right') x = area.x + area.width - width - 16;
-  if (desktopSettings.islandPosition === 'custom' && Number.isFinite(desktopSettings.islandX) && Number.isFinite(desktopSettings.islandY)) {
-    x = Math.max(area.x + 8, Math.min(desktopSettings.islandX, area.x + area.width - width - 8));
-    y = Math.max(area.y + 8, Math.min(desktopSettings.islandY, area.y + area.height - size.height - 8));
-  }
   return { x, y, width, height: size.height };
 }
 
@@ -309,7 +304,7 @@ function createIslandWindow() {
     backgroundColor: '#00000000',
     hasShadow: false,
     resizable: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -326,14 +321,6 @@ function createIslandWindow() {
   });
   islandWindow.setAlwaysOnTop(true, 'screen-saver', 1);
   islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  islandWindow.on('move', () => {
-    if (desktopSettings.islandPosition !== 'custom' || !islandWindow || islandWindow.isDestroyed()) return;
-    const [x, y] = islandWindow.getPosition();
-    desktopSettings.islandX = x;
-    desktopSettings.islandY = y;
-    if (islandMoveTimer) clearTimeout(islandMoveTimer);
-    islandMoveTimer = setTimeout(() => { islandMoveTimer = null; persistSettings(); }, 180);
-  });
   islandWindow.on('closed', () => { islandWindow = null; });
   islandWindow.webContents.on('did-finish-load', updateIslandVisibility);
   islandWindow.loadFile(path.join(__dirname, 'island.html')).catch((error) => console.error('Остров:', error));
@@ -397,7 +384,7 @@ function createMainWindow() {
     }
   });
   mainWindow.on('move', () => {
-    if (desktopSettings.islandPosition !== 'custom') updateIslandVisibility();
+    updateIslandVisibility();
   });
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -506,11 +493,6 @@ ipcMain.on('mkw:media-volume-adjust', (event, delta) => {
   if (!isTrustedSender(event)) return;
   sendVolumeDelta(delta);
 });
-ipcMain.on('mkw:island:drag-start', (event) => {
-  if (!islandWindow || event.sender.id !== islandWindow.webContents.id) return;
-  desktopSettings.islandPosition = 'custom';
-  persistSettings();
-});
 ipcMain.handle('mkw:settings:get', (event) => isTrustedSender(event) ? {
   ...desktopSettings,
   desktopVersion: app.getVersion(),
@@ -576,9 +558,9 @@ app.whenReady().then(() => {
   createIslandWindow();
   createTray();
   registerGlobalShortcuts();
-  screen.on('display-metrics-changed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
-  screen.on('display-added', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
-  screen.on('display-removed', () => desktopSettings.islandPosition !== 'custom' && updateIslandVisibility());
+  screen.on('display-metrics-changed', updateIslandVisibility);
+  screen.on('display-added', updateIslandVisibility);
+  screen.on('display-removed', updateIslandVisibility);
   app.on('activate', showMainWindow);
 });
 
