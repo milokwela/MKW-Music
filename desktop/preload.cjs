@@ -2,10 +2,11 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 const { attachMediaControlBridge } = require('./media-controls.cjs');
+const { attachWheelScrollBridge } = require('./wheel-scroll.cjs');
 
 contextBridge.exposeInMainWorld('mkwDesktop', {
   isDesktop: true,
-  version: require('./package.json').version,
+  version: require('./package.json').version || '0.8.0',
   openSettings: () => ipcRenderer.send('mkw:open-settings'),
   getSettings: () => ipcRenderer.invoke('mkw:settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('mkw:settings:set', patch),
@@ -117,7 +118,40 @@ function openWindowsSettingsPanel() {
     .mkw-ws-panel footer button{border:0;border-radius:12px;padding:10px 13px;background:#ed83b7;color:#20131b;font-weight:750;cursor:pointer}.mkw-ws-panel footer button:disabled{opacity:.55;cursor:wait}
     #mkw-ws-install{background:#9ee6c2}
     #mkw-windows-settings button:focus-visible,#mkw-windows-settings input:focus-visible,#mkw-windows-settings select:focus-visible{outline:2px solid #ed83b7;outline-offset:3px}
-    @media(max-width:680px){.mkw-ws-layout{grid-template-columns:1fr}.mkw-ws-panel{max-height:94vh;border-radius:18px}}
+    @media(max-width:680px){.mkw-ws-layout{grid-template-columns:1fr}.mkw-ws-panel{max-height:94vh;border-radius:20px}}
+    #mkw-windows-settings .mkw-ws-backdrop{background:radial-gradient(80% 65% at 10% 0%,rgba(224,112,171,.17),transparent 70%),radial-gradient(70% 70% at 100% 100%,rgba(143,111,205,.14),transparent 68%),rgba(6,5,10,.78)}
+    #mkw-windows-settings .mkw-ws-panel{width:min(940px,100%);max-height:min(92vh,980px);border:1px solid rgba(255,255,255,.17);border-radius:30px;background:radial-gradient(90% 80% at 100% 0%,rgba(190,112,169,.13),transparent 65%),linear-gradient(145deg,#211b2a 0%,#17141e 54%,#121018 100%);box-shadow:0 34px 100px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.09);padding:clamp(20px,3vw,32px)}
+    #mkw-windows-settings .mkw-ws-panel header{align-items:flex-start;padding-bottom:8px}
+    #mkw-windows-settings .mkw-ws-panel header small{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid rgba(242,151,195,.22);border-radius:999px;background:rgba(237,131,183,.09);letter-spacing:.16em}
+    #mkw-windows-settings .mkw-ws-panel h2{font-size:clamp(24px,3vw,31px);letter-spacing:-.045em}
+    #mkw-windows-settings .mkw-ws-close{width:42px;height:42px;border:1px solid rgba(255,255,255,.11);background:rgba(255,255,255,.065);transition:background .18s,transform .18s}
+    #mkw-windows-settings .mkw-ws-close:hover{background:rgba(237,131,183,.18);transform:rotate(90deg)}
+    #mkw-windows-settings .mkw-ws-status{padding:11px 15px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.045);color:#e9dfeb}
+    #mkw-windows-settings .mkw-ws-layout{gap:14px}
+    #mkw-windows-settings .mkw-ws-group{padding:16px 18px;border:1px solid rgba(255,255,255,.09);border-radius:21px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:border-color .18s,background .18s}
+    #mkw-windows-settings .mkw-ws-group:hover{border-color:rgba(237,131,183,.24);background:linear-gradient(145deg,rgba(237,131,183,.065),rgba(255,255,255,.025))}
+    #mkw-windows-settings .mkw-ws-group h3{display:flex;align-items:center;gap:8px;margin-bottom:12px;color:#efa6ca;font-size:10px;font-weight:850;letter-spacing:.16em}
+    #mkw-windows-settings .mkw-ws-group h3:before{content:"";width:6px;height:6px;border-radius:50%;background:#ed83b7;box-shadow:0 0 12px rgba(237,131,183,.7)}
+    #mkw-windows-settings .mkw-ws-group label{padding:12px 0;border-top-color:rgba(255,255,255,.07)}
+    #mkw-windows-settings .mkw-ws-group label b{font-size:13px;font-weight:720;color:#fbf6fc}
+    #mkw-windows-settings .mkw-ws-group label small{font-size:11px;line-height:1.45;color:#aaa1b1}
+    #mkw-windows-settings .mkw-ws-group input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;width:44px;height:25px;border:1px solid rgba(255,255,255,.17);border-radius:99px;background:#403946;box-shadow:inset 0 1px 3px rgba(0,0,0,.32);transition:background .18s,border-color .18s;flex:none}
+    #mkw-windows-settings .mkw-ws-group input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:#e8e0ea;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s cubic-bezier(.2,.8,.2,1),background .18s}
+    #mkw-windows-settings .mkw-ws-group input[type=checkbox]:checked{background:linear-gradient(100deg,#ce65a0,#f49bc4);border-color:rgba(248,168,208,.72)}
+    #mkw-windows-settings .mkw-ws-group input[type=checkbox]:checked:after{transform:translateX(19px);background:#fff}
+    #mkw-windows-settings .mkw-ws-group select{max-width:145px;padding:9px 34px 9px 12px;border:1px solid rgba(255,255,255,.13);border-radius:13px;background:#282330;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.04);font:600 12px "Segoe UI",system-ui,sans-serif}
+    #mkw-windows-settings .mkw-ws-discord{padding-top:12px;color:#c5b9c9}
+    #mkw-windows-settings .mkw-ws-discord.ok{color:#9ee6c2}
+    #mkw-windows-settings .mkw-ws-update{padding-top:12px}
+    #mkw-windows-settings .mkw-ws-progress{height:7px;background:rgba(255,255,255,.09)}
+    #mkw-windows-settings .mkw-ws-panel footer{padding-top:17px;border-top:1px solid rgba(255,255,255,.07);font-size:11px}
+    #mkw-windows-settings .mkw-ws-panel footer button{min-height:40px;padding:0 17px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.07);color:#f8edf5;transition:transform .16s,background .16s}
+    #mkw-windows-settings .mkw-ws-panel footer button:hover{background:rgba(237,131,183,.17);transform:translateY(-1px)}
+    #mkw-windows-settings .mkw-ws-panel footer button:disabled{transform:none}
+    #mkw-windows-settings .mkw-ws-panel footer #mkw-ws-check{border:0;background:linear-gradient(110deg,#d86da8,#f19bc4);color:#241520;box-shadow:0 5px 18px rgba(216,109,168,.19)}
+    #mkw-windows-settings .mkw-ws-panel footer #mkw-ws-install{border:0;background:linear-gradient(110deg,#95ddbb,#c4f1d8);color:#10251c}
+    #mkw-windows-settings button:focus-visible,#mkw-windows-settings input:focus-visible,#mkw-windows-settings select:focus-visible{outline:2px solid #f29cc6;outline-offset:3px}
+    @media(prefers-reduced-motion:reduce){#mkw-windows-settings *{transition:none!important}}
   `;
   document.head.appendChild(style);
   document.body.appendChild(root);
@@ -203,18 +237,31 @@ function mountDesktopMode() {
   style.textContent = [
     'html.mkw-desktop-app, html.mkw-desktop-app body { width:100% !important; height:100% !important; min-height:0 !important; overflow:hidden !important; }',
     'html.mkw-desktop-app body { position:relative !important; box-sizing:border-box !important; padding:0 !important; overscroll-behavior:none; }',
-    'html.mkw-desktop-app #app { width:min(100% - 64px,1480px) !important; max-width:1480px !important; height:100vh !important; min-height:0 !important; max-height:100vh !important; overflow-x:hidden !important; overflow-y:auto !important; overscroll-behavior-y:contain; scrollbar-gutter:stable; scrollbar-width:thin; margin:0 auto !important; padding-bottom:140px !important; }',
-    'html.mkw-desktop-app #auth-screen { min-height:calc(100vh - 32px) !important; }',
-    'html.mkw-desktop-app #artist-page, html.mkw-desktop-app #user-page { scrollbar-width:thin; scrollbar-color:rgba(237,131,183,.55) transparent; }',
-    'html.mkw-desktop-app #fp-lyrics { width:min(100%,860px) !important; max-width:min(100%,860px) !important; height:min(72vh,760px) !important; min-height:360px !important; max-height:76vh !important; margin:0 auto !important; -webkit-mask-image:none !important; mask-image:none !important; }',
-    'html.mkw-desktop-app #fp-lyrics .ly-scroll { height:100% !important; min-height:0 !important; padding:clamp(72px,12vh,150px) clamp(24px,4vw,58px) !important; overflow-y:auto !important; scrollbar-width:thin !important; scrollbar-color:rgba(237,131,183,.72) rgba(255,255,255,.08) !important; scroll-behavior:smooth; }',
-    'html.mkw-desktop-app #fp-lyrics .ly-line { max-width:760px; margin-inline:auto; font-size:clamp(19px,1.7vw,28px) !important; line-height:1.55 !important; font-weight:700 !important; padding:9px 0 !important; overflow-wrap:anywhere; }',
-    'html.mkw-desktop-app #fp-lyrics .ly-line.static { font-size:clamp(16px,1.25vw,21px) !important; font-weight:550 !important; line-height:1.7 !important; opacity:.96 !important; }',
-    'html.mkw-desktop-app #full-player.fp2 #fp-stage > #fp-lyrics { display:flex !important; inset:0 !important; width:auto !important; height:auto !important; min-height:0 !important; max-height:none !important; max-width:none !important; margin:0 !important; }',
-    'html.mkw-desktop-app #full-player.fp2 #fp-stage > #fp-lyrics .ly-scroll { padding:clamp(34px,7vh,88px) clamp(22px,3vw,46px) !important; }',
-    'html.mkw-desktop-app #full-player.fp2 #fp-stage #fp-lyrics .ly-line { font-size:clamp(17px,1.5vw,25px) !important; line-height:1.5 !important; }',
-    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-inner { overflow-y:auto; scrollbar-width:thin; }',
-    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-inner #fp-stage { min-height:0; }',
+    'html.mkw-desktop-app #app { display:block !important; width:min(100% - 64px,1480px) !important; max-width:1480px !important; height:100vh !important; min-height:0 !important; max-height:100vh !important; overflow:hidden !important; margin:0 auto !important; padding:0 !important; }',
+    'html.mkw-desktop-app #app > main { display:block !important; width:100% !important; height:100% !important; min-height:0 !important; max-height:100% !important; overflow-x:hidden !important; overflow-y:auto !important; overscroll-behavior-y:contain; scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:rgba(232,133,183,.55) transparent; padding:0 0 160px !important; scroll-behavior:auto !important; }',
+    'html.mkw-desktop-app #auth-screen { min-height:100vh !important; max-height:100vh !important; overflow-y:auto !important; scrollbar-width:thin; }',
+    'html.mkw-desktop-app #artist-page, html.mkw-desktop-app #user-page { scrollbar-width:thin; scrollbar-color:rgba(237,131,183,.55) transparent; overscroll-behavior:contain; }',
+    'html.mkw-desktop-app #view-profile .about-top { gap:14px !important; align-items:center !important; }',
+    'html.mkw-desktop-app #view-profile .about-top > div { display:flex !important; flex-direction:column !important; align-items:flex-start !important; gap:5px !important; min-width:0 !important; }',
+    'html.mkw-desktop-app #view-profile .about-top .beta-badge { display:inline-flex !important; align-items:center; width:fit-content; white-space:nowrap; margin:0 !important; padding:5px 10px; border-radius:999px; }',
+    'html.mkw-desktop-app #fp-lyrics { width:100% !important; max-width:none !important; height:100% !important; min-height:0 !important; max-height:none !important; margin:0 !important; -webkit-mask-image:none !important; mask-image:none !important; border-radius:26px; background:linear-gradient(145deg,rgba(33,27,42,.96),rgba(17,15,23,.94)); border:1px solid rgba(255,255,255,.11); }',
+    'html.mkw-desktop-app #fp-lyrics .ly-scroll { width:100% !important; height:100% !important; min-height:0 !important; max-height:none !important; padding:clamp(24px,3vh,42px) clamp(28px,4vw,58px) !important; overflow-y:auto !important; scrollbar-width:thin !important; scrollbar-color:rgba(237,131,183,.72) rgba(255,255,255,.06) !important; scroll-behavior:auto !important; overscroll-behavior:contain; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-line { max-width:880px; margin-inline:auto; font-size:clamp(22px,1.85vw,34px) !important; line-height:1.55 !important; font-weight:720 !important; padding:11px 0 !important; overflow-wrap:anywhere; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-line.now { font-size:clamp(25px,2.05vw,38px) !important; transform:translateX(4px); }',
+    'html.mkw-desktop-app #fp-lyrics .ly-line.static { font-size:clamp(18px,1.3vw,23px) !important; font-weight:550 !important; line-height:1.72 !important; opacity:.94 !important; }',
+    'html.mkw-desktop-app #fp-lyrics .ly-msg { max-width:620px; margin:0 auto; padding:36px 12px; font-size:16px; line-height:1.6; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-inner { display:grid !important; width:min(1440px,calc(100vw - 80px)) !important; max-width:1440px !important; height:calc(100vh - 48px) !important; min-height:0 !important; max-height:none !important; grid-template-columns:minmax(0,1.08fr) minmax(380px,.92fr) !important; grid-template-rows:54px minmax(0,1fr) auto auto auto auto !important; align-items:stretch !important; gap:clamp(12px,1.6vw,24px) !important; padding:18px !important; overflow:hidden !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-top { grid-column:1 / -1 !important; grid-row:1 !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on #fp-stage { position:relative !important; grid-column:1 !important; grid-row:2 / span 5 !important; width:100% !important; height:100% !important; min-height:0 !important; max-height:none !important; aspect-ratio:auto !important; margin:0 !important; align-self:stretch !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on #fp-stage > #fp-art { display:none !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on #fp-stage > #fp-lyrics { display:flex !important; position:absolute !important; inset:0 !important; width:100% !important; height:100% !important; min-height:0 !important; max-height:none !important; max-width:none !important; margin:0 !important; opacity:1 !important; transform:none !important; pointer-events:auto !important; z-index:2 !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-meta { grid-column:2 !important; grid-row:2 !important; align-self:end !important; margin:0 !important; min-height:56px; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-seek { grid-column:2 !important; grid-row:3 !important; align-self:center !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-controls { grid-column:2 !important; grid-row:4 !important; align-self:center !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-extra { grid-column:2 !important; grid-row:5 !important; align-self:center !important; }',
+    'html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-note, html.mkw-desktop-app #full-player.fp2.lyrics-on .fp-src { grid-column:2 !important; grid-row:6 !important; align-self:start !important; }',
+    'html.mkw-desktop-app #full-player.lyrics-on:not(.fp2) #fp-lyrics { width:min(100%,1000px) !important; max-width:1000px !important; height:min(70vh,780px) !important; min-height:400px !important; max-height:78vh !important; margin:18px auto !important; }',
+    'html.mkw-desktop-app #full-player.lyrics-on:not(.fp2) .fp-inner { overflow-y:auto !important; scrollbar-width:thin; }',
     'html.mkw-desktop-app #dock { left:50% !important; right:auto !important; width:min(1120px,calc(100vw - 80px)) !important; transform:translateX(-50%); padding-bottom:14px !important; }',
     'html.mkw-desktop-app #bottom-nav, html.mkw-desktop-app #bottom-nav .nav-inner { max-width:1120px !important; }',
     'html.mkw-desktop-app #mini-player { max-width:720px !important; }',
@@ -229,34 +276,8 @@ function mountDesktopMode() {
   // the contextBridge API exists in the page world and is not readable from here.
   attachMediaControlBridge(ipcRenderer, document);
 
-  const appRoot = document.getElementById('app');
-  document.addEventListener('wheel', (event) => {
-    if (event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
-    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-    if (!target) return;
-    const multiplier = event.deltaMode === 1
-      ? (parseFloat(getComputedStyle(target).lineHeight) || 20)
-      : event.deltaMode === 2 ? (appRoot?.clientHeight || window.innerHeight) : 1;
-    const delta = event.deltaY * multiplier;
-    if (!Number.isFinite(delta) || !delta) return;
-
-    // Keep nested panels usable. If an inner panel can scroll in this direction,
-    // let Chromium handle it normally; overlays must never scroll the page behind them.
-    const overlay = target.closest('#artist-page, #user-page, #sheet, #full-player, .mkw-ws-panel, .pmd-panel');
-    for (let node = target; node && node !== appRoot; node = node.parentElement) {
-      const overflowY = getComputedStyle(node).overflowY;
-      if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) {
-        const canScroll = delta < 0
-          ? node.scrollTop > 0
-          : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
-        if (canScroll || overlay) return;
-      }
-    }
-    if (overlay || !appRoot || appRoot.hidden) return;
-    const before = appRoot.scrollTop;
-    appRoot.scrollTop += delta;
-    if (appRoot.scrollTop !== before) event.preventDefault();
-  }, { capture: true, passive: false });
+  attachMediaControlBridge(ipcRenderer, window);
+  attachWheelScrollBridge(document, window);
 }
 
 window.addEventListener('DOMContentLoaded', mountDesktopMode, { once: true });
