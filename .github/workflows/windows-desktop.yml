@@ -56,7 +56,8 @@ jobs:
           node --check prepare-icon.cjs
           node --check window-layout.cjs
           node --check media-controls.cjs
-          node --test test/window-layout.test.cjs test/media-controls.test.cjs
+          node --check wheel-scroll.cjs
+          node --test test/window-layout.test.cjs test/media-controls.test.cjs test/wheel-scroll.test.cjs
           node --experimental-default-type=module --check ../src/js/app.js
           node --experimental-default-type=module --check ../src/js/profile.js
           node --experimental-default-type=module --check ../src/js/changelog.js
