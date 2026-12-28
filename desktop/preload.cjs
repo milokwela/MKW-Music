@@ -272,11 +272,9 @@ function mountDesktopMode() {
   document.head.appendChild(style);
   // Playback clock comes from src/js/player.js through reportPlayback(). Do not poll
   // DOM or #preview-player here: that used to overwrite YouTube/audio time with zero.
-  // This preload runs in Electron's isolated world. Listen to IPC here directly;
-  // the contextBridge API exists in the page world and is not readable from here.
-  attachMediaControlBridge(ipcRenderer, document);
-
+  // Deliver media commands to the page's player module without synthetic DOM clicks.
   attachMediaControlBridge(ipcRenderer, window);
+  attachWheelScrollBridge(document, window);
   attachWheelScrollBridge(document, window);
 }
 
