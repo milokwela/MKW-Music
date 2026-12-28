@@ -49,6 +49,8 @@ jobs:
           node --check discord.cjs
           node --check updater.cjs
           node --check prepare-icon.cjs
+          node --check window-layout.cjs
+          node --test test/window-layout.test.cjs
           node --experimental-default-type=module --check ../src/js/app.js
           node --experimental-default-type=module --check ../src/js/profile.js
           node --experimental-default-type=module --check ../src/js/changelog.js
@@ -68,6 +70,10 @@ jobs:
           }
           if (-not (Test-Path "dist/latest.yml")) {
             throw "Auto-update manifest latest.yml was not produced."
+          }
+          $manifest = Get-Content "dist/latest.yml" -Raw
+          if ($manifest -notmatch "version:\s*0\.6\.0") {
+            throw "Auto-update manifest version does not match Windows 0.6.0."
           }
           $files | ForEach-Object {
             Write-Host ("Installer: {0} ({1:N2} MB)" -f $_.FullName, ($_.Length / 1MB))
@@ -97,4 +103,4 @@ jobs:
               --notes "Десктопная beta-версия MKW Music для Windows 10 и Windows 11."
           fi
           gh release upload windows-beta desktop/dist/MKW-Music-Setup-*.exe desktop/dist/*.blockmap desktop/dist/latest.yml --clobber
-          gh release edit windows-beta --notes "Windows 10/11 beta 0.5.0: закреплённый системный остров, встроенные настройки Windows, исправление таймера Discord и адаптивная прокрутка."
+          gh release edit windows-beta --notes "Windows 10/11 beta 0.6.0: адаптивное окно и восстановление положения, экран запуска и офлайн-восстановления, удобные встроенные настройки, установка для текущего пользователя без обязательных прав администратора."
