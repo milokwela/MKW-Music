@@ -1,12 +1,95 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
-const { attachMediaControlBridge } = require('./media-controls.cjs');
-const { attachWheelScrollBridge } = require('./wheel-scroll.cjs');
+
+// Sandboxed Electron preload scripts can require only Electron itself.
+// Keep these tiny bridges in this file instead of importing local CommonJS modules.
+const ALLOWED_MEDIA_ACTIONS = new Set(['toggle', 'next', 'previous']);
+const MEDIA_EVENT_NAME = 'mkw-desktop-media-control';
+
+function attachMediaControlBridge(ipc, targetWindow) {
+  const listener = (_event, action) => {
+    if (!ALLOWED_MEDIA_ACTIONS.has(action)) return;
+    if (!targetWindow || typeof targetWindow.dispatchEvent !== 'function' ||
+        typeof targetWindow.CustomEvent !== 'function') return;
+    targetWindow.dispatchEvent(new targetWindow.CustomEvent(MEDIA_EVENT_NAME, { detail: action }));
+  };
+  ipc.on('mkw:media-control', listener);
+  return () => ipc.removeListener('mkw:media-control', listener);
+}
+
+const MODAL_SELECTOR = '#sheet.open, #artist-page, #user-page, #full-player, #mkw-windows-settings';
+const FORM_SELECTOR = 'input, select, textarea, [contenteditable="true"]';
+
+function getTargetElement(target) {
+  if (!target) return null;
+  if (target.nodeType === 1) return target;
+  return target.parentElement || null;
+}
+
+function canScroll(node, delta, view) {
+  if (!node || !node.clientHeight || node.scrollHeight <= node.clientHeight + 1) return false;
+  const style = view.getComputedStyle(node);
+  if (!/(auto|scroll|overlay)/.test(style.overflowY || style.overflow || '')) return false;
+  const max = Math.max(0, node.scrollHeight - node.clientHeight);
+  return delta < 0 ? node.scrollTop > 0 : node.scrollTop < max - 0.5;
+}
+
+function wheelDelta(event, target, view) {
+  if (event.deltaMode === 1) {
+    const lineHeight = parseFloat(view.getComputedStyle(target).lineHeight);
+    return event.deltaY * (Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight : 20);
+  }
+  if (event.deltaMode === 2) return event.deltaY * Math.max(1, view.innerHeight || 800);
+  return event.deltaY;
+}
+
+function attachWheelScrollBridge(doc, view) {
+  const listener = (event) => {
+    if (!event || event.defaultPrevented || event.ctrlKey || !event.deltaY) return;
+    const target = getTargetElement(event.target);
+    if (!target) return;
+    if (typeof target.closest === 'function' && target.closest(FORM_SELECTOR)) return;
+
+    const delta = wheelDelta(event, target, view);
+    if (!Number.isFinite(delta) || !delta) return;
+    const modal = typeof target.closest === 'function' ? target.closest(MODAL_SELECTOR) : null;
+
+    let scrollTarget = null;
+    for (let node = target; node; node = node.parentElement) {
+      if (canScroll(node, delta, view)) {
+        scrollTarget = node;
+        break;
+      }
+    }
+
+    if (!scrollTarget && modal) return;
+
+    if (!scrollTarget) {
+      const app = doc.querySelector('#app');
+      const page = app && !app.hidden
+        ? doc.querySelector('#app > main')
+        : doc.querySelector('#auth-screen');
+      if (canScroll(page, delta, view)) scrollTarget = page;
+    }
+    if (!scrollTarget) return;
+
+    const max = Math.max(0, scrollTarget.scrollHeight - scrollTarget.clientHeight);
+    const next = Math.max(0, Math.min(max, scrollTarget.scrollTop + delta));
+    if (next === scrollTarget.scrollTop) return;
+    event.preventDefault();
+    scrollTarget.scrollTop = next;
+  };
+
+  doc.addEventListener('wheel', listener, { capture: true, passive: false });
+  return () => doc.removeEventListener('wheel', listener, { capture: true });
+}
+
+
 
 contextBridge.exposeInMainWorld('mkwDesktop', {
   isDesktop: true,
-  version: require('./package.json').version || '0.8.0',
+  version: '0.8.1', // Keep in sync with desktop/package.json; verified by preload-sandbox.test.cjs
   openSettings: () => ipcRenderer.send('mkw:open-settings'),
   getSettings: () => ipcRenderer.invoke('mkw:settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('mkw:settings:set', patch),
