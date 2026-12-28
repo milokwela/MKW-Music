@@ -37,7 +37,8 @@ contextBridge.exposeInMainWorld('mkwDesktop', {
     ipcRenderer.on('mkw:media-control', listener);
     return () => ipcRenderer.removeListener('mkw:media-control', listener);
   },
-  toggleFullscreen: () => ipcRenderer.invoke('mkw:window:action', 'fullscreen')
+  toggleFullscreen: () => ipcRenderer.invoke('mkw:window:action', 'fullscreen'),
+  retryConnection: () => ipcRenderer.send('mkw:app:retry')
 });
 
 function clickFirst(selectors) {
@@ -58,7 +59,7 @@ function openWindowsSettingsPanel() {
     return;
   }
   let root = document.getElementById('mkw-windows-settings');
-  if (root) { root.hidden = false; root.querySelector('.mkw-ws-close')?.focus(); return; }
+  if (root) { document.body.style.overflow = 'hidden'; root.hidden = false; root.querySelector('.mkw-ws-close')?.focus(); return; }
 
   const previousFocus = document.activeElement;
   const previousOverflow = document.body.style.overflow;
