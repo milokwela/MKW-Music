@@ -30,6 +30,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 /* ---------- Нижняя навигация ---------- */
 #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 12px calc(10px + env(safe-area-inset-bottom)); pointer-events: none; }
 #dock > * { pointer-events: auto; }
+/* The mini-player and navigation are one shared dock. Reserve the full combined height so it never covers the bottom of any catalog/view. */
+body:has(#mini-player:not([hidden])) { --dock-h: 148px; }
+@media (max-width: 899px) { body:has(#mini-player:not([hidden])) { --dock-h: 142px; } }
 #bottom-nav {
   position: relative; width: 100%; max-width: 560px; border-radius: 36px; border: 1px solid color-mix(in srgb, var(--on-bg) 16%, transparent); box-shadow: 0 8px 28px rgba(0,0,0,.28);
   height: var(--nav-h); display: flex; justify-content: center;
