@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseNeteaseYrc, activeWordIndex, scaleTimedLyrics } from '../src/js/lyrics-timing.js';
+
+test('parses NetEase YRC line and absolute word timestamps', () => {
+  const input = [
+    '{"t":0,"c":[{"tx":"metadata"}]}',
+    '[1000,900](1000,250,0)I (1250,350,0)love (1600,300,0)MKW',
+    '[2200,600](2200,280,0)Next (2480,320,0)line'
+  ].join('\n');
+  const lines = parseNeteaseYrc(input);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].text, 'I love MKW');
+  assert.equal(lines[0].words.length, 3);
+  assert.deepEqual(lines[0].words.map((word) => word.t), [1, 1.25, 1.6]);
+  assert.equal(lines[1].text, 'Next line');
+});
+
+test('does not make up word times for plain LRC or malformed lines', () => {
+  assert.deepEqual(parseNeteaseYrc('[00:01.00]A normal LRC line\nnot timed'), []);
+});
+
+test('selects only the word whose real start timestamp has arrived', () => {
+  const words = [{ t: 1 }, { t: 1.25 }, { t: 1.6 }];
+  assert.equal(activeWordIndex(words, 0.999), -1);
+  assert.equal(activeWordIndex(words, 1), 0);
+  assert.equal(activeWordIndex(words, 1.249), 0);
+  assert.equal(activeWordIndex(words, 1.25), 1);
+  assert.equal(activeWordIndex(words, 2), 2);
+});
+
+test('scales line and word timestamps together for slowed and sped versions', () => {
+  const [line] = scaleTimedLyrics([{
+    t: 1,
+    d: 2,
+    words: [{ t: 1, d: 0.5 }, { t: 1.5, d: 1 }]
+  }], 1.5);
+  assert.equal(line.t, 1.5);
+  assert.equal(line.d, 3);
+  assert.deepEqual(line.words.map((word) => [word.t, word.d]), [[1.5, 0.75], [2.25, 1.5]]);
+});
+
