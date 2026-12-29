@@ -156,6 +156,7 @@ function message(txt) {
 function wordsOf(text) { return String(text || '♪').split(/\s+/).filter(Boolean); }
 
 // Для LRC сохраняем обычные слова строки, но не назначаем им вымышленные времена.
+// Пословная подсветка включается только при реальных отметках word-level YRC.
 function renderWords(line) {
   return Array.isArray(line.words) && line.words.length
     ? line.words
