@@ -63,6 +63,19 @@ final class ShellCache {
         }
     }
 
+    /** Удалить HTML старой версии, чтобы при сетевой ошибке не возвращался старый экран. */
+    void clearIndex() {
+        File target = new File(dir, "index.html");
+        File temporary = new File(dir, "index.html.part");
+        if (target.exists() && !target.delete()) {
+            target.deleteOnExit();
+        }
+        if (temporary.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            temporary.delete();
+        }
+    }
+
     /** Свежая копия главной страницы — на случай запуска без интернета.
      * Не создаём новый поток и не скачиваем HTML при каждом возвращении в приложение. */
     void saveIndex(String url) { saveIndex(url, false); }
