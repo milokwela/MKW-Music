@@ -166,8 +166,8 @@ function renderWords(line) {
 function wordSeparator(left, right) {
   const a = Array.from(String(left || '').trim()).at(-1) || '';
   const b = Array.from(String(right || '').trim())[0] || '';
-  if (!a || !b || /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/u.test(a + b)) return '';
-  if (!/[\\p{L}\\p{N}]/u.test(a) || !/[\\p{L}\\p{N}]/u.test(b)) return '';
+  if (!a || !b || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(a + b)) return '';
+  if (!/[\p{L}\p{N}]/u.test(a) || !/[\p{L}\p{N}]/u.test(b)) return '';
   return ' ';
 }
 
