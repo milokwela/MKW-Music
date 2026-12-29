@@ -48,6 +48,7 @@ jobs:
           node --check app.js
           node --check mkw-newyear.js
           node --check sw.js
+          node --experimental-default-type=module --test scripts/test-playback-clock.mjs
           node -e "const v=require('./version.json').v;if(v!==process.env.VERSION)throw new Error('version.json mismatch: '+v)"
           grep -F "mkw-newyear.js?v=$VERSION" index.html
           grep -F "mkw-v$VERSION" sw.js

@@ -8,6 +8,7 @@ import { artUrl } from './utils.js';
 import { prefetchTrackLimit, canPrefetchSpare, sparePrefetchLimit } from './android-network.js';
 import { proxify } from './bypass.js';
 import { resolveStream, peekStream, dropStream, streamsOn, markWrong, streamInfo } from './stream.js';
+import { createPlaybackClock } from './playback-clock.js';
 
 // Свёрнута ли страница. В приложении страница при выключенном экране остаётся «видимой» и видео YouTube играет дальше —
 // поэтому переключение видео → аудиопоток делаем только в браузере (в приложении оно ломало фоновую музыку, 0.49.5–0.49.6).
@@ -577,15 +578,13 @@ setInterval(() => {
   if (!st.mode || !st.playing) return;
   addListened(Math.min(gap, 90)); // больше 90 с между тиками — телефон спал, такой разрыв не засчитываем целиком
 
-  if (st.mode === 'yt' && yt && yt.getCurrentTime) {
+  if (st.mode === 'yt' && yt && yt.getDuration) {
     try {
-      st.time = yt.getCurrentTime() || 0;
       const d = yt.getDuration();
       if (d > 0) st.duration = d;
-    } catch { return; }
-  } else if (st.mode === 'preview') {
-    st.time = audio.currentTime || 0;
+    } catch { /* duration can be unavailable during startup */ }
   }
+  st.time = getPlaybackTime();
   const cid = queue.current ? queue.current.id : '';
   if (cid !== volFor) { volFor = cid; if (!xf) applyVolume(); }
   emit('time');
@@ -694,12 +693,50 @@ function applyVolume() {
 }
 // скорость воспроизведения (0.5–2): действует и на YouTube, и на обычный звук, держится до перезагрузки
 let rate = 1;
+
+// Один источник времени для интерфейса и текста песни.
+// Читаем позицию самого активного media source (HTMLAudio / YouTube), а не только UI-таймер.
+// Если WebView временно перестаёт отдавать новые значения, продолжаем монотонный ход часов;
+// во время буферизации и паузы часы фиксируются.
+const playbackClock = createPlaybackClock({
+  getMode: () => st.mode,
+  readSourceTime: () => {
+    if (st.mode === 'yt' && yt && typeof yt.getCurrentTime === 'function') {
+      try {
+        const value = Number(yt.getCurrentTime());
+        if (Number.isFinite(value) && value >= 0) return value;
+      } catch { /* используем последний известный таймкод */ }
+    }
+    if (st.mode === 'preview' && audio) {
+      const value = Number(audio.currentTime);
+      if (Number.isFinite(value) && value >= 0) return value;
+    }
+    return st.time;
+  },
+  isPlaying: () => st.playing,
+  isLoading: () => st.loading,
+  getRate: () => rate,
+  now: () => performance.now()
+});
+
+export function getPlaybackTime() {
+  return playbackClock.read();
+}
+
 export const getRate = () => rate;
 function applyRate() {
   try { audio.defaultPlaybackRate = rate; if (audio.playbackRate !== rate) audio.playbackRate = rate; } catch { /* ignore */ }
   try { if (yt && yt.setPlaybackRate && st.mode === 'yt') yt.setPlaybackRate(rate); } catch { /* ignore */ }
 }
-export function setRate(r) { rate = Math.max(0.5, Math.min(2, Number(r) || 1)); applyRate(); emit('rate'); syncSession(); }
+export function setRate(r) {
+  const current = getPlaybackTime();
+  rate = Math.max(0.5, Math.min(2, Number(r) || 1));
+  applyRate();
+  playbackClock.reset(current);
+  st.time = current;
+  emit('rate');
+  syncSession();
+}
 onAudio('loadedmetadata', applyRate);
 onAudio('play', applyRate);
 export const getVolume = () => vol;
@@ -793,6 +830,7 @@ export function seek(sec) {
   if (st.mode === 'yt' && yt) yt.seekTo(s, true);
   else if (st.mode === 'preview') audio.currentTime = s;
   st.time = s;
+  playbackClock.reset(s);
   emit('time');
 }
 

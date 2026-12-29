@@ -62,6 +62,7 @@ jobs:
           node --experimental-default-type=module --check ../src/js/profile.js
           node --experimental-default-type=module --check ../src/js/changelog.js
           node --experimental-default-type=module --check ../src/js/player.js
+          node --experimental-default-type=module --test ../scripts/test-playback-clock.mjs
           node --experimental-default-type=module --check ../src/js/playerui.js
           node --experimental-default-type=module --check ../src/js/lyrics.js
           node --experimental-default-type=module --check ../src/js/feedback.js

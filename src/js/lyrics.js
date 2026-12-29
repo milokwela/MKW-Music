@@ -11,7 +11,6 @@ const MKEY = 'mkw.lyrics.mode';
 const cache = new Map();
 let preT = 0;
 let open = false, lines = [], rawPlain = '', approx = false, source = '', active = -2, token = 0, raf = 0, userScrollUntil = 0;
-let stamp = { t: 0, at: 0 };
 // для какого трека текст уже собран: повторное открытие показывает готовое, без поиска и пересборки строк
 let shownFor = '';
 let mode = (() => { try { return localStorage.getItem(MKEY) === 'static' ? 'static' : 'sync'; } catch { return 'sync'; } })();
@@ -209,10 +208,10 @@ async function refresh() {
 }
 
 // текущее время песни: между обновлениями плеера (раз в 0,5 с) досчитываем сами, но не дальше 0,6 с вперёд
-function now() { return stamp.t + (player.st.playing ? Math.min(0.6, (performance.now() - stamp.at) / 1000) : 0); }
+function now() { return player.getPlaybackTime(); }
 
 // ручная подстройка: «текст спешит / отстаёт», запоминается для каждого трека
-const OKEY = 'mkw.lyrics.offset';
+const OKEY = 'mkw.lyrics.offset.v2'; // старые поправки сбрасываются: они были выставлены по неточным UI-часам
 let offsets = (() => { try { return JSON.parse(localStorage.getItem(OKEY) || '{}'); } catch { return {}; } })();
 const curOffset = () => { const c = player.queue.current; return c ? Number(offsets[c.id]) || 0 : 0; };
 function shiftOffset(d) {
@@ -310,7 +309,7 @@ export function initLyrics() {
   window.addEventListener('mkw-vis', () => { if (open && !raf) raf = requestAnimationFrame(frame); });
   $('#fp-lyrics-btn').addEventListener('click', () => { if (!player.queue.current) { toast('Сначала включите песню'); return; } setOpen(!open); });
   player.onPlayer((ev) => {
-    if (ev === 'time' || ev === 'state') { stamp = { t: player.st.time, at: performance.now() }; if (open && !raf) raf = requestAnimationFrame(frame); }
+    if ((ev === 'time' || ev === 'state') && open && !raf) raf = requestAnimationFrame(frame);
     if (ev === 'track') shownFor = '';
     // текст ищем заранее, как только включился трек: откроете — он уже готов
     if (ev === 'track') { clearTimeout(preT); const t0 = player.queue.current; if (t0 && !open) preT = setTimeout(() => { if (player.queue.current === t0 && !inBg()) load(t0, player.st.duration).catch(() => {}); }, 1500); }
