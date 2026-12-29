@@ -176,7 +176,10 @@ function wordSeparator(left, right) {
 }
 
 function makeWordElement(word) {
-  return h('span', { class: 'w', text: String(word.text || '').trim() });
+  const el = h('span', { class: 'w' });
+  const letters = Array.from(String(word.text || '').trim());
+  for (const letter of letters) el.appendChild(h('span', { class: 'ly-char todo', text: letter }));
+  return el;
 }
 
 function paintTools() {
@@ -294,16 +297,29 @@ function updateWordHighlight(nodes, lineIndex, time) {
     const spans = node.querySelectorAll('.w');
     spans.forEach((span, wi) => {
       const word = words[wi];
-      if (!word) return;
+      const letters = span.querySelectorAll('.ly-char');
+      if (!word || !letters.length) return;
       let progress = 0;
       if (k < lineIndex) progress = 1;
-      else if (k === lineIndex) progress = wordProgress(word, time);
+      else if (k === lineIndex) {
+        const start = Number(word.t) || 0;
+        progress = wordProgress(word, time);
+      }
       const isDone = progress >= 1;
       const isActive = k === lineIndex && progress > 0 && !isDone;
       span.classList.toggle('on', isActive);
       span.classList.toggle('done', isDone || k < lineIndex);
-      // One whole word is painted from left to right; no per-letter DOM nodes.
-      span.style.setProperty('--word-progress', `${Math.round(progress * 1000) / 10}%`);
+      const fill = progress * letters.length;
+      const whole = Math.floor(fill);
+      const partial = fill - whole;
+      letters.forEach((letter, ci) => {
+        const isFilled = ci < whole || isDone;
+        const isFilling = !isFilled && ci === whole && isActive;
+        letter.classList.toggle('done', isFilled);
+        letter.classList.toggle('on', isFilling);
+        letter.classList.toggle('todo', !isFilled && !isFilling);
+        letter.style.setProperty('--char-progress', isFilling ? `${Math.round(partial * 100)}%` : isFilled ? '100%' : '0%');
+      });
     });
   }
 }
