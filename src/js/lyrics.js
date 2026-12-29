@@ -5,6 +5,7 @@ import { $, h, toast } from './ui.js';
 import * as player from './player.js';
 import { inBg, quality } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
+import { parseNeteaseYrc, activeWordIndex, scaleTimedLyrics } from './lyrics-timing.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
@@ -99,22 +100,37 @@ function load(track, dur) {
 async function loadNow(track, dur) {
   const key = track.id;
   let val = null;
-  // LRCLIB и сервер MKW спрашиваем одновременно — раньше шли по очереди, и текст появлялся через несколько секунд
+  // Ищем пословные тайминги NetEase параллельно с обычными текстами.
   const wP = viaWorker(track, dur);
   let res = await lrclibGet(track, dur);
   const asVal = (r) => ({ synced: parseLrc(r.syncedLyrics), plain: r.plainLyrics || '', src: 'LRCLIB', dur: Number(r.duration) || 0 });
-  if (res && res.syncedLyrics) val = asVal(res);
   let plainFallback = res && res.plainLyrics ? { plain: res.plainLyrics, approx: true, src: 'LRCLIB' } : null;
-  if (!val) {
-    const sP = lrclibSearch(track, dur);
-    const w = await wP;
-    if (w && w.synced) val = { synced: parseLrc(w.synced), plain: w.plain || '', src: w.source || 'MKW', dur: Number(w.dur) || 0 };
-    else {
-      res = await sP;
-      if (res && res.syncedLyrics) val = asVal(res);
-      else if (res && res.plainLyrics && !plainFallback) plainFallback = { plain: res.plainLyrics, approx: true, src: 'LRCLIB' };
-      if (!val && w && w.plain && !plainFallback) plainFallback = { plain: w.plain, approx: true, src: w.source || 'MKW' };
+  const searchP = res && res.syncedLyrics ? null : lrclibSearch(track, dur);
+
+  // Если LRCLIB уже вернул строки, даём Worker короткое окно на более точные word-level метки.
+  // Если синхронных строк нет — ждём Worker полностью, как и раньше.
+  const w = res && res.syncedLyrics
+    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 2200))])
+    : await wP;
+
+  if (w && w.wordSynced) {
+    const wordLines = parseNeteaseYrc(w.wordSynced);
+    if (wordLines.length) {
+      val = {
+        synced: wordLines,
+        plain: w.plain || wordLines.map((line) => line.text).join('\n'),
+        src: 'NetEase · по словам',
+        dur: Number(w.dur) || 0
+      };
     }
+  }
+  if (!val && res && res.syncedLyrics) val = asVal(res);
+  if (!val && w && w.synced) val = { synced: parseLrc(w.synced), plain: w.plain || '', src: w.source || 'MKW', dur: Number(w.dur) || 0 };
+  if (!val && searchP) {
+    res = await searchP;
+    if (res && res.syncedLyrics) val = asVal(res);
+    else if (res && res.plainLyrics && !plainFallback) plainFallback = { plain: res.plainLyrics, approx: true, src: 'LRCLIB' };
+    if (!val && w && w.plain && !plainFallback) plainFallback = { plain: w.plain, approx: true, src: w.source || 'MKW' };
   }
   if (!val && !plainFallback) {
     const A = firstArtist(track.artist), T = bare(track.title) || clean(track.title);
@@ -123,7 +139,7 @@ async function loadNow(track, dur) {
   }
   if (!val) val = plainFallback;
   if (!val && isInstrumental(track)) val = { instrumental: true };
-  if (val && val.synced && !val.synced.some((l) => l.text.trim())) val = null;
+  if (val && val.synced && !val.synced.some((line) => line.text.trim())) val = null;
   cache.set(key, val);
   return val;
 }
@@ -139,27 +155,11 @@ function message(txt) {
 
 function wordsOf(text) { return String(text || '♪').split(/\s+/).filter(Boolean); }
 
-// У LRC обычно есть время начала строки, но нет времени каждого слова.
-// Распределяем слова внутри интервала до следующей строки по длине слова.
-// Это даёт последовательную подсветку, но не заменяет настоящие karaoke word timestamps.
-function prepareWordTimes() {
-  lines = lines.map((line, i) => {
-    const words = wordsOf(line.text);
-    const next = lines[i + 1]?.t;
-    const trackEnd = Number(player.st.duration) || 0;
-    const gap = Number.isFinite(next) && next > line.t
-      ? next - line.t
-      : trackEnd > line.t ? trackEnd - line.t : Math.max(2, words.length * 0.42);
-    const weights = words.map((word) => Math.max(1, word.replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '').length));
-    const total = weights.reduce((sum, value) => sum + value, 0) || 1;
-    let passed = 0;
-    const wordTimes = weights.map((weight) => {
-      const at = line.t + gap * (passed / total);
-      passed += weight;
-      return at;
-    });
-    return { ...line, wordTimes };
-  });
+// Для LRC сохраняем обычные слова строки, но не назначаем им вымышленные времена.
+function renderWords(line) {
+  return Array.isArray(line.words) && line.words.length
+    ? line.words
+    : wordsOf(line.text).map((text) => ({ text }));
 }
 
 function paintTools() {
@@ -183,8 +183,11 @@ function renderBody() {
   } else {
     $('#fp-lyrics').classList.remove('ly-static');
     sc.replaceChildren(...lines.map((l, i) => h('div', { class: 'ly-line', 'data-i': String(i), onclick: () => player.seek(Math.max(0, l.t + curOffset())) },
-      wordsOf(l.text).map((w, k, a) => h('span', { class: 'w', text: k < a.length - 1 ? `${w} ` : w })))));
+      renderWords(l).map((word) => h('span', { class: 'w', text: word.text })))));
     if (approx) sc.appendChild(h('div', { class: 'ly-msg small', text: 'Тайминги приблизительные' }));
+    else if (lines.length && !lines.some((line) => Array.isArray(line.words) && line.words.length)) {
+      sc.appendChild(h('div', { class: 'ly-msg small', text: 'Источник не предоставляет точное время каждого слова' }));
+    }
     if (source) sc.appendChild(h('div', { class: 'ly-src', text: `Текст: ${source}` }));
   }
   paintTools();
@@ -202,7 +205,7 @@ function render(data) {
     const cur = player.queue.current, D = player.st.duration;
     if (cur && data.dur > 0 && D > 0 && VARIANT.test(cur.title) && Math.abs(D / data.dur - 1) > 0.03) {
       const k = D / data.dur;
-      lines = lines.map((l) => ({ ...l, t: l.t * k }));
+      lines = scaleTimedLyrics(lines, k);
     }
   }
   else if (data.approx && player.st.duration > 20) {
@@ -214,7 +217,6 @@ function render(data) {
     lines = rows.map((text, n) => { const l = { t: acc, text }; acc += (wts[n] / sum) * span; return l; });
     rawPlain = String(data.plain); approx = true;
   } else { rawPlain = String(data.plain || ''); }
-  prepareWordTimes();
   renderBody();
 }
 
@@ -257,14 +259,15 @@ function updateWordHighlight(nodes, lineIndex, time) {
     const node = nodes[k];
     if (!node || !node.classList.contains('ly-line')) continue;
     const spans = node.querySelectorAll('.w');
-    const times = lines[k].wordTimes || [];
-    let activeWord = -1;
-    if (k === lineIndex) {
-      for (let w = 0; w < times.length; w++) {
-        if (times[w] <= time) activeWord = w;
-        else break;
-      }
-    } else if (k < lineIndex) activeWord = spans.length - 1;
+    const words = lines[k].words;
+    // LRC содержит только время строки: не имитируем пословную синхронизацию.
+    if (!Array.isArray(words) || !words.length) {
+      spans.forEach((span) => { span.classList.remove('on', 'done'); });
+      continue;
+    }
+    const activeWord = k < lineIndex
+      ? spans.length - 1
+      : k === lineIndex ? activeWordIndex(words, time) : -1;
     spans.forEach((span, w) => {
       span.classList.toggle('on', k === lineIndex && w === activeWord);
       span.classList.toggle('done', k < lineIndex || (k === lineIndex && w < activeWord));
@@ -300,7 +303,7 @@ function frame() {
   if (lines.length && mode === 'sync') {
     const sc = box(), nodes = sc.children;
     // смещение > 0 — текст идёт позже (если раньше спешил)
-    const t = now() + 0.1 - curOffset();
+    const t = now() - curOffset();
     let i = -1;
     for (let k = 0; k < lines.length; k++) { if (lines[k].t <= t) i = k; else break; }
     if (i !== active) {
