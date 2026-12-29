@@ -113,7 +113,6 @@ async function netease(artist, title, dur) {
       }).join('\n') : '';
       return { synced: clean, wordSynced: hasYrc ? yrc : '', source: 'NetEase', dur: song.duration / 1000 };
     }
-    }
   }
   return null;
 }
