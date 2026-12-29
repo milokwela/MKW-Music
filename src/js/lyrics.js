@@ -5,13 +5,13 @@ import { $, h, toast } from './ui.js';
 import * as player from './player.js';
 import { inBg, quality } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
-import { parseNeteaseYrc, activeWordIndex, scaleTimedLyrics } from './lyrics-timing.js';
+import { parseNeteaseYrc, estimateWordTimes, scaleTimedLyrics } from './lyrics-timing.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
 const cache = new Map();
 let preT = 0;
-let open = false, lines = [], rawPlain = '', approx = false, source = '', active = -2, token = 0, raf = 0, userScrollUntil = 0;
+let open = false, lines = [], rawPlain = '', approx = false, wordApprox = false, source = '', active = -2, token = 0, raf = 0, userScrollUntil = 0;
 // для какого трека текст уже собран: повторное открытие показывает готовое, без поиска и пересборки строк
 let shownFor = '';
 let mode = (() => { try { return localStorage.getItem(MKEY) === 'static' ? 'static' : 'sync'; } catch { return 'sync'; } })();
@@ -163,6 +163,21 @@ function renderWords(line) {
     : wordsOf(line.text).map((text) => ({ text }));
 }
 
+function wordSeparator(left, right) {
+  const a = Array.from(String(left || '').trim()).at(-1) || '';
+  const b = Array.from(String(right || '').trim())[0] || '';
+  if (!a || !b || /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/u.test(a + b)) return '';
+  if (!/[\\p{L}\\p{N}]/u.test(a) || !/[\\p{L}\\p{N}]/u.test(b)) return '';
+  return ' ';
+}
+
+function makeWordElement(word) {
+  const el = h('span', { class: 'w' });
+  const letters = Array.from(String(word.text || '').trim());
+  for (const letter of letters) el.appendChild(h('span', { class: 'ly-char todo', text: letter }));
+  return el;
+}
+
 function paintTools() {
   const t = tools();
   t.hidden = !(lines.length && rawPlain) && !lines.length;
@@ -183,12 +198,22 @@ function renderBody() {
     sc.scrollTop = 0;
   } else {
     $('#fp-lyrics').classList.remove('ly-static');
-    sc.replaceChildren(...lines.map((l, i) => h('div', { class: 'ly-line', 'data-i': String(i), onclick: () => player.seek(Math.max(0, l.t + curOffset())) },
-      renderWords(l).map((word) => h('span', { class: 'w', text: word.text })))));
+    sc.replaceChildren(...lines.map((l, i) => {
+      const words = renderWords(l);
+      const children = [];
+      words.forEach((word, wi) => {
+        children.push(makeWordElement(word));
+        const gap = words[wi + 1] ? wordSeparator(word.text, words[wi + 1].text) : '';
+        if (gap) children.push(gap);
+      });
+      return h('div', {
+        class: 'ly-line',
+        'data-i': String(i),
+        onclick: () => player.seek(Math.max(0, l.t + curOffset()))
+      }, ...children);
+    }));
     if (approx) sc.appendChild(h('div', { class: 'ly-msg small', text: 'Тайминги приблизительные' }));
-    else if (lines.length && !lines.some((line) => Array.isArray(line.words) && line.words.length)) {
-      sc.appendChild(h('div', { class: 'ly-msg small', text: 'Источник не предоставляет точное время каждого слова' }));
-    }
+    else if (wordApprox) sc.appendChild(h('div', { class: 'ly-msg small ly-word-note', text: 'Пословная подсветка рассчитана по строковым таймингам' }));
     if (source) sc.appendChild(h('div', { class: 'ly-src', text: `Текст: ${source}` }));
   }
   paintTools();
@@ -199,7 +224,7 @@ function renderBody() {
 function render(data) {
   if (!data) { message('Текст для этой песни пока не нашёлся. Мы ищем в LRCLIB, NetEase, Genius и lyrics.ovh'); return; }
   if (data.instrumental) { message('Похоже, это инструментал: слов нет ♪'); return; }
-  approx = false; lines = []; rawPlain = ''; source = data.src || '';
+  approx = false; wordApprox = false; lines = []; rawPlain = ''; source = data.src || '';
   if (data.synced && data.synced.length) {
     lines = data.synced; rawPlain = data.plain || '';
     // «slowed / sped up»: текст от оригинала растягиваем или сжимаем под длину этой версии
@@ -218,6 +243,11 @@ function render(data) {
     lines = rows.map((text, n) => { const l = { t: acc, text }; acc += (wts[n] / sum) * span; return l; });
     rawPlain = String(data.plain); approx = true;
   } else { rawPlain = String(data.plain || ''); }
+  if (lines.length) {
+    const before = lines;
+    lines = estimateWordTimes(lines, Number(data.dur) || Number(player.st.duration) || 0);
+    wordApprox = lines.some((line, index) => line.wordTiming === 'estimated' || (!before[index]?.words?.length && line.words?.length));
+  }
   renderBody();
 }
 
@@ -259,19 +289,34 @@ function updateWordHighlight(nodes, lineIndex, time) {
   for (let k = 0; k < lines.length; k++) {
     const node = nodes[k];
     if (!node || !node.classList.contains('ly-line')) continue;
+    const words = Array.isArray(lines[k].words) ? lines[k].words : [];
     const spans = node.querySelectorAll('.w');
-    const words = lines[k].words;
-    // LRC содержит только время строки: не имитируем пословную синхронизацию.
-    if (!Array.isArray(words) || !words.length) {
-      spans.forEach((span) => { span.classList.remove('on', 'done'); });
-      continue;
-    }
-    const activeWord = k < lineIndex
-      ? spans.length - 1
-      : k === lineIndex ? activeWordIndex(words, time) : -1;
-    spans.forEach((span, w) => {
-      span.classList.toggle('on', k === lineIndex && w === activeWord);
-      span.classList.toggle('done', k < lineIndex || (k === lineIndex && w < activeWord));
+    spans.forEach((span, wi) => {
+      const word = words[wi];
+      const letters = span.querySelectorAll('.ly-char');
+      if (!word || !letters.length) return;
+      let progress = 0;
+      if (k < lineIndex) progress = 1;
+      else if (k === lineIndex) {
+        const start = Number(word.t) || 0;
+        const duration = Math.max(0.015, Number(word.d) || 0.24);
+        progress = Math.max(0, Math.min(1, (time - start) / duration));
+      }
+      const isDone = progress >= 1;
+      const isActive = k === lineIndex && progress > 0 && !isDone;
+      span.classList.toggle('on', isActive);
+      span.classList.toggle('done', isDone || k < lineIndex);
+      const fill = progress * letters.length;
+      const whole = Math.floor(fill);
+      const partial = fill - whole;
+      letters.forEach((letter, ci) => {
+        const isFilled = ci < whole || isDone;
+        const isFilling = !isFilled && ci === whole && isActive;
+        letter.classList.toggle('done', isFilled);
+        letter.classList.toggle('on', isFilling);
+        letter.classList.toggle('todo', !isFilled && !isFilling);
+        letter.style.setProperty('--char-progress', isFilling ? `${Math.round(partial * 100)}%` : isFilled ? '100%' : '0%');
+      });
     });
   }
 }
@@ -309,7 +354,7 @@ function frame() {
     for (let k = 0; k < lines.length; k++) { if (lines[k].t <= t) i = k; else break; }
     if (i !== active) {
       const first = active === -2; // текст только что открыли или перерисовали — встаём на текущую строку сразу, без проезда
-      // Подсвечиваем целую текущую строку: без побуквенного/пословного пробега.
+      // Положение активной строки обновляется отдельно; буквы внутри слов заполняются ниже.
       active = i;
       styleLines(nodes, i);
       const el = nodes[Math.max(i, 0)];
