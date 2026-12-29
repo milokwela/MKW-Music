@@ -515,11 +515,13 @@ body.circ-open { overflow: hidden; }
   opacity: 1 !important;
 }
 #fp-lyrics.ly-synced .ly-line.now .w.on {
-  color: #fff !important;
+  color: inherit !important;
   opacity: 1 !important;
-  background: color-mix(in srgb, var(--primary) 30%, transparent) !important;
-  border-radius: .2em;
-  box-shadow: inset 0 -2px 0 var(--primary) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   text-shadow: none !important;
 }
 #fp-lyrics.ly-synced .ly-line.past .w { color: rgba(255,255,255,.42) !important; }
@@ -601,4 +603,48 @@ body.circ-open { overflow: hidden; }
   margin-top: 16px !important;
   font-size: 10px !important;
   opacity: .42 !important;
+}
+
+
+/* 0.56.14 — караоке подсвечивает только символы, никогда не рисует плашку слова. */
+#fp-lyrics.ly-synced .ly-line .w,
+#fp-lyrics.ly-synced .ly-line .w.on,
+#fp-lyrics.ly-synced .ly-line .w.done {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  text-shadow: none !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char,
+#fp-lyrics.ly-synced .ly-line .ly-char.on,
+#fp-lyrics.ly-synced .ly-line .ly-char.done,
+#fp-lyrics.ly-synced .ly-line .ly-char.todo {
+  display: inline !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  text-shadow: none !important;
+  transition: color .09s linear, opacity .12s ease !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char.todo {
+  color: rgba(255,255,255,.50) !important;
+  opacity: .78 !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char.on {
+  color: var(--primary) !important;
+  opacity: 1 !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char.done {
+  color: color-mix(in srgb, var(--primary) 42%, #fff) !important;
+  opacity: 1 !important;
+}
+#fp-lyrics.ly-synced .ly-line.past .ly-char {
+  color: rgba(255,255,255,.45) !important;
+  opacity: .66 !important;
 }
