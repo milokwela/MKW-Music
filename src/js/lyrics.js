@@ -110,7 +110,7 @@ async function loadNow(track, dur) {
   // Если LRCLIB уже вернул строки, даём Worker короткое окно на более точные word-level метки.
   // Если синхронных строк нет — ждём Worker полностью, как и раньше.
   const w = res && res.syncedLyrics
-    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 2200))])
+    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 5000))])
     : await wP;
 
   if (w && w.wordSynced) {
