@@ -90,13 +90,10 @@ export function createPlaybackClock({
     if (raw !== null) {
       const rewound = lastRaw !== null && raw < lastRaw - maxSourceLag;
       if (rewound) {
-        // Real source rewind (normally initiated through seek()) is intentional.
-        // A delayed source can resume before it has caught up with the extrapolated clock.
-        // Never let that recovery move the displayed position backwards.
-        const monotonic = Math.max(lastReturned, raw);
-        anchor(monotonic, at, raw);
-        lastReturned = monotonic;
-        return monotonic;
+        // A real source rewind is intentional (for example, an explicit seek backwards).
+        anchor(raw, at, raw);
+        lastReturned = raw;
+        return raw;
       }
 
       const advanced = lastRaw === null || raw > lastRaw + 0.015;
@@ -107,9 +104,12 @@ export function createPlaybackClock({
           lastReturned = Math.max(lastReturned, projected);
           return lastReturned;
         }
-        anchor(raw, at, raw);
-        lastReturned = raw;
-        return raw;
+        // A delayed source can resume before it has caught up with the extrapolated clock.
+        // Do not move the displayed position backwards while it catches up.
+        const monotonic = Math.max(lastReturned, raw);
+        anchor(monotonic, at, raw);
+        lastReturned = monotonic;
+        return monotonic;
       }
     }
 
