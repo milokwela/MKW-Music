@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNeteaseYrc, activeWordIndex, scaleTimedLyrics, estimateWordTimes } from '../src/js/lyrics-timing.js';
+import { parseNeteaseYrc, activeWordIndex, scaleTimedLyrics, estimateWordTimes, wordProgress } from '../src/js/lyrics-timing.js';
 
 test('parses NetEase YRC line and absolute word timestamps', () => {
   const input = [
@@ -67,4 +67,14 @@ test('preserves actual YRC word timestamps instead of replacing them with estima
   assert.equal(line.words[0].t, 1.1);
   assert.equal(line.words[1].d, .4);
   assert.equal(line.wordTiming, undefined);
+});
+
+test('word progress is continuous and clamped to the exact word interval', () => {
+  const word = { t: 3, d: 0.8 };
+  assert.equal(wordProgress(word, 2.9), 0);
+  assert.equal(wordProgress(word, 3), 0);
+  assert.equal(wordProgress(word, 3.2), 0.25);
+  assert.equal(wordProgress(word, 3.4), 0.5);
+  assert.equal(wordProgress(word, 3.8), 1);
+  assert.equal(wordProgress(word, 4), 1);
 });
