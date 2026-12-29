@@ -91,12 +91,13 @@ async function netease(artist, title, dur) {
   ok.sort((a, b) => Math.abs(a.duration / 1000 - dur) - Math.abs(b.duration / 1000 - dur));
   for (const song of ok.slice(0, 3)) {
     if (dur && Math.abs(song.duration / 1000 - dur) > 15) continue;
-    const l = await (await fetch(`https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1`, { headers: hdr })).json();
+    const l = await (await fetch(`https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1&yv=1`, { headers: hdr })).json();
     const lrc = l && l.lrc && l.lrc.lyric;
-    if (lrc && /\[\d+:\d+/.test(lrc) && !/纯音乐|instrumental/i.test(lrc)) {
-      // убираем служебные строки «作词/作曲» (автор слов/музыки)
-      const clean = lrc.split('\n').filter((x) => !/^\[\d+:\d+(\.\d+)?\]\s*(作词|作曲|编曲|制作|词|曲)\s*[:：]/.test(x)).join('\n');
-      return { synced: clean, source: 'NetEase', dur: song.duration / 1000 };
+    const yrc = l && l.yrc && l.yrc.lyric;
+    if ((lrc && /\\[\\d+:\\d+/.test(lrc) || yrc && /\\[\\d+,\\d+\\]\\(/.test(yrc)) && !/纯音乐|instrumental/i.test(lrc || yrc)) {
+      // YRC содержит отдельное время для каждого слова; LRC остаётся запасным вариантом.
+      const clean = lrc ? lrc.split('\n').filter((x) => !/^\\[\\d+:\\d+(\\.\\d+)?\\]\\s*(作词|作曲|编曲|制作|词|曲)\\s*[:：]/.test(x)).join('\n') : '';
+      return { synced: clean, wordSynced: yrc || '', source: 'NetEase', dur: song.duration / 1000 };
     }
   }
   return null;
@@ -124,7 +125,7 @@ async function lyrics(request) {
   const artist = u.searchParams.get('artist') || '', title = u.searchParams.get('title') || '', dur = Number(u.searchParams.get('dur') || 0);
   const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=86400' };
   if (!title) return new Response('{}', { status: 400, headers: head });
-  const cache = caches.default, key = new Request(`https://lyrics.cache/${encodeURIComponent(`${artist}|${title}|${Math.round(dur / 5)}`)}`);
+  const cache = caches.default, key = new Request(`https://lyrics-v2.cache/${encodeURIComponent(`${artist}|${title}|${Math.round(dur / 5)}`)}`);
   const hit = await cache.match(key);
   if (hit) return hit;
   let res = null;
