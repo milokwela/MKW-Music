@@ -552,7 +552,7 @@ body.circ-open { overflow: hidden; }
 #fp-lyrics.ly-synced .ly-line .w {
   display: inline !important;
   white-space: normal !important;
-  margin: 0 .24em 0 0 !important;
+  margin: 0 !important;
   padding: 0 !important;
   color: inherit !important;
   opacity: 1 !important;
