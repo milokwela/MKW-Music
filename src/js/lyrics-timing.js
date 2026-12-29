@@ -9,7 +9,8 @@ function joinYrcWords(words) {
   for (const word of words) {
     const current = String(word.text || '').trim();
     if (!current) continue;
-    const previous = Array.from(result).at(-1) || '';
+    const previousChars = Array.from(result);
+    const previous = previousChars[previousChars.length - 1] || '';
     const first = Array.from(current)[0] || '';
     const needsSpace = previous && /[\p{L}\p{N}]/u.test(previous) &&
       /[\p{L}\p{N}]/u.test(first) && !isCjk(previous) && !isCjk(first);
@@ -49,6 +50,14 @@ export function parseNeteaseYrc(raw) {
     });
   }
   return result.sort((a, b) => a.t - b.t);
+}
+
+export function wordProgress(word, time) {
+  if (!word || !Number.isFinite(time)) return 0;
+  const start = Number(word.t);
+  if (!Number.isFinite(start)) return 0;
+  const duration = Math.max(0.015, Number(word.d) || 0.24);
+  return Math.max(0, Math.min(1, (time - start) / duration));
 }
 
 export function activeWordIndex(words, time) {
