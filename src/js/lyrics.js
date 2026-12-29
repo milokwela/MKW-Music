@@ -5,7 +5,7 @@ import { $, h, toast } from './ui.js';
 import * as player from './player.js';
 import { inBg, quality } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
-import { parseNeteaseYrc, estimateWordTimes, scaleTimedLyrics } from './lyrics-timing.js';
+import { parseNeteaseYrc, estimateWordTimes, scaleTimedLyrics, wordProgress } from './lyrics-timing.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
@@ -164,9 +164,13 @@ function renderWords(line) {
 }
 
 function wordSeparator(left, right) {
-  const a = Array.from(String(left || '').trim()).at(-1) || '';
-  const b = Array.from(String(right || '').trim())[0] || '';
+  const leftChars = Array.from(String(left || '').trim());
+  const rightChars = Array.from(String(right || '').trim());
+  const a = leftChars[leftChars.length - 1] || '';
+  const b = rightChars[0] || '';
   if (!a || !b || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(a + b)) return '';
+  if (/[.,!?;:…]$/.test(a) && /[\p{L}\p{N}]/u.test(b)) return ' ';
+  if (/[([{«“]$/.test(a) || /^[,.;:!?…%)\]}»”]/.test(b)) return '';
   if (!/[\p{L}\p{N}]/u.test(a) || !/[\p{L}\p{N}]/u.test(b)) return '';
   return ' ';
 }
@@ -299,8 +303,7 @@ function updateWordHighlight(nodes, lineIndex, time) {
       if (k < lineIndex) progress = 1;
       else if (k === lineIndex) {
         const start = Number(word.t) || 0;
-        const duration = Math.max(0.015, Number(word.d) || 0.24);
-        progress = Math.max(0, Math.min(1, (time - start) / duration));
+        progress = wordProgress(word, time);
       }
       const isDone = progress >= 1;
       const isActive = k === lineIndex && progress > 0 && !isDone;
