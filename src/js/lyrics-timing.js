@@ -1,5 +1,24 @@
 // Pure helpers for real word-timed lyric data (NetEase YRC).
 // LRC has line timestamps only; this parser never invents word timestamps.
+function isCjk(char) {
+  return /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/u.test(char || '');
+}
+
+function joinYrcWords(words) {
+  let result = '';
+  for (const word of words) {
+    const current = String(word.text || '').trim();
+    if (!current) continue;
+    const previous = Array.from(result).at(-1) || '';
+    const first = Array.from(current)[0] || '';
+    const needsSpace = previous && /[\\p{L}\\p{N}]/u.test(previous) &&
+      /[\\p{L}\\p{N}]/u.test(first) && !isCjk(previous) && !isCjk(first);
+    if (needsSpace) result += ' ';
+    result += current;
+  }
+  return result;
+}
+
 export function parseNeteaseYrc(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return [];
   const result = [];
@@ -15,12 +34,12 @@ export function parseNeteaseYrc(raw) {
       return {
         t: Number(mark[1]) / 1000,
         d: Number(mark[2]) / 1000,
-        text: body.slice(start, end)
+        text: body.slice(start, end).trim()
       };
     }).filter((word) => word.text.length > 0);
     if (!words.length) continue;
     words.sort((a, b) => a.t - b.t);
-    const text = words.map((word) => word.text).join('');
+    const text = joinYrcWords(words);
     if (!text.trim()) continue;
     result.push({
       t: Number(lineMatch[1]) / 1000,
@@ -59,4 +78,31 @@ export function scaleTimedLyrics(lines, factor) {
         }))
       : line.words
   }));
+}
+
+// LRC даёт время начала строки, но не слов. Делаем явные оценочные интервалы
+// внутри вокальной фразы, ограничивая их следующим тегом строки.
+export function estimateWordTimes(lines, trackDuration, maxSecondsPerWord = 0.46) {
+  if (!Array.isArray(lines)) return [];
+  return lines.map((line, index) => {
+    if (Array.isArray(line.words) && line.words.length) return line;
+    const textWords = String(line.text || '').trim().match(/\\S+/gu) || [];
+    if (!textWords.length) return { ...line, words: [] };
+    const start = Number(line.t) || 0;
+    const next = Number(lines[index + 1]?.t);
+    const duration = Number(trackDuration) || 0;
+    const end = next > start ? next : duration > start ? duration : start + textWords.length * maxSecondsPerWord;
+    const available = Math.max(0.08, end - start);
+    const target = Math.min(available, textWords.length * maxSecondsPerWord);
+    const weights = textWords.map((word) => Math.max(1, Array.from(word.replace(/[^\\p{L}\\p{N}]/gu, '')).length));
+    const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+    let cursor = start;
+    const words = textWords.map((word, wordIndex) => {
+      const d = target * weights[wordIndex] / total;
+      const item = { text: word, t: cursor, d, estimated: true };
+      cursor += d;
+      return item;
+    });
+    return { ...line, words, wordTiming: 'estimated' };
+  });
 }
