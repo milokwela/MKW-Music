@@ -486,3 +486,18 @@ body.circ-open { overflow: hidden; }
 .od-answer p { margin: 0; color: var(--on-surface-var); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .od-empty { padding: 24px 12px; border-radius: 16px; background: color-mix(in srgb, var(--on-bg) 5%, transparent); color: var(--on-surface-var); text-align: center; font-size: 13px; line-height: 1.5; }
 @media (max-width: 390px) { .od-tabs { gap: 2px; } .od-tab { font-size: 10px; } .od-entry { padding: 9px; } }
+
+
+/* 0.56.8 — активное слово в текущей строке */
+#fp-lyrics.ly-synced .ly-line .w {
+  transition: color .08s linear, opacity .08s linear, text-shadow .08s linear !important;
+}
+#fp-lyrics.ly-synced .ly-line .w.on {
+  color: var(--primary) !important;
+  opacity: 1 !important;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--primary) 28%, transparent) !important;
+}
+#fp-lyrics.ly-synced .ly-line .w.done {
+  color: color-mix(in srgb, var(--primary) 42%, #fff) !important;
+  opacity: .9 !important;
+}
