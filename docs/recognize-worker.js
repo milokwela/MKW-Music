@@ -94,10 +94,25 @@ async function netease(artist, title, dur) {
     const l = await (await fetch(`https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1&yv=1`, { headers: hdr })).json();
     const lrc = l && l.lrc && l.lrc.lyric;
     const yrc = l && l.yrc && l.yrc.lyric;
-    if ((lrc && /\\[\\d+:\\d+/.test(lrc) || yrc && /\\[\\d+,\\d+\\]\\(/.test(yrc)) && !/纯音乐|instrumental/i.test(lrc || yrc)) {
+    const hasLrc = typeof lrc === 'string' && lrc.split('\n').some((line) => {
+      const row = line.trimStart();
+      return row.startsWith('[') && row.includes(':') && row.includes(']');
+    });
+    const hasYrc = typeof yrc === 'string' && yrc.split('\n').some((line) => {
+      const row = line.trimStart();
+      return row.startsWith('[') && row.includes(',') && row.includes('](');
+    });
+    if ((hasLrc || hasYrc) && !/纯音乐|instrumental/i.test(lrc || yrc)) {
       // YRC содержит отдельное время для каждого слова; LRC остаётся запасным вариантом.
-      const clean = lrc ? lrc.split('\n').filter((x) => !/^\\[\\d+:\\d+(\\.\\d+)?\\]\\s*(作词|作曲|编曲|制作|词|曲)\\s*[:：]/.test(x)).join('\n') : '';
-      return { synced: clean, wordSynced: yrc || '', source: 'NetEase', dur: song.duration / 1000 };
+      const clean = lrc ? lrc.split('\n').filter((row) => {
+        const line = row.trimStart();
+        const close = line.indexOf(']');
+        if (!line.startsWith('[') || close < 0) return true;
+        const body = line.slice(close + 1).trimStart();
+        return !['作词', '作曲', '编曲', '制作', '词', '曲'].some((prefix) => body.startsWith(prefix));
+      }).join('\n') : '';
+      return { synced: clean, wordSynced: hasYrc ? yrc : '', source: 'NetEase', dur: song.duration / 1000 };
+    }
     }
   }
   return null;
