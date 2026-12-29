@@ -1,7 +1,7 @@
 // Pure helpers for real word-timed lyric data (NetEase YRC).
 // LRC has line timestamps only; this parser never invents word timestamps.
 function isCjk(char) {
-  return /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/u.test(char || '');
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char || '');
 }
 
 function joinYrcWords(words) {
@@ -11,8 +11,8 @@ function joinYrcWords(words) {
     if (!current) continue;
     const previous = Array.from(result).at(-1) || '';
     const first = Array.from(current)[0] || '';
-    const needsSpace = previous && /[\\p{L}\\p{N}]/u.test(previous) &&
-      /[\\p{L}\\p{N}]/u.test(first) && !isCjk(previous) && !isCjk(first);
+    const needsSpace = previous && /[\p{L}\p{N}]/u.test(previous) &&
+      /[\p{L}\p{N}]/u.test(first) && !isCjk(previous) && !isCjk(first);
     if (needsSpace) result += ' ';
     result += current;
   }
@@ -86,7 +86,7 @@ export function estimateWordTimes(lines, trackDuration, maxSecondsPerWord = 0.46
   if (!Array.isArray(lines)) return [];
   return lines.map((line, index) => {
     if (Array.isArray(line.words) && line.words.length) return line;
-    const textWords = String(line.text || '').trim().match(/\\S+/gu) || [];
+    const textWords = String(line.text || '').trim().match(/\S+/gu) || [];
     if (!textWords.length) return { ...line, words: [] };
     const start = Number(line.t) || 0;
     const next = Number(lines[index + 1]?.t);
@@ -94,7 +94,7 @@ export function estimateWordTimes(lines, trackDuration, maxSecondsPerWord = 0.46
     const end = next > start ? next : duration > start ? duration : start + textWords.length * maxSecondsPerWord;
     const available = Math.max(0.08, end - start);
     const target = Math.min(available, textWords.length * maxSecondsPerWord);
-    const weights = textWords.map((word) => Math.max(1, Array.from(word.replace(/[^\\p{L}\\p{N}]/gu, '')).length));
+    const weights = textWords.map((word) => Math.max(1, Array.from(word.replace(/[^\p{L}\p{N}]/gu, '')).length));
     const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
     let cursor = start;
     const words = textWords.map((word, wordIndex) => {
