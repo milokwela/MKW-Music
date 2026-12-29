@@ -139,6 +139,29 @@ function message(txt) {
 
 function wordsOf(text) { return String(text || '♪').split(/\s+/).filter(Boolean); }
 
+// У LRC обычно есть время начала строки, но нет времени каждого слова.
+// Распределяем слова внутри интервала до следующей строки по длине слова.
+// Это даёт последовательную подсветку, но не заменяет настоящие karaoke word timestamps.
+function prepareWordTimes() {
+  lines = lines.map((line, i) => {
+    const words = wordsOf(line.text);
+    const next = lines[i + 1]?.t;
+    const trackEnd = Number(player.st.duration) || 0;
+    const gap = Number.isFinite(next) && next > line.t
+      ? next - line.t
+      : trackEnd > line.t ? trackEnd - line.t : Math.max(2, words.length * 0.42);
+    const weights = words.map((word) => Math.max(1, word.replace(/[^A-Za-zА-Яа-яЁё0-9]/g, '').length));
+    const total = weights.reduce((sum, value) => sum + value, 0) || 1;
+    let passed = 0;
+    const wordTimes = weights.map((weight) => {
+      const at = line.t + gap * (passed / total);
+      passed += weight;
+      return at;
+    });
+    return { ...line, wordTimes };
+  });
+}
+
 function paintTools() {
   const t = tools();
   t.hidden = !(lines.length && rawPlain) && !lines.length;
@@ -191,6 +214,7 @@ function render(data) {
     lines = rows.map((text, n) => { const l = { t: acc, text }; acc += (wts[n] / sum) * span; return l; });
     rawPlain = String(data.plain); approx = true;
   } else { rawPlain = String(data.plain || ''); }
+  prepareWordTimes();
   renderBody();
 }
 
@@ -226,6 +250,26 @@ function paintOffset() {
   const el = $('#fp-lyrics .ly-off b'); if (!el) return;
   const v = curOffset();
   el.textContent = v === 0 ? 'синхронно' : v > 0 ? `+${v.toFixed(1)} с` : `${v.toFixed(1)} с`;
+}
+
+function updateWordHighlight(nodes, lineIndex, time) {
+  for (let k = 0; k < lines.length; k++) {
+    const node = nodes[k];
+    if (!node || !node.classList.contains('ly-line')) continue;
+    const spans = node.querySelectorAll('.w');
+    const times = lines[k].wordTimes || [];
+    let activeWord = -1;
+    if (k === lineIndex) {
+      for (let w = 0; w < times.length; w++) {
+        if (times[w] <= time) activeWord = w;
+        else break;
+      }
+    } else if (k < lineIndex) activeWord = spans.length - 1;
+    spans.forEach((span, w) => {
+      span.classList.toggle('on', k === lineIndex && w === activeWord);
+      span.classList.toggle('done', w < activeWord);
+    });
+  }
 }
 
 function styleLines(nodes, i) {
@@ -271,6 +315,8 @@ function frame() {
         else sc.scrollTo({ top, behavior: 'smooth' });
       }
     }
+    // Слова обновляются независимо от смены строки — подсветка не ждёт следующего LRC-тега.
+    updateWordHighlight(nodes, i, t);
   }
   if (player.st.playing) { raf = -1; setTimeout(() => { if (raf === -1) raf = requestAnimationFrame(frame); }, 55); }
 }
