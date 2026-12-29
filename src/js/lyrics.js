@@ -267,7 +267,7 @@ function updateWordHighlight(nodes, lineIndex, time) {
     } else if (k < lineIndex) activeWord = spans.length - 1;
     spans.forEach((span, w) => {
       span.classList.toggle('on', k === lineIndex && w === activeWord);
-      span.classList.toggle('done', w < activeWord);
+      span.classList.toggle('done', k < lineIndex || (k === lineIndex && w < activeWord));
     });
   }
 }
