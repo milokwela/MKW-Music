@@ -46,6 +46,20 @@ test('does not jump backwards when a stale source clock starts catching up', () 
   assert.ok(caughtUp >= estimated);
 });
 
+test('never moves backwards when a delayed source resumes in small increments', () => {
+  const { state, clock } = setup();
+  clock.read();
+  state.now += 1000;
+  const estimated = clock.read();
+  state.now += 100;
+  state.raw = 0.5;
+  const resumed = clock.read();
+  assert.ok(resumed >= estimated);
+  state.now += 100;
+  state.raw = 0.6;
+  assert.ok(clock.read() >= resumed);
+});
+
 test('freezes at the last displayed position when playback is paused', () => {
   const { state, clock } = setup();
   clock.read();

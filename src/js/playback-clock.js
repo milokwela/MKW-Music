@@ -90,9 +90,10 @@ export function createPlaybackClock({
     if (raw !== null) {
       const rewound = lastRaw !== null && raw < lastRaw - maxSourceLag;
       if (rewound) {
-        anchor(raw, at, raw);
-        lastReturned = raw;
-        return raw;
+        const monotonic = Math.max(lastReturned, raw);
+        anchor(monotonic, at, raw);
+        lastReturned = monotonic;
+        return monotonic;
       }
 
       const advanced = lastRaw === null || raw > lastRaw + 0.015;
