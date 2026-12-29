@@ -524,3 +524,81 @@ body.circ-open { overflow: hidden; }
 }
 #fp-lyrics.ly-synced .ly-line.past .w { color: rgba(255,255,255,.42) !important; }
 #fp-lyrics.ly-synced .ly-line.next .w { color: rgba(255,255,255,.55) !important; }
+
+
+/* 0.56.10 — караоке-текст: переносы, разделение слов и заполнение по буквам. */
+#fp-lyrics .ly-scroll {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
+}
+#fp-lyrics .ly-scroll > .ly-line {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: break-word !important;
+  line-height: 1.28 !important;
+  text-align: left !important;
+  transition: opacity .42s ease, transform .42s ease, filter .42s ease !important;
+}
+#fp-lyrics.ly-synced .ly-line .w {
+  display: inline !important;
+  white-space: normal !important;
+  margin: 0 .24em 0 0 !important;
+  padding: 0 !important;
+  color: inherit !important;
+  opacity: 1 !important;
+  background: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+#fp-lyrics.ly-synced .ly-line .w.on,
+#fp-lyrics.ly-synced .ly-line .w.done {
+  color: inherit !important;
+  opacity: 1 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char {
+  display: inline !important;
+  white-space: pre-wrap !important;
+  color: rgba(255,255,255,.52) !important;
+  opacity: .78 !important;
+  text-shadow: none !important;
+  transition: color .075s linear, opacity .12s ease, text-shadow .12s ease !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char.on {
+  color: color-mix(in srgb, var(--primary) var(--char-progress, 0%), rgba(255,255,255,.58)) !important;
+  opacity: 1 !important;
+  text-shadow: 0 0 9px color-mix(in srgb, var(--primary) 32%, transparent) !important;
+}
+#fp-lyrics.ly-synced .ly-line .ly-char.done {
+  color: color-mix(in srgb, var(--primary) 58%, #fff) !important;
+  opacity: 1 !important;
+  text-shadow: none !important;
+}
+#fp-lyrics.ly-synced .ly-line.past .ly-char {
+  color: rgba(255,255,255,.58) !important;
+  opacity: .74 !important;
+  text-shadow: none !important;
+}
+#fp-lyrics.ly-synced .ly-line.now {
+  opacity: 1 !important;
+  transform: none !important;
+}
+#fp-lyrics.ly-synced .ly-line.past {
+  transform: translateY(-.08em) scale(.985) !important;
+}
+#fp-lyrics .ly-word-note {
+  margin-top: 16px !important;
+  font-size: 10px !important;
+  opacity: .42 !important;
+}
