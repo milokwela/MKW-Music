@@ -73,8 +73,8 @@ test('word progress is continuous and clamped to the exact word interval', () =>
   const word = { t: 3, d: 0.8 };
   assert.equal(wordProgress(word, 2.9), 0);
   assert.equal(wordProgress(word, 3), 0);
-  assert.equal(wordProgress(word, 3.2), 0.25);
-  assert.equal(wordProgress(word, 3.4), 0.5);
+  assert.ok(Math.abs(wordProgress(word, 3.2) - 0.25) < 1e-9);
+  assert.ok(Math.abs(wordProgress(word, 3.4) - 0.5) < 1e-9);
   assert.equal(wordProgress(word, 3.8), 1);
   assert.equal(wordProgress(word, 4), 1);
 });
