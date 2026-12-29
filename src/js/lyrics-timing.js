@@ -57,7 +57,8 @@ export function wordProgress(word, time) {
   const start = Number(word.t);
   if (!Number.isFinite(start)) return 0;
   const duration = Math.max(0.015, Number(word.d) || 0.24);
-  return Math.max(0, Math.min(1, (time - start) / duration));
+  const raw = (time - start) / duration;
+  return Math.max(0, Math.min(1, Math.round(raw * 10000) / 10000));
 }
 
 export function activeWordIndex(words, time) {
