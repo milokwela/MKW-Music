@@ -6,6 +6,7 @@ import * as player from './player.js';
 import { inBg, quality } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 import { parseNeteaseYrc, estimateWordTimes, scaleTimedLyrics, wordProgress } from './lyrics-timing.js';
+// 0.56.13: preserve the original per-character karaoke fill using word timestamps.
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
