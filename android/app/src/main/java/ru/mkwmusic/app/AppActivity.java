@@ -1589,6 +1589,9 @@ public class AppActivity extends Activity {
         }
         String stamp = bundle;
         prefs().edit().putString("web-cache-bundle", bundle).putString("web-cache-stamp", stamp).apply();
+        // HTML-копия для офлайн-запуска хранится отдельно от HTTP-кэша WebView.
+        // Удаляем её при смене веб-бандла, иначе при сетевой ошибке может открыться старая главная.
+        try { shell().clearIndex(); } catch (Exception e) { Log.w(TAG, "clear offline HTML shell", e); }
         try { view.clearCache(true); } catch (Exception e) { Log.w(TAG, "clear WebView cache", e); }
         Log.i(TAG, "Refreshing WebView assets for " + stamp);
         view.postDelayed(() -> {
