@@ -42,7 +42,7 @@ test('scales line and word timestamps together for slowed and sped versions', ()
 
 
 test('restores spaces between adjacent NetEase word chunks in Latin and Cyrillic', () => {
-  const lines = parseNeteaseYrc('[0,900](0,300,0)Привет(300,300,0)мир(600,300,0)!'.replaceAll('\\\\(', '('));
+  const lines = parseNeteaseYrc('[0,900](0,300,0)Привет(300,300,0)мир(600,300,0)!');
   assert.equal(lines[0].text, 'Привет мир!');
 });
 
