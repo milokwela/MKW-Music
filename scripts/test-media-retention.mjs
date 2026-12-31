@@ -16,6 +16,7 @@ test('Profile, banner, video chunks and plain text are never standalone targets'
   assert.equal(p({img:'https://example.invalid/logo.png'}),null);
 });
 test('30-day window uses both client time and server creation time, never expires early', () => {
+  assert.equal(p({at:cut,img:'data:image/png;base64,abc'},cut - 0.5).keys[0], 'img');
   assert.equal(p({at:cut+1, img:'data:image/png;base64,abc'}),null);
   assert.equal(p({img:'data:image/png;base64,abc'},cut+1),null);
   assert.equal(p({at:cut,img:'data:image/png;base64,abc'},cut).keys[0],'img');
