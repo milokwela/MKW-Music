@@ -1,0 +1,63 @@
+name: MKW chat media retention
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
+        required: true
+        description: Dry-run reads only; apply permanently removes expired attachments
+  schedule:
+    - cron: '15 2 * * *'
+  pull_request:
+    paths:
+      - 'scripts/*media-retention*.mjs'
+      - '.github/workflows/chat-media-retention.yml'
+      - 'src/js/chat.js'
+permissions:
+  contents: read
+concurrency:
+  group: mkw-chat-media-retention
+  cancel-in-progress: false
+jobs:
+  test:
+    if: github.event_name != 'schedule' || vars.MKW_MEDIA_RETENTION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/test-media-retention.mjs
+      - run: node --check scripts/chat-media-retention.mjs
+      - run: node --check src/js/chat.js
+  run:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.MKW_MEDIA_RETENTION_ENABLED == 'true'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts --package-lock=false firebase-admin@13
+      - name: Run bounded media retention
+        shell: bash
+        env:
+          SA: ${{ secrets.MKW_MEDIA_RETENTION_SERVICE_ACCOUNT }}
+          MODE: ${{ github.event_name == 'schedule' && 'apply' || inputs.mode }}
+          MKW_MEDIA_RETENTION_ENABLED: ${{ vars.MKW_MEDIA_RETENTION_ENABLED }}
+          GCLOUD_PROJECT: mkw-music
+        run: |
+          set -euo pipefail
+          [ -n "$SA" ] || { echo "::error::Set the dedicated MKW_MEDIA_RETENTION_SERVICE_ACCOUNT secret to run a dry-run."; exit 1; }
+          umask 077
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/mkw-media-retention.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          if [ "$MODE" = "apply" ]; then
+            node scripts/chat-media-retention.mjs --apply
+          else
+            node scripts/chat-media-retention.mjs
+          fi
