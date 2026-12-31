@@ -7,8 +7,8 @@ export function isChatMessagePath(path) {
 }
 // Only binary chat attachments. Static stickers, profile media, track cards and captions are never removed.
 export function makeMediaPlan(path, data, createMs, cutoffMs) {
-  if (!isChatMessagePath(path) || !data || !Number.isSafeInteger(data.at) ||
-      !Number.isSafeInteger(createMs) || data.at <= 0 || createMs <= 0 ||
+  if (!isChatMessagePath(path) || !data || !Number.isFinite(data.at) ||
+      !Number.isFinite(createMs) || data.at <= 0 || createMs <= 0 ||
       Math.max(data.at, createMs) > cutoffMs) return null;
   const keys = [], kinds = [];
   const img = typeof data.img === 'string' ? data.img : '';
