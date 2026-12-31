@@ -609,7 +609,14 @@ function paintMoods() {
   const b = $('#wave-btn');
   if (!b) return;
   let box = $('#wave-moods');
-  if (!box) { box = h('div', { id: 'wave-moods', role: 'group', 'aria-label': 'Настроение волны' }); b.after(box); }
+  if (!box) {
+    box = h('div', { id: 'wave-moods', role: 'group', 'aria-label': 'Настроение волны' });
+    const details = h('details', { id: 'wave-options', class: 'wave-options' },
+      h('summary', { text: 'Настроение волны' }), box);
+    b.after(details);
+  }
+  const summary = box.parentElement.querySelector('summary');
+  if (summary) summary.textContent = 'Настроение · ' + moodOf().name;
   box.replaceChildren(...MOODS.map((m) => h('button', { type: 'button', class: `wm-chip${m.id === mood ? ' on' : ''}`, onclick: () => {
     mood = m.id;
     try { localStorage.setItem(MOODKEY, mood); } catch { /* ignore */ }
@@ -664,3 +671,4 @@ export function initWave() {
 export const waveActive = () => active;
 // для проверки: что волна сейчас думает (включается только с localStorage mkw.debug = 1)
 export const waveDebug = () => ({ active, mood, explore, model, arms: armSets, expo, ctracks: ctracks.length, flow: flow.map((t) => t.title), lastGenres, top: Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, 8) });
+

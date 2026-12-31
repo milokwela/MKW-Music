@@ -6,9 +6,9 @@ import {
   getFirestore, collection, query, where, orderBy, limit, startAfter, getDocs,
   doc, getDoc, setDoc, serverTimestamp, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js?v=0.56.15';
+import { firebaseConfig } from './firebase-config.js?v=0.57.0';
 
-import { RECOGNIZE_URL } from './shazam-config.js?v=0.56.15';
+import { RECOGNIZE_URL } from './shazam-config.js?v=0.57.0';
 
 const app = getApps().find((item) => item.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -127,30 +127,8 @@ function makeHomeCard(kind, title, subtitle, actionText, action) {
   return card;
 }
 function makeHomeEvents() {
-  // The Wrapped entry must not depend on the legacy recap card: that card is hidden
-  // until enough listening history is loaded. The Wave button is always present.
-  const anchor = $('#wave-btn') || $('#recap-entry') || $('#wave-moods');
-  if (!anchor || !anchor.parentNode) return;
-  let wrap = $('#mkw-year-events');
-  if (!wrap) {
-    wrap = el('div', 'mkw-year-events');
-    wrap.id = 'mkw-year-events';
-    anchor.insertAdjacentElement('afterend', wrap);
-  } else if (wrap.previousElementSibling !== anchor) {
-    anchor.insertAdjacentElement('afterend', wrap);
-  }
-  if (!$('#mkw-wrapped-open', wrap)) {
-    const wrapped = makeHomeCard('wrapped', 'Итоги года 2026', 'Твои треки, исполнители и музыка за весь год', 'Открыть итоги', openWrapped);
-    wrapped.querySelector('button').id = 'mkw-wrapped-open';
-    wrap.append(wrapped);
-  }
-  if (!$('#mkw-future-open', wrap)) {
-    const pass = makeHomeCard('future', 'Билет MKW W', passSubtitle(), 'О билете', openFuturePass);
-    pass.querySelector('button').id = 'mkw-future-open';
-    wrap.append(pass);
-  }
-  renderPassCard();
-  renderPinnedTimer();
+  // The yearly recap is opened from Profile; the ticket is temporarily suspended.
+  $('#mkw-year-events')?.remove(); $('#mkw-home-countdown')?.remove();
 }
 function passSubtitle() {
   return '??? · Скоро узнаешь, что скрывает MKW W';
@@ -188,27 +166,7 @@ function renderPinnedTimer() {
 }
 
 function mountSettings() {
-  const groups = [...document.querySelectorAll('.set-group')];
-  const appearance = groups.find((g) => safeText($('.set-gt', g)?.textContent).includes('Внешний вид'));
-  const account = groups.find((g) => safeText($('.set-gt', g)?.textContent).includes('Аккаунт'));
-  if (appearance) {
-    const card = $('.set-card', appearance);
-    const now = new Date();
-    const timerEnded = now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() >= 3;
-    if (timerEnded) $('.mkw-newyear-setting', card)?.remove();
-    else if (card && !$('.mkw-newyear-setting', card)) {
-      card.append(settingRow('Обратный отсчёт до Нового года', 'Таймер на 31 декабря и запуск на главной', '◷', openCountdown, 'mkw-newyear-setting'));
-    }
-  }
-  if (account) {
-    const card = $('.set-card', account);
-    if (card && !$('.mkw-wrapped-setting', card)) {
-      card.append(settingRow('Итоги года MKW Wrapped 2026', 'Твои треки, исполнители и музыкальные моменты года', '✦', openWrapped, 'mkw-wrapped-setting'));
-    }
-    if (card && !$('.mkw-future-setting', card)) {
-      card.append(settingRow('Билет MKW W', passSubtitle(), '✦', openFuturePass, 'mkw-future-setting'));
-    }
-  }
+  document.querySelectorAll('.mkw-newyear-setting,.mkw-future-setting,.mkw-wrapped-setting').forEach(n => n.remove());
 }
 function settingRow(title, subtitle, glyph, click, cls) {
   const row = el('div', `set-row tap ${cls}`);
@@ -768,17 +726,17 @@ showSharedWrappedFromUrl();
 onAuthStateChanged(auth, async (user) => {
   signedUser = user || null;
   checkAndMount();
-  if (signedUser) await checkTicket(true);
+  // Ticket checks suspended while the event is hidden.
   observeApp();
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { applyHolidayMode(); checkTicket(); checkAndMount(); }
+  if (!document.hidden) { applyHolidayMode(); checkAndMount(); }
 });
-window.addEventListener('focus', () => { applyHolidayMode(); checkTicket(); checkAndMount(); });
+window.addEventListener('focus', () => { applyHolidayMode(); checkAndMount(); });
 setInterval(() => {
   applyHolidayMode();
-  renderPinnedTimer();
-  if (signedUser && Date.now() >= EVENT_START && Date.now() < EVENT_END) checkTicket();
+  // Countdown retired for the 2027 release.
 }, 30000);
 applyHolidayMode();
+

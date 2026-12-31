@@ -51,7 +51,7 @@ function size() {
   const phone = W < 700;
   // лёгкий уровень графики — снег не идёт вовсе (остаются неподвижные украшения); сбалансированный — снежинок меньше
   const q = quality();
-  const want = q <= 1 ? 0 : calm() ? 20 : phone ? (q === 2 ? 22 : 34) : Math.min(80, Math.round((W * H) / 18000) + 18);
+  const want = q <= 1 ? 0 : calm() ? 20 : phone ? (q === 2 ? 26 : 46) : Math.min(80, Math.round((W * H) / 18000) + 18);
   while (flakes.length < want) flakes.push(seed({}, false));
   flakes.length = want;
   if (calm()) draw(0);
@@ -86,13 +86,11 @@ function tick(t) {
   // обновлении экрана — между кадрами страница по-настоящему спит, и процессор не просыпается 60–120 раз в секунду
   if (W < 700) { raf = 0; timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(tick); }, 24); }
   else raf = requestAnimationFrame(tick);
-  // пока листают или переключают вкладки — снег замирает на долю секунды, телефон занят только прокруткой
-  if (t < pauseUntil) { last = t; return; }
+  // Scroll remains animated; the adaptive graphics level limits the work.
   const dt = Math.min(0.07, (t - last) / 1000 || 0.016); last = t;
   draw(dt);
 }
-let pauseUntil = 0;
-const rest = (ms) => { pauseUntil = Math.max(pauseUntil, performance.now() + ms); };
+
 const covered = () => root.classList.contains('fp-cover');
 // Снег идёт, только пока приложением пользуются: свернули или 20 секунд не трогали экран — цикл останавливается совсем
 // (холст при этом плавно гаснет, см. v34.css), и телефон в покое ничего не рисует.
@@ -147,9 +145,7 @@ export function initWinter() {
   applyWinter();
   window.addEventListener('resize', () => { if (cvs) size(); });
   document.addEventListener('visibilitychange', () => { scheduleAutoEnd(); run(); });
-  document.addEventListener('scroll', () => rest(220), { capture: true, passive: true });
-  document.addEventListener('touchmove', () => rest(220), { passive: true });
-  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#bottom-nav, .ptab, #lib-tabs')) rest(480); }, { capture: true, passive: true });
   new MutationObserver(run).observe(root, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('mkw-theme', () => { dark = isDark(); if (cvs && calm()) draw(0); });
 }
+

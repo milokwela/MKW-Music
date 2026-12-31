@@ -10,6 +10,8 @@ import { winterOn, setWinter } from './winter.js';
 import { player2On, setPlayer2 } from './player2.js';
 import { ACCENTS, getTheme, getAccent, getCustomHue, setCustomColor, setTheme, setAccent, hslHex, getNeutral } from './theme.js';
 import { CHANGELOG, VERSION, STAGE, KNOWN_ISSUES, APP_CHANGELOG } from './changelog.js';
+import { recapCard } from './recap.js';
+import { releaseReactions } from './release-reactions.js';
 import { plural, pickTrack, safeUrl, artUrl } from './utils.js';
 import { youtubeEnabled, youtubeQuotaOut } from './youtube.js';
 import { audiusEnabled } from './audius.js';
@@ -264,14 +266,40 @@ function openColorPicker() {
   openSheet('Свой цвет', wrap);
 }
 
-function changelogEntry(entry, open) {
+function changelogEntry(entry, open, platform) {
   const body = [];
   if (entry.text) body.push(h('p', { class: 'cl-text', text: entry.text }));
-  if ((entry.new || []).length) body.push(h('div', { class: 'cl-h', text: 'Новое' }), h('ul', {}, entry.new.map((t) => h('li', { text: t }))));
-  if ((entry.fixed || []).length) body.push(h('div', { class: 'cl-h fix', text: 'Исправлено' }), h('ul', {}, entry.fixed.map((t) => h('li', { text: t }))));
-  const d = h('details', { class: 'cl' }, h('summary', {}, h('b', { text: `v${entry.version}` }), h('span', { text: entry.date })), ...body);
-  if (open) d.open = true;
+  if ((entry.new || []).length) body.push(h('div', { class: 'cl-h', text: 'Новое' }), h('ul', {}, entry.new.map(t => h('li', { text: t }))));
+  if ((entry.fixed || []).length) body.push(h('div', { class: 'cl-h fix', text: 'Исправлено' }), h('ul', {}, entry.fixed.map(t => h('li', { text: t }))));
+  const d = h('details', { class: 'cl release-entry' + (open ? ' release-latest' : '') },
+    h('summary', {}, h('span', { class: 'release-version' }, h('b', {text: 'v' + entry.version}), open ? h('small',{text:'Последняя версия'}) : null),
+      h('span', {text:entry.date})));
+  const content = h('div',{class:'release-content'}, ...body);
+  // Older entries are mounted on demand, including reactions, to keep profile startup cheap.
+  const mount = () => { if (!content.parentNode) { content.append(releaseReactions(platform+'-'+entry.version,d)); d.append(content); } };
+  if (open) { d.open = true; mount(); }
+  d.addEventListener('toggle',()=>{ if (d.open) mount(); });
   return d;
+}
+const MONTHS = ['январ','феврал','март','апрел','ма','июн','июл','август','сентябр','октябр','ноябр','декабр'];
+const MONTH_LABELS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+function changelogHistory(entries, platform) {
+  const groups = new Map();
+  for (const entry of entries.slice(1)) {
+    const date = String(entry.date || '').toLowerCase(), parts = date.match(/\b20\d{2}\b/);
+    const month = MONTHS.findIndex(m=>date.includes(m));
+    const label = month >= 0 ? MONTH_LABELS[month] + (parts ? ' '+parts[0] : '') : 'Другие версии';
+    if (!groups.has(label)) groups.set(label,[]);
+    groups.get(label).push(entry);
+  }
+  const wrap = h('div',{class:'release-history'},h('div',{class:'section-title',text:'История обновлений'}));
+  if (entries.length) wrap.append(changelogEntry(entries[0],true,platform));
+  for (const [label,list] of groups) {
+    const group = h('details',{class:'release-month'}, h('summary',{},h('b',{text:label}),h('span',{text:String(list.length)})));
+    group.addEventListener('toggle',()=>{ if (group.open && group.children.length===1) group.append(h('div',{class:'release-month-list'},...list.map(e=>changelogEntry(e,false,platform)))); });
+    wrap.append(group);
+  }
+  return wrap;
 }
 
 const DESKTOP_CHANGELOG = [
@@ -882,7 +910,7 @@ function watchFriendsTab() {
 
 const TABS = ['main', 'friends', 'board', 'set', 'about'];
 const TAB_NAMES = { friends: 'Друзья', board: 'Топ слушателей', set: 'Настройки', about: 'О MKW' };
-const aboutNew = () => { try { return localStorage.getItem('mkw.aboutseen') !== '0.39.0'; } catch { return false; } };
+const aboutNew = () => { try { return localStorage.getItem('mkw.aboutseen') !== VERSION; } catch { return false; } };
 // меню профиля под тремя точками: все разделы в одном месте
 // Настройки → «Виджеты на рабочий стол»: превью каждого и кнопка «Добавить» (Android сам спросит, куда поставить)
 function openWidgets() {
@@ -1029,7 +1057,7 @@ function swipeTabs(area) {
 window.addEventListener('resize', () => placeLens(false));
 
 function setTab(name) {
-  if (name === 'about') { try { localStorage.setItem('mkw.aboutseen', '0.39.0'); } catch { /* ignore */ } document.querySelectorAll('.ptab.has-new').forEach((b) => b.classList.remove('has-new')); }
+  if (name === 'about') { try { localStorage.setItem('mkw.aboutseen', VERSION); } catch { /* ignore */ } document.querySelectorAll('.ptab.has-new').forEach((b) => b.classList.remove('has-new')); }
   const dir = TABS.indexOf(name) - TABS.indexOf(refs.tab || 'main');
   refs.tab = name;
   $$('.ptab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -1107,7 +1135,7 @@ export function buildProfile(nick) {
   restoreFan(nick).then(() => { paintMarks(getCustom()); });
   const tabBtn = (id, label, ic) => h('button', { class: 'ptab', type: 'button', 'data-tab': id, onclick: () => setTab(id) }, mi(ic), h('span', { text: label }));
   refs.tabs = h('div', { class: 'ptabs' }, h('i', { class: 'ptab-lens' }), tabBtn('main', 'Обзор', 'person'), tabBtn('friends', 'Друзья', 'group'), tabBtn('board', 'Топ', 'trophy'), tabBtn('set', 'Настройки', 'palette'), tabBtn('about', 'О MKW', 'note'));
-  try { if (localStorage.getItem('mkw.aboutseen') !== '0.39.0') refs.tabs.querySelector('[data-tab=about]').classList.add('has-new'); } catch { /* ignore */ }
+  try { if (localStorage.getItem('mkw.aboutseen') !== VERSION) refs.tabs.querySelector('[data-tab=about]').classList.add('has-new'); } catch { /* ignore */ }
 
   root.replaceChildren(
     h('div', { class: 'p-side' }, refs.hero, refs.tabs),
@@ -1125,6 +1153,9 @@ export function buildProfile(nick) {
       h('div', { class: 'stats-grid' },
         statCard('time', 'Прослушано', 'timer'), statCard('plays', 'Треков сыграно', 'play-circle'),
         statCard('likes', 'В избранном', 'heart'), statCard('playlists', 'Плейлистов', 'playlist')),
+      h('details', { class: 'profile-recap-panel' }, h('summary', {}, h('b', { text: 'Моя статистика' }), h('small', { text: 'Неделя, месяц и год' })),
+        h('div', { class: 'profile-recap-body' }, recapCard(), h('button', { type: 'button', class: 'rc-btn recap-year', onclick: () => document.getElementById('mkw-wrapped-open')?.click() },
+          h('span', { class: 'rc-ic' }, mi('sparkle')), h('span', {}, h('b', { text: 'MKW Wrapped 2026' }), h('small', { text: 'Итоги года' }))))),
       refs.showcase,
       h('div', { class: 'section-title', text: 'Чаще всего слушаете' }), refs.top,
       h('div', { class: 'section-title' }, 'Достижения ', refs.achCount), refs.ach),
@@ -1176,6 +1207,7 @@ export function buildProfile(nick) {
         row('Новый вид плеера', 'Крупная обложка, волнистая полоса и скорость воспроизведения. Обычный плеер вернётся, если выключить', refs.player2, null, 'play-circle'),
         row('Живой фон плеера', 'Цвета обложки двигаются в такт', refs.livebg, null, 'sparkle')),
       group('Музыка',
+        row('Показывать популярное на главной', 'Вернуть раздел «Что слушают в MKW»', chev(), () => { try { localStorage.removeItem('mkw.popular.hidden.' + (store.state.uid || 'guest')); } catch {} window.dispatchEvent(new Event('mkw-show-popular')); toast('Популярное снова на главной'); }, 'headphones'),
         h('div', { class: 'set-block' }, h('b', { text: 'Плавный переход между треками' }),
           h('small', { class: 'src-note', text: 'Следующий трек вступает, пока текущий затихает. Работает в приложении, когда звук следующего трека уже найден.' }),
           h('div', { class: 'src-row xf-row' }, [[0, 'Выкл'], [3, '3 с'], [5, '5 с'], [8, '8 с']].map(([n, t]) => h('button', { class: `chip xf-chip${player.getXfade() === n ? ' active' : ''}`, type: 'button', onclick: (e) => { player.setXfade(n); $$('.xf-chip').forEach((c) => c.classList.remove('active')); e.currentTarget.classList.add('active'); toast(n ? `Плавный переход: ${n} секунд` : 'Плавный переход выключен'); } }, t)))),
@@ -1214,14 +1246,14 @@ export function buildProfile(nick) {
         windowsFeedbackCard(),
         refs.listeners,
         h('p', { class: 'profile-note', text: 'Отдельная версия для Windows 10 и 11. Собственные настройки рабочего стола, системный остров, Discord и автоматические обновления EXE.' }),
-        DESKTOP_CHANGELOG.map((e, i) => changelogEntry(e, i === 0))) :
+        changelogHistory(DESKTOP_CHANGELOG, 'windows')) :
       /MKWApp\//.test(navigator.userAgent) ? h('div', { class: 'about-card' },
         h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music' }), h('span', { class: 'beta-badge', text: `приложение · v${appVersion() || '—'}` }))),
         appVersionCard(),
         feedbackCard(),
         refs.listeners,
         h('p', { class: 'profile-note', text: 'MKW Music — название сервиса. MiloKwel — его создатель: он делает все обновления и разработку.' }),
-        APP_CHANGELOG.map((e, i) => changelogEntry({ ...e, version: `${e.version}${e.stage ? ` ${e.stage}` : ''}` }, i === 0))) :
+        changelogHistory(APP_CHANGELOG, 'android')) :
       h('div', { class: 'about-card' },
         h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music' }), h('span', { class: 'beta-badge', text: `${STAGE} · v${VERSION}` }))),
         betaCard(),
@@ -1229,7 +1261,7 @@ export function buildProfile(nick) {
         feedbackCard(),
         refs.listeners,
         h('p', { class: 'profile-note', text: 'MKW Music — название сервиса. MiloKwel — его создатель: он делает все обновления и разработку. Бета-версия: что-то может ломаться, всё чиним.' }),
-        CHANGELOG.map((e, i) => changelogEntry(e, i === 0)),
+        changelogHistory(CHANGELOG, 'web'),
         h('div', { class: 'cl-h warn', text: 'Известные проблемы' }),
         h('ul', {}, KNOWN_ISSUES.map((t) => h('li', { text: t })))))));
 
@@ -1414,3 +1446,4 @@ function openNickSheet() {
   });
   openSheet('Смена ника', h('div', { class: 'pw-form' }, nk, pw, err, btn));
 }
+

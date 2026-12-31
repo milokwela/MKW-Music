@@ -41,7 +41,7 @@ function renderHistory() {
   const list = getHistory();
   if (!list.length || !inputEmpty()) { box.replaceChildren(); return; }
   box.replaceChildren(
-    ...list.map((term) => h('button', { class: 'chip', type: 'button', onclick: () => { $('#search-input').value = term; $('#search-clear').hidden = false; run(term, true); } }, term)),
+    ...list.slice(0, 4).map((term) => h('button', { class: 'chip', type: 'button', onclick: () => { $('#search-input').value = term; $('#search-clear').hidden = false; run(term, true); } }, term)),
     h('button', { class: 'chip', type: 'button', onclick: () => { clearHistory(); renderHistory(); } }, 'Очистить'));
 }
 
@@ -225,3 +225,4 @@ export function setSearchUser(nick) {
   $('#search-recs').replaceChildren();
   renderHistory();
 }
+

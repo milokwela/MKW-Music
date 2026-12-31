@@ -5,15 +5,14 @@ import * as player from './player.js';
 import { prefetchYouTubeIds } from './youtube.js';
 import { searchTracks } from './catalog.js';
 import { shuffled } from './utils.js';
-import { splitArtists, norm } from './taste.js';
+import { splitArtists, norm, dislikedTracks, blockedArtists } from './taste.js';
 import { mi } from './icons2.js';
 import { avSrc } from './avatar.js';
 import { loadFriends, friendIds, friendCards, onFriends, friendsLoaded } from './friends.js';
 import { getProfile, communityTaste, communityTracks } from './leaders.js';
 import { openUserPage, isOnline } from './userpage.js';
-import { recapCard } from './recap.js';
 import { dailyCard, onDaily, setFriendsCheck, initDaily } from './daily.js';
-import { artistTop, artistRadio, relatedArtists } from './reco.js';
+import { artistTop, artistRadio, relatedArtists, chartTracks } from './reco.js';
 
 const part = () => { const hr = new Date().getHours(); return hr < 6 ? 0 : hr < 12 ? 1 : hr < 18 ? 2 : 3; };
 const PARTS = [
@@ -25,12 +24,18 @@ const PARTS = [
 
 function topArtists(n) {
   const c = new Map();
-  for (const t of [...store.state.likes, ...store.state.history]) for (const a of splitArtists(t.artist)) c.set(a, (c.get(a) || 0) + 1);
+  const now=Date.now();
+  for (const t of store.state.likes) for (const a of splitArtists(t.artist)) c.set(a,(c.get(a)||0)+3);
+  for (const t of store.state.history) for (const a of splitArtists(t.artist)) {
+    const age=Math.max(0,now-Number(t.playedAt||now))/86400000;
+    c.set(a,(c.get(a)||0)+2/(1+age/7));
+  }
   return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]);
 }
 function uniq(list) {
   const seen = new Set();
-  return list.filter((t) => { const k = `${norm(t.title)}|${norm(t.artist)}`; if (!t || !t.id || seen.has(k)) return false; seen.add(k); return true; });
+  const dislikes = dislikedTracks(), blocked = blockedArtists();
+  return list.filter((t) => { if (!t || !t.id || dislikes.has(t.id) || splitArtists(t.artist).some(a => blocked.has(norm(a)))) return false; const k = `${norm(t.title)}|${norm(t.artist)}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 // перемешиваем так, чтобы один исполнитель не шёл подряд
 function spread(list) {
@@ -54,7 +59,13 @@ async function byArtistsItunes(names, per) {
 
 const MIXES = [
   { id: 'day', title: 'Микс дня', sub: 'Любимое вперемешку с новым', icon: 'sparkle', hue: 330,
-    build: async () => { const liked = shuffled(store.state.likes).slice(0, 8); const more = await byArtists(shuffled(topArtists(8)).slice(0, 4), 4); return spread(uniq(shuffled([...liked, ...more]))).slice(0, 25); } },
+    build: async () => {
+      const liked = shuffled(store.state.likes).slice(0, 9);
+      const arts = topArtists(5), known = new Set([...store.state.likes,...store.state.history].map(t=>t.id));
+      const [familiar,discovery]=await Promise.all([byArtists(arts.slice(0,3),5),Promise.all(arts.slice(0,2).map(a=>artistRadio(a).catch(()=>[])))]);
+      const novel=shuffled(uniq(discovery.flat()).filter(t=>!known.has(t.id))).slice(0,10);
+      return spread(uniq(shuffled([...liked,...familiar,...novel]))).slice(0,25);
+    } },
   { id: 'part', get title() { return PARTS[part()].title; }, sub: 'То, что вы слушаете в это время', get icon() { return PARTS[part()].icon; }, get hue() { return PARTS[part()].hue; },
     build: async () => {
       const now = part();
@@ -99,19 +110,27 @@ const MIXES = [
 ];
 
 let busy = false;
+const mixCache = new Map();
+async function getMix(m) {
+  const key = [store.state.uid,m.id,new Date().toDateString(),m.id==='part'?part():'',store.state.likes.length,store.state.history[0]?.id].join('|');
+  const old = mixCache.get(key); if (old && Date.now()-old.at < 15*60000) return old.list;
+  let list=uniq(await m.build()); if(!list.length&&['day','part','friends'].includes(m.id)) list=spread(uniq(await chartTracks().catch(()=>[]))).slice(0,25);
+  if (list.length) { mixCache.set(key,{list,at:Date.now()}); if(mixCache.size>24)mixCache.delete(mixCache.keys().next().value); }
+  return list;
+}
 function renderMixes() {
   const box = $('#smart-mixes');
   if (!box) return;
-  if (!store.state.likes.length && !store.state.history.length) { box.hidden = true; return; }
+
   box.hidden = false;
-  const covers = shuffled(store.state.likes.filter((t) => t.artwork)).slice(0, 12);
+  const covers = uniq([...store.state.likes, ...store.state.history]).filter(t => t.artwork);
   box.replaceChildren(
     h('div', { class: 'section-title', text: 'Умные миксы' }),
     h('div', { class: 'mx-row' }, MIXES.map((m, i) => h('button', { type: 'button', class: 'mx-card', style: `--h:${m.hue}`, onclick: async (e) => {
       if (busy) return; busy = true;
       const card = e.currentTarget; card.classList.add('loading');
       toast(`Собираю «${m.title}»…`);
-      try { const list = await m.build(); if (list.length) { player.playTracks(list, 0); toast(`${m.title}: ${list.length} треков`); } else toast('Пока мало данных для этого микса — послушайте ещё'); }
+      try { const list = await getMix(m); if (list.length) { player.playTracks(list, 0); toast(`${m.title}: ${list.length} треков`); } else toast('Пока мало данных для этого микса — послушайте ещё'); }
       catch { toast('Не получилось собрать микс'); }
       finally { busy = false; card.classList.remove('loading'); }
     } },
@@ -124,22 +143,25 @@ function renderMixes() {
 async function renderPopular() {
   const box = $('#popular');
   if (!box) return;
+  const uid = store.state.uid;
+  const key = 'mkw.popular.hidden.' + (uid || 'guest');
+  try { if (localStorage.getItem(key) === '1') { box.hidden = true; return; } } catch {}
   const all = await communityTracks().catch(() => []);
+  if (store.state.uid !== uid) return;
+  try { if (localStorage.getItem(key) === '1') return; } catch {}
   const mineIds = new Set(store.state.likes.map((t) => t.id));
-  const list = shuffled(all.filter((t) => !mineIds.has(t.id))).slice(0, 16);
-  if (list.length < 3) { box.hidden = true; return; }
+  const list = shuffled(uniq(all.filter((t) => !mineIds.has(t.id)))).slice(0, 16);
+  if (list.length < 1) { box.hidden = true; return; }
   // Пока карточки уже видны, заранее находим видео для первых песен.
   prefetchYouTubeIds(list.slice(0, 6)).catch(() => {});
   const fresh = !store.state.likes.length && !store.state.history.length;
   box.hidden = false;
   box.replaceChildren(
-    h('div', { class: 'section-title', text: fresh ? 'Начните с того, что слушают в MKW' : 'Сейчас слушают в MKW' }),
+    h('div', { class: 'mkw-section-row' }, h('div', { class: 'section-title', text: fresh ? 'Начните с того, что слушают в MKW' : 'Сейчас слушают в MKW' }), h('button', { class: 'mkw-section-close', type: 'button', 'aria-label': 'Скрыть популярное', onclick: () => { try { localStorage.setItem(key, '1'); } catch {} box.hidden = true; toast('Раздел скрыт. Вернуть его можно в настройках.'); } }, '×')),
     h('div', { class: 'pop-row' }, list.map((t, i) => h('button', { type: 'button', class: 'pop-card', style: `animation-delay:${Math.min(i, 8) * 45}ms`, onclick: () => player.playTracks(list, i) },
       h('span', { class: 'pop-art' }, h('img', { src: t.artwork || 'assets/mkw-logo.png', alt: '', loading: 'lazy' }), h('i', {}, mi('play-circle'))),
       h('b', { text: t.title }), h('small', { text: t.artist })))));
-  // новичку — сразу под Волной, остальным — после миксов
-  const mixes = $('#smart-mixes');
-  if (fresh && mixes && mixes.parentNode) mixes.parentNode.insertBefore(box, mixes);
+
 }
 
 let stripTimer = 0;
@@ -160,16 +182,6 @@ async function renderStrip() {
 }
 
 let inited = false, mixT = 0;
-function renderRecap() {
-  let box = $('#recap-entry');
-  const anchor = $('#wave-moods') || $('#wave-btn');
-  if (!anchor) return;
-  if (!box) { box = h('div', { id: 'recap-entry' }); anchor.after(box); }
-  const has = store.state.history.length >= 3;
-  box.hidden = !has;
-  if (has && !box.firstChild) box.appendChild(recapCard());
-}
-
 // ежедневные задания — под итогами
 let dailyInit = false;
 // задания живут в профиле (Обзор) — здесь только обновляем карточку, если она есть
@@ -190,12 +202,17 @@ export function initHome() {
     window.addEventListener('mkw-daily-paint', renderDaily);
   }
   renderMixes();
-  renderRecap();
   renderDaily();
   renderPopular();
+  const greeting = document.querySelector('.mkw-holiday-greeting');
+  const now = new Date();
+  if (!greeting && now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() <= 7) {
+    const hello = document.querySelector('.hello'); if (hello) hello.append(h('p', { class: 'mkw-holiday-greeting', text: '✦ С Новым 2027 годом!' }));
+  }
   if (!inited) {
     inited = true;
-    store.onStore((w) => { if (w === 'likes' || w === 'history') { clearTimeout(mixT); mixT = setTimeout(() => { renderMixes(); renderRecap(); }, 1500); } });
+    window.addEventListener('mkw-show-popular', renderPopular);
+    store.onStore((w) => { if (w === 'likes' || w === 'history') { clearTimeout(mixT); mixT = setTimeout(() => { renderMixes(); }, 1500); } });
     onFriends(() => { renderStrip(); renderDaily(); });
   }
   renderStrip();
@@ -203,3 +220,4 @@ export function initHome() {
   // друзья в сети обновляются раз в 2 минуты, пока открыта главная
   stripTimer = setInterval(() => { if (!document.hidden && !$('#view-search').hidden) renderStrip(); }, 120000);
 }
+

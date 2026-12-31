@@ -1,121 +1,124 @@
-// Импорт музыки из других сервисов (1.6): Яндекс Музыка, Spotify и любые другие.
-// Напрямую чужие аккаунты читать нельзя (сервисы этого не разрешают), поэтому импорт идёт по списку песен:
-// текст «Исполнитель - Название» по строкам или файл CSV/TXT, который отдают сервисы переноса музыки.
-// Каждую песню ищем в каталоге MKW и складываем в «Любимое» или в новый плейлист.
-import { h, toast, openSheet, closeSheet } from './ui.js';
+// Import track metadata, not recordings. The user previews, matches and confirms the list.
+import { h, toast, openSheet, closeSheet, isSheetOpen } from './ui.js';
 import { mi } from './icons2.js';
 import { searchTracks } from './catalog.js';
+import { dz } from './reco.js';
 import * as store from './store.js';
+import { parseImport, rankImport, MAX_IMPORT } from './import-format.js';
+export const parseList = text => parseImport(text).tracks;
 
-const MAX = 300;
-const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s(feat|ft)\.?\s.*$/, '').replace(/[^a-zа-я0-9]+/g, ' ').trim();
-
-// строка CSV с кавычками → ячейки
-function csvRow(line, sep) {
-  const out = []; let cur = '', q = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true;
-    else if (c === sep) { out.push(cur); cur = ''; }
-    else cur += c;
-  }
-  out.push(cur);
-  return out.map((x) => x.trim());
-}
-
-/** Текст или CSV → [{ artist, title }]. Понимает Exportify (Spotify), TuneMyMusic, «Исполнитель - Название». */
-export function parseList(text) {
-  const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return [];
-  const out = [];
-  const head = lines[0].toLowerCase();
-  const sep = head.includes('\t') ? '\t' : head.includes(';') && !head.includes(',') ? ';' : ',';
-  const cols = csvRow(lines[0], sep).map((c) => c.toLowerCase());
-  const ti = cols.findIndex((c) => /^(track name|track|title|название|трек|song|name)$/.test(c));
-  const ai = cols.findIndex((c) => /^(artist name\(s\)|artist name|artists?|исполнитель|артист)$/.test(c));
-  if (ti >= 0 && ai >= 0 && cols.length > 1) {
-    for (const l of lines.slice(1)) { const r = csvRow(l, sep); if (r[ti]) out.push({ artist: (r[ai] || '').split(/[;,]/)[0].trim(), title: r[ti] }); }
-  } else {
-    for (let l of lines) {
-      l = l.replace(/^\d+[.)]\s*/, '');
-      const m = l.split(/\s+[-–—]\s+|\t+/);
-      if (m.length >= 2) out.push({ artist: m[0].trim(), title: m.slice(1).join(' - ').trim() });
-      else if (l.length > 1) out.push({ artist: '', title: l });
-    }
-  }
-  const seen = new Set();
-  return out.filter((x) => { const k = `${norm(x.artist)}|${norm(x.title)}`; if (!x.title || seen.has(k)) return false; seen.add(k); return true; }).slice(0, MAX);
-}
-
+const SERVICES = [
+  {id:'vk',name:'VK Музыка',mark:'VK',color:'#2688eb',exportUrl:'https://musconv.com/vk-music-to-csv/',exportLabel:'Инструкция экспорта VK ↗',guide:'1. Откройте плейлист VK. 2. Если список можно скопировать — вставьте названия и исполнителей ниже, либо используйте внешний экспорт CSV. 3. Выберите файл и проверьте список.'},
+  {id:'yandex',name:'Яндекс Музыка',mark:'Я',color:'#f7c43a',exportUrl:'https://www.tunemymusic.com/transfer/yandex-music-to-file',exportLabel:'Экспорт Яндекс Музыки ↗',guide:'1. Откройте экспорт в файл. 2. Подключите Яндекс Музыку, выберите «Мне нравится» или плейлист. 3. Сохраните CSV и откройте его здесь.'},
+  {id:'spotify',name:'Spotify',mark:'S',color:'#1db954',exportUrl:'https://exportify.app/',exportLabel:'Открыть Exportify ↗',guide:'1. Откройте Exportify и войдите в Spotify. 2. Нажмите Export рядом с плейлистом. 3. Выберите скачанный CSV здесь. Можно также загрузить JSON истории прослушивания Spotify.'},
+  {id:'deezer',name:'Deezer',mark:'D',color:'#a78bfa',guide:'Вставьте публичную ссылку вида https://www.deezer.com/playlist/123 или загрузите список. Закрытые плейлисты требуют экспорта.'},
+  {id:'other',name:'Другой сервис',mark:'♪',color:'#c6b5e9',guide:'Вставьте названия песен, строки «Исполнитель — Название» либо выберите TXT, CSV, TSV, JSON или M3U. Можно поменять порядок названия и исполнителя.'},
+];
+const btn=(text,callback,cls='btn tonal')=>h('button',{class:cls,type:'button',text,onclick:callback});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const trackLabel=x=>[x.artist,x.title].filter(Boolean).join(' — ');
 async function findOne(x) {
-  let list = [];
-  try { list = await searchTracks(`${x.artist} ${x.title}`.trim()); } catch { list = []; }
-  const wt = norm(x.title), wa = norm(x.artist).split(' ')[0] || '';
-  let best = null, bs = 0;
-  list.slice(0, 12).forEach((t, i) => {
-    const tt = norm(t.title), ta = norm(t.artist);
-    let s = 0;
-    if (tt === wt) s += 5; else if (tt.includes(wt) || wt.includes(tt)) s += 3;
-    if (wa && ta.includes(wa)) s += 4; else if (!wa) s += 1;
-    s -= i * 0.15;
-    if (s > bs) { bs = s; best = t; }
-  });
-  return bs >= (wa ? 6 : 4) ? best : null;
+  const query=[x.artist,x.title].filter(Boolean).join(' ');
+  let all=await searchTracks(query).catch(()=>[]);
+  let ranked=rankImport(x,all);
+  if(!ranked[0]?.safe && x.artist) {
+    const more=await searchTracks(x.title).catch(()=>[]);
+    all=[...new Map([...all,...more].map(t=>[t.id,t])).values()];
+    ranked=rankImport(x,all);
+  }
+  return ranked;
 }
-
 export function openImport() {
-  if (!store.state.uid) { toast('Сначала войдите в аккаунт'); return; }
-  let target = 'playlist', busy = false, stop = false;
-  const area = h('textarea', { class: 'sheet-input imp-area', rows: '6', placeholder: 'Исполнитель - Название\nИсполнитель - Название\n…' });
-  const file = h('input', { type: 'file', accept: '.csv,.txt,.tsv,text/plain,text/csv', hidden: '' });
-  const count = h('small', { class: 'imp-count', text: 'Вставьте список или выберите файл' });
-  const upd = () => { const n = parseList(area.value).length; count.textContent = n ? `Нашла песен в списке: ${n}${n >= MAX ? ` (за один раз — не больше ${MAX})` : ''}` : 'Вставьте список или выберите файл'; go.disabled = !n || busy; };
-  area.addEventListener('input', upd);
-  file.addEventListener('change', async () => { const f = file.files && file.files[0]; if (!f) return; try { area.value = await f.text(); upd(); } catch { toast('Не получилось прочитать файл'); } });
-  const tgt = (id, ic, text) => h('button', { type: 'button', class: `chip imp-tgt${target === id ? ' active' : ''}`, 'data-id': id, onclick: (e) => { target = id; box.querySelectorAll('.imp-tgt').forEach((b) => b.classList.toggle('active', b === e.currentTarget)); } }, mi(ic), h('span', { text }));
-  const bar = h('div', { class: 'imp-bar', hidden: '' }, h('i'));
-  const status = h('small', { class: 'imp-status' });
-  const go = h('button', { class: 'btn block', type: 'button', disabled: '' }, 'Импортировать');
-  go.addEventListener('click', async () => {
-    if (busy) { stop = true; return; }
-    const list = parseList(area.value);
-    if (!list.length) return;
-    busy = true; stop = false; go.textContent = 'Остановить'; bar.hidden = false; area.disabled = true;
-    const found = [], missed = [];
-    for (let i = 0; i < list.length && !stop; i++) {
-      status.textContent = `Ищу ${i + 1} из ${list.length}: ${list[i].artist ? `${list[i].artist} — ` : ''}${list[i].title}`;
-      bar.firstChild.style.width = `${Math.round(((i + 1) / list.length) * 100)}%`;
-      const t = await findOne(list[i]);
-      if (t && !found.some((f) => f.id === t.id)) found.push(t); else if (!t) missed.push(list[i]);
-      await new Promise((r) => setTimeout(r, 260)); // бережно к каталогу: не больше 3–4 запросов в секунду
+  const uid=store.state.uid;
+  if(!uid){toast('Сначала войдите в аккаунт');return;}
+  let service=SERVICES[0], target='playlist', order='artist-first', busy=false, cancelled=false, results=[], list=[];
+  const box=h('div',{class:'imp imp-v2'});
+  const area=h('textarea',{class:'sheet-input imp-area',rows:'4',placeholder:'Вставьте список треков или ссылку Deezer…','aria-label':'Список треков'});
+  const file=h('input',{type:'file',accept:'.csv,.txt,.tsv,.json,.m3u,.m3u8,text/plain,text/csv,application/json',hidden:true});
+  const guide=h('div',{class:'imp-guide'}), feedback=h('p',{class:'imp-feedback','aria-live':'polite'}), preview=h('div',{class:'imp-preview'});
+  const name=h('input',{type:'text',maxlength:'60',class:'sheet-input',placeholder:'Название нового плейлиста',value:'Импорт VK Музыка','aria-label':'Название плейлиста'});
+  const targetRow=h('div',{class:'imp-targets'});
+  const step=h('div',{class:'imp-steps'});
+  const source=h('div',{class:'imp-services'});
+  const go=btn('Проверить список',start,'btn block');
+  const selectOrder=h('select',{class:'sheet-input','aria-label':'Порядок текста'},h('option',{value:'artist-first',text:'Исполнитель — Название'}),h('option',{value:'title-first',text:'Название — Исполнитель'}),h('option',{value:'title-lines',text:'Название и исполнитель на разных строках'}),h('option',{value:'artist-lines',text:'Исполнитель и название на разных строках'}));
+  selectOrder.addEventListener('change',()=>{order=selectOrder.value;refresh();});
+  function sourceButtons() {
+    source.replaceChildren(...SERVICES.map(s=>h('button',{class:'imp-service'+(s.id===service.id?' active':''),type:'button','aria-pressed':String(s.id===service.id),onclick:()=>{service=s;name.value='Импорт '+s.name;sourceButtons();refresh();}},h('span',{class:'imp-service-mark',style:'--service:'+s.color,text:s.mark}),h('b',{text:s.name}))));
+    guide.replaceChildren(h('span',{text:service.guide}),service.exportUrl?h('a',{class:'imp-export-link',href:service.exportUrl,target:'_blank',rel:'noopener noreferrer',text:service.exportLabel}):null,service.exportUrl?h('small',{class:'imp-external-note',text:'Внешний сервис может потребовать вход или иметь свои ограничения. MKW не запрашивает пароль.'}):null);
+  }
+  function targetButtons() {
+    targetRow.replaceChildren(...[['playlist','Новый плейлист'],['likes','В любимое']].map(([id,label])=>h('button',{class:'chip'+(target===id?' active':''),type:'button','aria-pressed':String(target===id),onclick:()=>{target=id;targetButtons();}},label)));
+    name.hidden=target==='likes';
+  }
+  const linkId=()=>{const m=area.value.trim().match(/^https:\/\/(?:www\.)?deezer\.com\/(?:[a-z]{2}\/)?playlist\/(\d+)(?:[?#].*)?\/?$/i);return m?.[1];};
+  function refresh() {
+    const data=parseImport(area.value,order);
+    list=data.tracks;
+    const link=data.issue==='link';
+    go.disabled=busy||(!list.length&&!linkId());
+    feedback.textContent=link?(linkId()?'Публичный плейлист Deezer — загрузим список после нажатия.':'Эта ссылка сама по себе не содержит треков. Загрузите файл или вставьте список, как указано выше.'):data.issue==='json'?'Не удалось распознать JSON: нужен список песен с названиями и исполнителями.':list.length?('Распознано '+data.total+' треков'+(data.total>MAX_IMPORT?' · первые '+MAX_IMPORT+' за раз':'')+(data.ignored?' · повторов/пустых: '+data.ignored:'')):'Добавьте список или файл — покажем, что удалось прочитать.';
+    preview.replaceChildren(...list.slice(0,5).map(x=>h('div',{class:'imp-preview-line',text:trackLabel(x)})),list.length>5?h('small',{text:'Ещё '+(list.length-5)}):null);
+  }
+  area.addEventListener('input',refresh);
+  file.addEventListener('change',async()=>{const f=file.files?.[0];if(!f)return;if(f.size>5*1024*1024){toast('Файл слишком большой — до 5 МБ');return;}try{let text=await f.text();if(text.includes('\uFFFD')){try{text=new TextDecoder('windows-1251').decode(await f.arrayBuffer());}catch{}}area.value=text;refresh();}catch{toast('Не удалось прочитать файл');}});
+  function paintStart() {
+    busy=false;sourceButtons();targetButtons();step.textContent='1 / 3 · Источник';
+    box.replaceChildren(step,h('h3',{text:'Откуда переносим музыку?'}),source,guide,
+      h('div',{class:'imp-file-actions'},btn('Выбрать файл',()=>file.click()),btn('Вставить',async()=>{try{area.value=await navigator.clipboard.readText();refresh();}catch{area.focus();toast('Нажмите и удерживайте поле, затем «Вставить»');}})),file,area,selectOrder,feedback,preview,
+      h('h3',{text:'Куда сохранить?'}),targetRow,name,go);
+    refresh();
+  }
+  async function start() {
+    if(busy)return;
+    if(linkId()){
+      busy=true;go.disabled=true;feedback.textContent='Загружаем список Deezer…';
+      try {
+        const data=await dz('/playlist/'+linkId()+'/tracks?limit=300',6000);
+        if(!Array.isArray(data?.data)||!data.data.length)throw Error();
+        area.value=JSON.stringify(data.data.map(t=>({title:t.title,artist:t.artist?.name})));
+        busy=false;refresh();
+      }catch{busy=false;refresh();feedback.textContent='Плейлист не удалось прочитать. Проверьте доступность или загрузите файл.';return;}
     }
-    let saved = 0;
-    try {
-      if (found.length) {
-        status.textContent = 'Сохраняю…';
-        if (target === 'likes') saved = await store.likeMany(found);
-        else { await store.createPlaylistWith(`Импорт ${new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`, found); saved = found.length; }
-      }
-    } catch (e) { console.error(e); toast('Не получилось сохранить — проверьте интернет'); }
-    busy = false; area.disabled = false; go.textContent = 'Импортировать'; go.disabled = false;
-    const miss = missed.slice(0, 40).map((x) => `${x.artist ? `${x.artist} — ` : ''}${x.title}`);
-    box.replaceChildren(
-      h('div', { class: 'imp-done' }, h('i', {}, mi('check')), h('b', { text: `Готово: ${saved} из ${list.length}` }),
-        h('small', { text: target === 'likes' ? 'Песни добавлены в «Любимое»' : 'Создан новый плейлист — он в Библиотеке → Плейлисты' })),
-      miss.length ? h('details', { class: 'imp-miss' }, h('summary', { text: `Не нашлись в каталоге: ${missed.length}` }), h('ul', {}, ...miss.map((m) => h('li', { text: m })))) : null,
-      h('button', { class: 'btn block', type: 'button', text: 'Отлично', onclick: closeSheet }));
-  });
-  const box = h('div', { class: 'imp' },
-    h('p', { class: 'imp-note', text: 'Перенесите свою музыку в MKW. Нужен список песен — по одной в строке, «Исполнитель - Название», или файл CSV / TXT.' }),
-    h('details', { class: 'imp-how' }, h('summary', { text: 'Где взять список' }),
-      h('ul', {},
-        h('li', { text: 'Яндекс Музыка: сервисы переноса музыки (например, TuneMyMusic) умеют прочитать ваш плейлист или «Мне нравится» и сохранить список в файл TXT или CSV.' }),
-        h('li', { text: 'Spotify: Exportify сохраняет любой плейлист в CSV — выберите этот файл здесь.' }),
-        h('li', { text: 'Любой другой сервис или заметки: просто вставьте строки «Исполнитель - Название».' }))),
-    area,
-    h('div', { class: 'imp-row' }, h('button', { class: 'btn tonal', type: 'button', onclick: () => file.click() }, mi('folder'), h('span', { text: 'Выбрать файл' })), count, file),
-    h('div', { class: 'imp-tgts' }, h('small', { text: 'Куда сохранить' }), h('div', {}, tgt('playlist', 'playlist', 'Новый плейлист'), tgt('likes', 'heart', 'В «Любимое»'))),
-    bar, status, go);
-  openSheet('Импорт музыки', box);
+    if(!list.length)return;
+    busy=true;cancelled=false;results=[];const input=[...list];
+    const progress=h('progress',{max:input.length,value:0}), status=h('p',{'aria-live':'polite',text:'Ищем совпадения…'});
+    box.replaceChildren(h('div',{class:'imp-steps',text:'2 / 3 · Сопоставление'}),h('h3',{text:'Ищем ваши треки'}),progress,status,btn('Остановить',()=>{cancelled=true;status.textContent='Останавливаем…';}));
+    for(let i=0;i<input.length&&!cancelled;i++){
+      if(store.state.uid!==uid||!isSheetOpen()||!box.isConnected){busy=false;return;}
+      status.textContent=(i+1)+' из '+input.length+' · '+trackLabel(input[i]);
+      const candidates=await findOne(input[i]);
+      results.push({input:input[i],candidates,selected:candidates[0]?.safe?candidates[0].track:null});
+      progress.value=i+1;
+      if(i+1<input.length)await wait(300);
+    }
+    busy=false;
+    if(store.state.uid===uid&&isSheetOpen()&&box.isConnected)paintReview();
+  }
+  function paintReview() {
+    const summary=h('p',{class:'imp-feedback','aria-live':'polite'});
+    const save=btn('Сохранить',saveSelected,'btn block');
+    const update=()=>{const n=new Set(results.map(r=>r.selected?.id).filter(Boolean)).size; summary.textContent='Готово к сохранению: '+n+' · нужно проверить: '+results.filter(r=>!r.selected).length+(cancelled?' · поиск остановлен':'');save.disabled=!n;save.textContent='Сохранить '+n+' треков';};
+    const rows=results.map(r=>{
+      const opts=h('select',{class:'sheet-input','aria-label':'Совпадение: '+trackLabel(r.input)},h('option',{value:'',text:'Пропустить / не найдено'}),...r.candidates.map(c=>h('option',{value:c.track.id,text:trackLabel(c.track)})));
+      opts.value=r.selected?.id||'';
+      opts.addEventListener('change',()=>{r.selected=r.candidates.find(c=>c.track.id===opts.value)?.track||null;update();});
+      return h('div',{class:'imp-match'},h('b',{text:trackLabel(r.input)}),opts);
+    });
+    async function saveSelected() {
+      if(busy||store.state.uid!==uid)return;
+      busy=true;save.disabled=true;const selected=[...new Map(results.filter(r=>r.selected).map(r=>[r.selected.id,r.selected])).values()];
+      summary.textContent='Сохраняем…';
+      try{
+        let count=selected.length;
+        if(target==='likes')count=await store.likeMany(selected);
+        else await store.createPlaylistWith(name.value,selected);
+        const pending=list.filter((_,i)=>!results[i]?.selected);
+        box.replaceChildren(h('div',{class:'imp-steps',text:'3 / 3 · Готово'}),h('h3',{text:'Музыка перенесена'}),h('p',{text:'Добавлено: '+count+(target==='likes'?' · уже были в любимом: '+(selected.length-count):'')+' · не перенесено: '+pending.length}),pending.length?btn('Повторить поиск оставшихся',()=>{area.value=pending.map(trackLabel).join('\n');order='artist-first';selectOrder.value=order;paintStart();}):null,btn('Открыть библиотеку',()=>{closeSheet();document.querySelector('#bottom-nav [data-view="library"]')?.click();},'btn block'),btn('Готово',closeSheet));
+      }catch{summary.textContent='Не удалось подтвердить сохранение. Проверьте интернет и библиотеку перед повтором.';save.disabled=false;}
+      finally{busy=false;}
+    }
+    box.replaceChildren(h('div',{class:'imp-steps',text:'3 / 3 · Проверка'}),h('h3',{text:'Проверьте совпадения'}),summary,h('div',{class:'imp-review'},...rows),save,btn('Вернуться к списку',paintStart));update();
+  }
+  paintStart();openSheet('Импорт музыки',box);
 }

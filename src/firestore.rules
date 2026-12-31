@@ -295,6 +295,16 @@ service cloud.firestore {
         && request.resource.data.subs is list && request.resource.data.subs.size() <= 6;
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+    // One authenticated account, one reaction to a particular release.
+    match /releaseReactions/{release}/votes/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && release.matches('^(android|web|windows)-[a-zA-Z0-9._-]{1,70}$')
+        && request.resource.data.keys().hasOnly(['value'])
+        && request.resource.data.value is int
+        && request.resource.data.value in [-1, 1];
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
     // опросы: один голос на человека (можно передумать), результаты видят все
     match /polls/{pid}/votes/{uid} {
       allow read: if request.auth != null;
@@ -465,3 +475,4 @@ service cloud.firestore {
     }
   }
 }
+
