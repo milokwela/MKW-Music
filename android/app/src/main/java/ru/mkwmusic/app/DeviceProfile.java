@@ -55,6 +55,7 @@ final class DeviceProfile {
             o.put("sdk", Build.VERSION.SDK_INT);
             o.put("hz", Math.round(maxRefresh(a)));
             o.put("wv", webViewMajor());
+            o.put("model", Build.MODEL);
             o.put("brand", String.valueOf(Build.MANUFACTURER).toLowerCase(java.util.Locale.ROOT));
             o.put("saver", powerSave(a));
             o.put("thermal", thermal(a));

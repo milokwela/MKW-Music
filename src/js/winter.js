@@ -94,13 +94,16 @@ function tick(t) {
 const covered = () => root.classList.contains('fp-cover');
 // Снег идёт, только пока приложением пользуются: свернули или 20 секунд не трогали экран — цикл останавливается совсем
 // (холст при этом плавно гаснет, см. v34.css), и телефон в покое ничего не рисует.
-let lastQ = -1;
+let lastQ = -1, runningSnow = false;
 function run() {
-  cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0;
-  if (!cvs) return;
+  if (!cvs) {runningSnow=false;return;}
   const q = quality();
   if (q !== lastQ) { lastQ = q; size(); if (q <= 1 && ctx) ctx.clearRect(0, 0, W, H); }
-  if (q >= 2 && awake() && !calm() && !covered()) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  const want=q>=2 && awake() && !calm() && !covered();
+  if(want===runningSnow)return;
+  runningSnow=want;
+  cancelAnimationFrame(raf);raf=0;clearTimeout(timer);timer=0;
+  if(want){last=performance.now();raf=requestAnimationFrame(tick);}
 }
 
 // новогодняя нижняя панель: заснеженные домики с окошками
@@ -128,6 +131,7 @@ function mount() {
   dark = isDark(); flakes = []; size(); run();
 }
 function unmount() {
+  runningSnow=false;lastQ=-1;
   cancelAnimationFrame(raf); raf = 0; clearTimeout(timer); timer = 0;
   ['winter-sky', 'winter-snow'].forEach((id) => { const e = document.getElementById(id); if (e) e.remove(); });
   document.querySelectorAll('.winter-nav, .winter-hello').forEach((e) => e.remove());

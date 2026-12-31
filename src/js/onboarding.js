@@ -1,5 +1,6 @@
 // Новогоднее приветствие, опрос источника знакомства и закрытая панель посещений.
 // Список посещений и ответы доступны только владельцу проекта.
+import { activityDay as dayKey, periodKeys, periodTotals, mergeActivity, addInterval } from './activity-period.js';
 import { seenOnline,realSeen } from './clock.js';
 import { db, auth } from './firebase.js';
 import {
@@ -18,7 +19,6 @@ const LABELS = {
 };
 
 const currentUid = () => auth.currentUser && auth.currentUser.uid || '';
-const dayKey = (time = Date.now()) => new Date(time+7*3600000).toISOString().slice(0, 10);
 const dateKeyOffset = (offset) => dayKey(Date.now() - offset * DAY);
 const dateLabel = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('ru-RU', {
   weekday: 'long', day: 'numeric', month: 'long',
@@ -32,34 +32,57 @@ const visitAt=v=>Number(v?.at??v)||0;
 function tickVisit(){
   const s=session;if(!s||s.uid!==currentUid())return;
   const now=Date.now(),delta=Math.min(30,Math.max(0,(now-s.last)/1000));
-  if(s.visible)s.seconds+=delta;
+  if(s.visible){
+    addInterval(s.pending,'active',delta,now);
+    (s.pending[dayKey(now)] ||= {}).at=now;
+    s.seen=now;
+  }
   s.last=now;s.visible=!document.hidden&&window.__mkwFg!==false;
-  if(!s.visible&&s.seconds===0)return;
-  if((s.seconds>=180||(!s.visible&&s.seconds>=10))&&now-(s.attempt||0)>30000)flushVisit(s);
+  if(Object.keys(s.pending).length&&now-(s.attempt||0)>180000)flushVisit(s);
+}
+export function recordActivityListening(uid,sec,at=Date.now()){
+  if(session?.uid!==uid||uid!==currentUid())return;
+  addInterval(session.pending,'listened',sec,at);
+}
+export function recordActivityPlay(uid,at=Date.now()){
+  if(session?.uid!==uid||uid!==currentUid())return;
+  const d=session.pending[dayKey(at)] ||= {};d.plays=(d.plays||0)+1;
 }
 async function flushVisit(s,force=false){
-  if(s.busy||s.uid!==currentUid()||(!force&&s.seconds<1))return;
+  if(!s||s.busy||s.uid!==currentUid()||!Object.keys(s.pending).length)return;
+  if(!force&&Date.now()-(s.attempt||0)<180000)return;
   s.busy=true;s.attempt=Date.now();
-  const now=Date.now(),today=dayKey(now),elapsed=Math.floor(s.seconds);
-  const ref=doc(db,'activity',s.uid);
+  const now=Date.now(),snapshot=s.pending,seen=s.seen;
+  s.pending={};
   try{
     await runTransaction(db,async tx=>{
-      const old=(await tx.get(ref)).data()?.days||{};
-      const days=Object.fromEntries(Object.entries(old).filter(([k])=>k>=dateKeyOffset(6)&&k<=today));
-      days[today]={at:now,active:Math.min(86400,(Number(old[today]?.active)||0)+elapsed)};
-      tx.set(ref,{uid:s.uid,nick:s.nick,lastSeen:now,days,updatedAt:now});
+      const ref=doc(db,'activity',s.uid),old=(await tx.get(ref)).data()||{};
+      if(s.uid!==currentUid())throw new Error('account changed');
+      const days=mergeActivity(old.days,snapshot,periodKeys(7,now));
+      tx.set(ref,{uid:s.uid,nick:s.nick,lastSeen:Math.max(Number(old.lastSeen)||0,seen),days,updatedAt:now});
     });
-    s.seconds-=elapsed;
-  }catch(e){console.warn('visit',e);}finally{s.busy=false;}
+  }catch(e){
+    // Keep pending counters if the network is unavailable; never add another account's data.
+    for(const [k,d] of Object.entries(snapshot)){
+      const v=s.pending[k] ||= {};
+      v.at=Math.max(v.at||0,d.at||0);
+      for(const f of ['active','listened','plays'])v[f]=(v[f]||0)+(d[f]||0);
+    }
+    console.warn('visit',e);
+  }finally{s.busy=false;}
 }
-async function recordVisit(user){
-  if(!currentUid()||user?.uid!==currentUid())return;
-  session={uid:user.uid,nick:String(user.nick||'слушатель').slice(0,32),seconds:0,last:Date.now(),visible:!document.hidden&&window.__mkwFg!==false};
-  await flushVisit(session,true);
+export function stopVisit(){session=null;}
+export async function recordVisit(user){
+  if(!currentUid()||user?.uid!==currentUid()||session?.uid===user.uid)return;
+  const now=Date.now();
+  session={uid:user.uid,nick:String(user.nick||'слушатель').slice(0,32),pending:{[dayKey(now)]:{at:now}},seen:now,last:now,visible:!document.hidden&&window.__mkwFg!==false};
+  return flushVisit(session,true);
 }
 setInterval(tickVisit,15000);
-document.addEventListener('visibilitychange',tickVisit);
-window.addEventListener('mkw-fg',tickVisit);
+function onVisibility(){tickVisit();if(session&&!session.visible)flushVisit(session,true);}
+document.addEventListener('visibilitychange',onVisibility);
+window.addEventListener('mkw-fg',onVisibility);
+window.addEventListener('pagehide',()=>{tickVisit();flushVisit(session,true);});
 const durationLabel=n=>n>=3600?Math.floor(n/3600)+' ч '+Math.floor(n%3600/60)+' мин':n>=60?Math.floor(n/60)+' мин':Math.floor(n)+' с';
 async function sendSurveyToDeveloper(user, answer) {
   const uid = currentUid();
@@ -193,7 +216,7 @@ function welcomeSheet(user) {
       h('div', { class: 'mo-kicker', text: 'MKW MUSIC · 2027' }),
       h('h3', { text: 'С наступающим Новым годом!' }),
       h('p', { text: 'MKW поздравляет вас с наступающим Новым годом! Спасибо каждому, кто заходит в наше приложение и поддерживает его. Мы будем продолжать развивать MKW Music, добавлять новые возможности и делать его ещё лучше. Спасибо, что вы с нами!' })),
-    h('div', { class: 'mo-privacy', text: 'Для статистики приложения MKW сохраняет дату ваших входов в аккаунт. Список посещений виден только разработчику MiloKwel и используется для понимания активности приложения.' }),
+    h('div', { class: 'mo-privacy', text: 'Для статистики MKW сохраняет дни входов, примерное время в приложении, длительность прослушивания и число запусков треков. Сводка по аккаунтам видна только разработчику MiloKwel.' }),
     h('div', { class: 'mo-actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => completeWelcome(user) }, 'Продолжить'))));
 }
@@ -250,29 +273,36 @@ function profileButton(uid, nick, time, suffix = '') {
 
 export async function openDevPanel() {
   if (currentUid() !== OWNER_UID) return;
-  let tab = 'today';
+  let tab = 'today', surveyFilter = 'all';
   let activities = [];let leaders=new Map();
   let surveys = [];
   const top = h('div', { class: 'od-topline' },
-    h('small', { text: 'Дни по Красноярску · время на экране ≈' }),
+    h('small', { text: 'Дни по Красноярску · только данные за период' }),
     h('button', { class: 'od-reload', type: 'button', onclick: load }, '↻ Обновить'));
   const body = h('div');
   const tabs = h('div', { class: 'od-tabs' });
   const panel = h('div', { class: 'od-panel frost-admin' }, top, tabs, body);
   openSheet('Посещения и опросы', panel);
 
-  function dayRows(key) {
-    return activities.map((a) => ({ ...a, visitAt: visitAt(a.days?.[key]),active:a.days?.[key]?.active }))
-      .filter((a) => a.visitAt > 0)
-      .sort((a, b) => b.visitAt - a.visitAt);
+  function rowsFor(keys) {
+    return activities.map(a=>({...a,...periodTotals(a.days,keys)}))
+      .filter(a=>a.activeDays || a.measuredDays && (a.listened || a.plays))
+      .sort((a,b)=>b.visitAt-a.visitAt || b.listened-a.listened);
   }
-  function visitor(r){
+  const dayRows = key => rowsFor([key]);
+  function visitor(r,period,expected){
     const l=leaders.get(r.uid);
     const stamp=Math.max(realSeen(l?.seen),r.lastSeen||0);
-    const last=seenOnline(l?.seen)?'В сети':'Был(а) '+new Date(stamp).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-    const active=r.active!=null?'На экране за день ≈ '+durationLabel(r.active):'Время за день не записано';
-    const totals=l?'Всего слушал(а) '+durationLabel(l.sec||0)+' · запусков '+(l.plays||0):'';
-    return profileButton(r.uid,r.nick,r.visitAt,[last,active,totals].filter(Boolean).join('\n'));
+    const last=seenOnline(l?.seen)?'В сети':stamp?'Последний вход '+new Date(stamp).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Последний вход неизвестен';
+    const listening=r.measuredDays?durationLabel(r.listened)+' · '+r.plays+' запусков треков':'Нет замеров';
+    const partial=r.measuredDays && r.measuredDays<r.activeDays?' · неполные данные':'';
+    const el=profileButton(r.uid,r.nick,r.visitAt,last);
+    if(r.visitAt&&expected>1)el.querySelector('.od-time').textContent=new Date(r.visitAt).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    el.append(h('div',{class:'od-metrics'},
+      h('div',{},h('small',{text:'Музыка '+period}),h('b',{text:listening+partial})),
+      h('div',{},h('small',{text:'На экране '+period+' ≈'}),h('b',{text:durationLabel(r.active)})),
+      expected>1?h('div',{},h('small',{text:'Дней с посещениями'}),h('b',{text:r.activeDays+' / '+expected})):null));
+    return el;
   }
   function answerRows() {
     return surveys.filter((s) => s.survey && LABELS[s.survey.choice])
@@ -281,7 +311,8 @@ export async function openDevPanel() {
   function paint() {
     const todayKey = dateKeyOffset(0), yesterdayKey = dateKeyOffset(1);
     const weekKeys = Array.from({ length: 7 }, (_, i) => dateKeyOffset(i));
-    const totalWeek = weekKeys.reduce((n, key) => n + dayRows(key).length, 0);
+    const weekRows = rowsFor(weekKeys);
+    const totalWeek = weekRows.length;
     const answers = answerRows();
     const counts = Object.fromEntries(Object.keys(LABELS).map((k) => [k, answers.filter((a) => a.survey.choice === k).length]));
     tabs.replaceChildren(
@@ -296,31 +327,24 @@ export async function openDevPanel() {
         onclick: () => { tab = id; paint(); },
       }, label)));
     body.replaceChildren();
+    if(tab!=='answers')body.append(h('p',{class:'profile-note',text:'Музыка учитывается с появления дневных замеров. Старые общие часы не распределяются по датам.'}));
     if (tab === 'today' || tab === 'yesterday') {
       const key = tab === 'today' ? todayKey : yesterdayKey;
       const rows = dayRows(key);
       body.appendChild(h('div', { class: 'od-day' },
-        h('div', { class: 'od-day-head' }, h('span', { text: tab === 'today' ? 'Сегодня' : 'Вчера' }), h('small', { text: `${rows.length} посещений` })),
-        rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => visitor(r)))
+        h('div', { class: 'od-day-head' }, h('span', { text: tab === 'today' ? 'Сегодня' : 'Вчера' }), h('small', { text: `${rows.length} слушателей` })),
+        rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => visitor(r,tab==='today'?'сегодня':'вчера',1)))
           : h('div', { class: 'od-empty', text: 'За этот день посещений пока нет' })));
     } else if (tab === 'week') {
-      const sections = weekKeys.map((key, index) => {
-        const rows = dayRows(key);
-        return h('div', { class: 'od-day' },
-          h('div', { class: 'od-day-head' },
-            h('span', { text: index === 0 ? 'Сегодня' : index === 1 ? 'Вчера' : dateLabel(key) }),
-            h('small', { text: String(rows.length) })),
-          rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => visitor(r)))
-            : h('div', { class: 'od-empty', text: 'Посещений нет' }));
-      });
-      body.replaceChildren(...sections);
+      body.append(h('div',{class:'od-day-head'},h('span',{text:'За последние 7 дней'}),h('small',{text:totalWeek+' слушателей'})),
+        weekRows.length?h('div',{class:'od-list'},...weekRows.map(r=>visitor(r,'за 7 дней',7))):h('div',{class:'od-empty',text:'Посещений нет'}));
     } else {
       const answers = answerRows();
       const summary = h('div', { class: 'od-list' },
-        ...Object.entries(LABELS).map(([k, label]) => h('div', { class: 'od-entry' },
+        ...Object.entries({all:'Все источники',...LABELS}).map(([k, label]) => h('button', { type:'button',class: 'od-entry od-source'+(surveyFilter===k?' on':''),'aria-pressed':String(surveyFilter===k),onclick:()=>{surveyFilter=k;paint();} },
           h('span', { class: 'od-answer' }, h('b', { text: label })),
-          h('span', { class: 'od-time', text: counts[k]+' · '+Math.round(counts[k]*100/Math.max(1,answers.length))+'%' }))));
-      const rows = answers.map((a) => h('div', { class: 'od-entry' },
+          h('span', { class: 'od-time', text: (k==='all'?answers.length:counts[k])+' · '+Math.round((k==='all'?answers.length:counts[k])*100/Math.max(1,answers.length))+'%' }))));
+      const rows = answers.filter(a=>surveyFilter==='all'||a.survey.choice===surveyFilter).map((a) => h('div', { class: 'od-entry' },
         h('button', {
           type: 'button',
           class: 'od-profile-btn',
@@ -340,7 +364,8 @@ export async function openDevPanel() {
       body.replaceChildren(
         h('div', { class: 'od-day-head' }, h('span', { text: 'Ответы пользователей' }), h('small', { text: `${answers.length} всего` })),
         summary,
-        rows.length ? h('div', { class: 'od-list' }, ...rows) : h('div', { class: 'od-empty', text: 'Ответов пока нет' }));
+        h('div',{class:'od-day-head'},h('span',{text:surveyFilter==='all'?'Все ответы':LABELS[surveyFilter]}),h('small',{text:rows.length+' ответов'})),
+        rows.length ? h('div', { class: 'od-list' }, ...rows) : h('div', { class: 'od-empty', text: 'По этому источнику ответов нет' }));
     }
   }
 
@@ -349,6 +374,7 @@ export async function openDevPanel() {
     top.querySelector('button').disabled = true;
     body.replaceChildren(h('div', { class: 'od-empty', text: 'Обновляем данные…' }));
     try {
+      tickVisit();await flushVisit(session,true);
       const [l, a, s] = await Promise.all([
         getDocs(query(collection(db,'leaders'),limit(600))).catch(()=>null),
         getDocs(query(collection(db, 'activity'), orderBy('lastSeen', 'desc'), limit(600))),

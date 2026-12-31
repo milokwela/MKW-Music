@@ -48,18 +48,27 @@ function cpuScore() {
 }
 /** Кадров в секунду за 1 секунду (меряем коротко, чтобы сам замер не грел телефон). */
 function fps() {
-  return new Promise((res) => {
-    let f = 0; const t0 = performance.now();
-    // Проба должна что-то рисовать: на неподвижной странице браузер сам урезает «пустые» кадры,
-    // и счётчик показывал 1–2 кадра в секунду там, где экран на самом деле не тормозил.
-    const dot = document.createElement('i');
-    dot.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;background:#fff;opacity:.02;pointer-events:none;z-index:2147483647;will-change:transform';
+  return new Promise(res=>{
+    if(document.hidden||window.__mkwFg===false){res(null);return;}
+    let f=0,start=0,raf=0,done=false;
+    const dot=document.createElement('i');
+    dot.style.cssText='position:fixed;left:4px;top:4px;width:4px;height:4px;background:#a5adbb;opacity:.5;pointer-events:none;z-index:2147483647;will-change:transform';
     document.body.appendChild(dot);
-    const step = (t) => { f++; dot.style.transform = `translate3d(${f % 2}px,0,0)`; if (t - t0 < 1000) requestAnimationFrame(step); else { dot.remove(); res(Math.round((f * 1000) / (t - t0))); } };
-    requestAnimationFrame(step);
+    let timeout;
+    const finish=value=>{if(done)return;done=true;clearTimeout(timeout);cancelAnimationFrame(raf);document.removeEventListener('visibilitychange',vis);window.removeEventListener('mkw-fg',vis);dot.remove();res(value);};
+    const vis=()=>{if(document.hidden||window.__mkwFg===false)finish(null);};
+    document.addEventListener('visibilitychange',vis);window.addEventListener('mkw-fg',vis);
+    timeout=setTimeout(()=>finish(null),2500);
+    const step=t=>{
+      if(document.hidden||window.__mkwFg===false){finish(null);return;}
+      if(!start)start=t;else f++;
+      dot.style.transform=`translate3d(${f%2*3}px,0,0)`;
+      if(t-start>=1000){finish(Math.round(f*1000/(t-start)));return;}
+      raf=requestAnimationFrame(step);
+    };
+    raf=requestAnimationFrame(step);
   });
 }
-
 // ---------- прокрутка для этапа 4 ----------
 
 function scroller() {
@@ -159,8 +168,9 @@ function summarize(phases, meta) {
   const sc = stat.find((x) => x.id === 'scroll');
   if (sc && sc.fps && sc.hz && sc.fps < sc.hz * 0.85) verdict.push(`Прокрутка: ${sc.fps} кадров в секунду при экране ${sc.hz} Гц — не дотягивает до частоты экрана.`);
   else if (sc && sc.fps && sc.hz) verdict.push(`Прокрутка плавная: ${sc.fps} кадров при экране ${sc.hz} Гц.`);
-  const lowFps = stat.filter((x) => x.fps && x.fps < 40);
-  if (lowFps.length) verdict.push(`Мало кадров: ${lowFps.map((x) => `${x.name} — ${x.fps}`).join(', ')} в секунду.`);
+  const lowFps = stat.filter((x) => x.id==='scroll'&&x.fps!=null&&x.fps < 40);
+  if(sc&&sc.fps==null)verdict.push('Не удалось измерить кадры прокрутки. Повторите с включённым экраном.');
+  if (lowFps.length) verdict.push(`Низкая частота кадров при движении: ${lowFps.map((x) => `${x.name} — ${x.fps}`).join(', ')} в секунду.`);
   return { stat, verdict, tip };
 }
 
@@ -199,14 +209,14 @@ async function run() {
   let lastBeat = performance.now();
   const beat = setInterval(() => {
     const now = performance.now(), gap = now - lastBeat - 250; lastBeat = now;
-    const p = phases[cur];
+    const p = phases[cur];if(!p)return;
     // приложение свернули или погас экран — это не фриз, а пауза системы
     if (document.hidden || window.__mkwFg === false || gap > 15000) { p.paused = (p.paused || 0) + Math.max(0, gap); return; }
     if (gap > 700) { p.freezes += 1; }
     p.maxGap = Math.max(p.maxGap, gap);
   }, 250);
   let po = null;
-  try { po = new PerformanceObserver((l) => { for (const e of l.getEntries()) phases[cur].longMs += e.duration; }); po.observe({ type: 'longtask', buffered: false }); } catch { /* нет */ }
+  try { po = new PerformanceObserver((l) => { if(phases[cur]&&!document.hidden&&window.__mkwFg!==false)for (const e of l.getEntries()) phases[cur].longMs += e.duration; }); po.observe({ type: 'longtask', buffered: false }); } catch { /* нет */ }
   const keepAwake = setInterval(() => { if (cur === 3) window.dispatchEvent(new Event('pointerdown')); }, 5000);
 
   let meta = { charging: false, nat: null };
@@ -230,7 +240,7 @@ async function run() {
         p.samples.push(s);
         const total = PHASE_MS * PHASES.length, left = total - (Date.now() - t0);
         bar.style.width = `${Math.min(100, ((Date.now() - t0) / total) * 100)}%`;
-        live.textContent = [nat && nat.batt ? `батарея ${nat.batt / 10} °C` : '', nat && nat.cpu ? `процессор ${nat.cpu / 10} °C` : '', `${s.fps} кадр/с`, `осталось ${Math.max(0, Math.ceil(left / 60000))} мин`].filter(Boolean).join(' · ');
+        live.textContent = [nat && nat.batt ? `батарея ${nat.batt / 10} °C` : '', nat && nat.cpu ? `процессор ${nat.cpu / 10} °C` : '', s.fps==null?'кадры: нет замера':`${s.fps} кадр/с`, `осталось ${Math.max(0, Math.ceil(left / 60000))} мин`].filter(Boolean).join(' · ');
         await new Promise((r) => setTimeout(r, Math.max(0, STEP_MS - 1100)));
       }
     }
@@ -264,3 +274,4 @@ function showResult(res, device) {
     res.tip === 'lite' ? h('button', { class: 'btn block', type: 'button', onclick: () => { setQualityMode('1'); closeSheet(); toast('Включена лёгкая графика'); } }, 'Включить лёгкую графику') : null,
     h('button', { class: 'btn tonal block', type: 'button', text: 'Готово', onclick: closeSheet })));
 }
+

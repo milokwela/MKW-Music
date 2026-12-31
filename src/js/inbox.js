@@ -2,6 +2,8 @@
 //   Ошибки — что прислали слушатели (текст, скриншоты, видео, телефон и версия);
 //   Оценки — оценки оптимизации 0–10, среднее и разброс;
 //   Статистика — анонимные данные о работе MKW на разных телефонах за 7 дней (telemetry.js).
+import { aggregatePerf, deviceFindings, classifyError } from './perf-insights.js';
+import { activityDay } from './activity-period.js';
 import { parseTicket } from './lyrics-match.js';
 import { editCorrection,saveDraft,readDraft,correction } from './lyrics-review.js';
 import { db, auth } from './firebase.js';
@@ -13,6 +15,10 @@ import { OWNER_UID } from './auth.js';
 import { RATE_TEXT, RATE_VER } from './feedback.js';
 
 export const isOwnerMe = () => Boolean(auth.currentUser && auth.currentUser.uid === OWNER_UID);
+const modernSample=version=>{
+ const [a,b,c]=String(version||'').split('.').map(Number);
+ return a>0||a===0&&(b>57||b===57&&c>=4);
+};
 const Q_NAMES = ['Экономия', 'Лёгкий', 'Сбаланс.', 'Максимум'];
 const TIERS = ['слабый', 'средний', 'мощный'];
 
@@ -99,7 +105,7 @@ function diagTable(d) {
     h('div', { class: 'rp-env', text: [dv.maker, dv.model, dv.emui, dv.harmony ? `HarmonyOS ${dv.harmony}` : '', dv.sdk ? `SDK ${dv.sdk}` : '', dv.gms === false ? 'без сервисов Google' : '', dv.wv, dv.charging ? 'ЗАРЯЖАЛСЯ' : '', dv.full === false ? 'остановлена раньше' : ''].filter(Boolean).join(' · ') }));
 }
 
-function reportCard(r, onGone) {
+function reportCard(r, onGone, onStatus) {
   const card = h('div', { class: `rp-card${r.read ? '' : ' new'}` },
     h('div', { class: 'rp-head' },
       h('button', { type: 'button', class: 'rp-nick', text: r.nick || 'слушатель', onclick: async () => { try { const m = await import('./userpage.js'); closeSheet(); m.openUserPage(r.uid); } catch { /* ignore */ } } }),
@@ -107,10 +113,14 @@ function reportCard(r, onGone) {
       h('span', { class: 'rp-time', text: when(r.at) })),
     r.kind === 'rate' ? h('div', { class: 'rp-rate-t', text: RATE_TEXT[r.score] || '' }) : null,
     r.text ? h('p', { class: 'rp-text', text: r.text }) : null,
-    r.env && r.env.diag ? diagTable(r.env.diag) : null,
+    r.env && r.env.diag ? h('details',{class:'st-device'},h('summary',{text:'Подробные замеры устройства'}),diagTable(r.env.diag)) : null,
     r.up ? h('p', { class: 'rp-warn', text: 'Вложения не догрузились — человек мог закрыть приложение во время отправки' }) : null,
     (r.att || []).length ? h('div', { class: 'rp-atts' }, ...(r.att || []).map((a) => attTile(r.id, a))) : null,
     h('div', { class: 'rp-env', text: envLine(r.env) }),
+    r.kind==='bug'?h('div',{class:'rp-workflow'},
+      h('b',{class:'review-state',text:r.decision||'Новая'}),
+      ...['В работе','Исправлено','Повторить проверку'].map(label=>h('button',{type:'button',class:'btn tonal small',text:label,disabled:r.decision===label,onclick:async e=>{e.currentTarget.disabled=true;try{await onStatus(r,label);}catch{toast('Не удалось сохранить статус');e.currentTarget.disabled=false;}}})),
+      r.decision&&r.decision!=='Новая'?h('button',{type:'button',class:'btn text small',text:'Открыть снова',onclick:()=>onStatus(r,'Новая').catch(()=>toast('Не удалось сохранить статус'))}):null):null,
     h('div', { class: 'rp-acts' },
       h('button', { type: 'button', class: 'btn tonal small', onclick: async (e) => {
         const btn = e.currentTarget;
@@ -132,45 +142,40 @@ function statsView(rows) {
   const err = sum((r) => r.err);
   const bootRows = rows.filter((r) => r.boot > 0);
   const kpi = (v, t) => h('div', { class: 'st-kpi' }, h('b', { text: v }), h('small', { text: t }));
-  // по моделям: худшие по плавности сверху
-  const by = new Map();
-  for (const r of rows) {
-    const d = r.dev || {};
-    const k = d.model || d.brand || 'неизвестно';
-    const m = by.get(k) || { k, ids: new Set(), pr: 0, bad: 0, med: 0, medN: 0, hot: 0, n: 0, q: [0, 0, 0, 0], boot: 0, bootN: 0, ram: d.ram, hz: d.hz, tier: d.tier, wv: d.wv, fg: 0 };
-    m.ids.add(r.id.split('_')[1]); m.n += 1; m.pr += r.pr || 0; m.bad += r.bad || 0; m.fg += r.fg || 0;
-    if (r.med) { m.med += r.med; m.medN += 1; }
-    if (r.th >= 2) m.hot += 1;
-    if (r.q >= 0 && r.q <= 3) m.q[r.q] += 1;
-    if (r.boot) { m.boot += r.boot; m.bootN += 1; }
-    by.set(k, m);
-  }
-  const models = [...by.values()].sort((a, b) => (b.pr ? b.bad / b.pr : 0) - (a.pr ? a.bad / a.pr : 0) || b.ids.size - a.ids.size);
+  const models = aggregatePerf(rows);
   const qAll = [0, 0, 0, 0]; for (const r of rows) if (r.q >= 0 && r.q <= 3) qAll[r.q] += 1;
   const errs = new Map(); for (const r of rows) for (const m of r.errs || []) errs.set(m, (errs.get(m) || 0) + 1);
-  const ver = new Map(); for (const r of rows) { const v = r.v ? `приложение ${r.v}` : `сайт ${r.s}`; ver.set(v, (ver.get(v) || 0) + 1); }
   const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
   return h('div', { class: 'st-box' },
     h('div', { class: 'st-kpis' },
-      kpi(String(ids.size), 'устройств за 7 дней'),
+      kpi(String(ids.size), 'устройств за выбранный период'),
       kpi(pct(bad, pr), 'замеров с рывками'),
-      kpi(pct(hot, rows.length), 'дней с нагревом'),
+      kpi(pct(hot, rows.length), 'устройство-дней с нагревом'),
       kpi(bootRows.length ? `${(bootRows.reduce((s, r) => s + r.boot, 0) / bootRows.length / 1000).toFixed(1)} с` : '—', 'запуск в среднем')),
-    h('div', { class: 'st-h', text: 'Уровень графики · замеры за 7 дней' }),
+    h('div', { class: 'st-h', text: 'Уровень графики · устройство-дни' }),
     h('div', { class: 'st-bars' }, ...qAll.map((n, i) => h('div', { class: 'st-bar' }, h('span', { text: Q_NAMES[i] }), h('i', { style: `--w:${rows.length ? n / rows.length : 0}` }), h('b', { text: String(n) })))),
-    h('div', { class: 'st-h', text: 'Телефоны (сверху — где больше рывков)' }),
-    h('div', { class: 'st-table' },
-      h('div', { class: 'st-tr head' }, h('span', { text: 'Модель' }), h('span', { text: 'Рывки' }), h('span', { text: 'Кадр' }), h('span', { text: 'Нагрев' })),
-      ...models.slice(0, 25).map((m) => h('div', { class: 'st-tr' },
-        h('span', { class: 'st-model' }, h('b', { text: m.k }), h('small', { text: [`${m.ids.size} устр.`, m.ram ? `${Math.round(m.ram / 102.4) / 10} ГБ` : '', m.hz ? `${m.hz} Гц` : '', m.tier >= 0 ? TIERS[m.tier] : '', m.wv ? `WV ${m.wv}` : '', m.bootN ? `запуск ${(m.boot / m.bootN / 1000).toFixed(1)} с` : ''].filter(Boolean).join(' · ') })),
-        h('span', { class: m.pr && m.bad / m.pr > 0.3 ? 'bad' : '', text: pct(m.bad, m.pr) }),
-        h('span', { text: m.medN ? `${Math.round(m.med / m.medN)} мс` : '—' }),
-        h('span', { class: m.hot ? 'bad' : '', text: m.hot ? `${m.hot} дн.` : 'нет' })))),
-    h('div', { class: 'st-h', text: 'Версии' }),
-    h('p', { class: 'profile-note', text: [...ver.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}: ${n}`).join(' · ') }),
-    h('div', { class: 'st-h', text: `Ошибки в коде: ${err}` }),
-    errs.size ? h('ul', { class: 'st-errs' }, ...[...errs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([m, n]) => h('li', {}, h('b', { text: `×${n} ` }), m))) : h('p', { class: 'profile-note', text: 'Нет' }),
-    h('p', { class: 'profile-note', text: '«Рывки» — доля замеров при прокрутке, где телефон не успевал рисовать кадры. «Кадр» — средний шаг кадра при прокрутке (8 мс — 120 Гц, 16 мс — 60 Гц). Данные анонимные: без ников и аккаунтов.' }));
+    h('div',{class:'st-h',text:'Что требует внимания'}),
+    h('div',{class:'st-kpis'},
+      kpi(String(models.filter(m=>m.pr>=5&&m.bad/m.pr>.3).length),'моделей с частыми рывками'),
+      kpi(String(sum(r=>r.lt)),'длинных задач > 200 мс'),
+      kpi(String(sum(r=>r.st)),'снижений графики'),
+      kpi(pct(rows.filter(r=>r.pr>0).length,rows.length),'дней с замерами кадров')),
+    h('div',{class:'st-h',text:'Устройства · нажмите для диагностики'}),
+    ...models.map(m=>h('details',{class:'st-device'},
+      h('summary',{},
+        h('div',{class:'st-device-title'},h('b',{text:m.k}),h('small',{text:`${m.ids.size} устр. · ${m.n} дней с данными · ${m.pr} замеров` })),
+        h('span',{class:m.pr>=5&&m.bad/m.pr>.3?'bad':'',text:pct(m.bad,m.pr)})),
+      h('div',{class:'st-kpis'},
+        kpi(m.medN?(m.med/m.medN).toFixed(1)+' мс':'—','шаг кадра'),
+        kpi(m.bootN?(m.boot/m.bootN/1000).toFixed(1)+' с':'—','запуск'),
+        kpi(m.hot+' / '+m.n,'дней с нагревом'),
+        kpi(m.ram?(m.ram/1024).toFixed(1)+' ГБ':'—',m.hz?m.hz+' Гц · WV '+(m.wv||'—'):'Оперативная память')),
+      ...deviceFindings(m).map(t=>h('p',{class:'profile-note',text:t})),
+      !deviceFindings(m).length?h('p',{class:'profile-note',text:'По имеющимся замерам серьёзных признаков нет.'}):null)),
+    h('div', { class: 'st-h', text: `Ошибки JavaScript · ${err} событий` }),
+    errs.size ? h('div',{class:'st-errors'},...[...errs.entries()].sort((a,b)=>b[1]-a[1]).map(([m,n])=>h('div',{class:'st-device'},h('b',{text:classifyError(m)}),h('small',{text:n+' устройство-дней с этой ошибкой'}),h('p',{class:'rp-text',text:m})))) : h('p',{class:'profile-note',text:'Нет зарегистрированных сообщений'}),
+    h('p',{class:'profile-note',text:'Рывки — доля проблемных окон прокрутки. Шаг кадра измеряется по requestAnimationFrame; это оценка отзывчивости WebView. Нагрев — состояние Android, причина может быть вне MKW. Старые и новые замеры могут отличаться методикой. Данные анонимные.'}));
+
 }
 
 function rateSummary(list) {
@@ -232,9 +237,9 @@ function reviewCard(r, refresh){
 export async function openInbox(initial='bug') {
 
   if (!isOwnerMe()) return;
-  let tab = typeof initial==='string'?initial:'bug';let archive=false;
+  let tab = typeof initial==='string'?initial:'bug';let archive=false, bugFilter='open', statPeriod=7, statPlatform='android', freshOnly=false;
   let list = [];
-  let stats = null;
+  let stats = null,statsJob=null;
   const body = h('div', { class: 'ib-body' }, h('p', { class: 'profile-note', text: 'Загрузка…' }));
   const tabs = h('div', { class: 'ib-tabs' });
   const paintTabs = () => {
@@ -253,20 +258,34 @@ export async function openInbox(initial='bug') {
       return;
     }
     if (tab === 'stats') {
-      if (!stats) {
-        body.replaceChildren(h('p', { class: 'profile-note', text: 'Считаю…' }));
-        const d = new Date(); d.setDate(d.getDate() - 6);
-        const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        try { stats = (await getDocs(query(collection(db, 'perf'), where('day', '>=', from), limit(2000)))).docs.map((s) => ({ id: s.id, ...s.data() })); }
-        catch (e) { body.replaceChildren(h('p', { class: 'profile-note', text: `Не загрузилось: ${(e && e.code) || 'ошибка'}. Опубликованы ли новые правила Firestore?` })); return; }
+      if(!stats){
+        body.replaceChildren(h('p',{class:'profile-note',text:'Считаю…'}));
+        try{
+          statsJob ||= getDocs(query(collection(db,'perf'),where('day','>=',activityDay(Date.now()-6*86400000)),limit(2000)));
+          stats=(await statsJob).docs.map(s=>({id:s.id,...s.data()}));
+        }catch(e){statsJob=null;if(tab==='stats')body.replaceChildren(h('p',{class:'profile-note',text:'Не удалось загрузить замеры: '+(e.code||'ошибка') }),h('button',{class:'btn tonal',text:'Повторить',onclick:paint}));return;}
       }
-      if (tab === 'stats') body.replaceChildren(statsView(stats));
+      if(tab==='stats'){
+        const chip=(text,on,fn)=>h('button',{class:'chip'+(on?' active':''),text,onclick:fn});
+        const rows=stats.filter(r=>r.day>=activityDay(Date.now()-(statPeriod-1)*86400000)&&(statPlatform==='all'||(statPlatform==='android'?Boolean(r.v):!r.v))&&(!freshOnly||modernSample(r.s)));
+        body.replaceChildren(h('div',{class:'st-filter'},
+          chip('Сегодня',statPeriod===1,()=>{statPeriod=1;paint();}),chip('7 дней',statPeriod===7,()=>{statPeriod=7;paint();}),
+          chip('Android',statPlatform==='android',()=>{statPlatform='android', freshOnly=false;paint();}),chip('Сайт',statPlatform==='site',()=>{statPlatform='site';paint();}),chip('Все',statPlatform==='all',()=>{statPlatform='all';paint();}),
+          chip('Новые замеры',freshOnly,()=>{freshOnly=!freshOnly;paint();}),chip('↻',false,()=>{stats=statsJob=null;paint();})),statsView(rows));
+      }
       return;
     }
-    const items = list.filter((r) => r.kind === tab);
+    const all=list.filter(r=>r.kind===tab);
+    const items=tab==='bug'?all.filter(r=>bugFilter==='all'||(bugFilter==='diag'?!!r.env?.diag:bugFilter==='archive'?r.decision==='Исправлено':r.decision!=='Исправлено'&&!r.env?.diag)):all;
+    async function onStatus(r,label){
+      const b=writeBatch(db);
+      b.set(doc(db,'users',OWNER_UID,'bugReviews',r.id),{decision:label,at:Date.now()});
+      b.update(doc(db,'reports',r.id),{read:label!=='Новая'});
+      await b.commit();r.decision=label;r.read=label!=='Новая';paint();window.dispatchEvent(new Event('mkw-inbox'));
+    }
     body.replaceChildren(...[
-      tab === 'rate' ? rateSummary(list) : null,
-      ...(items.length ? items.map((r) => reportCard(r, gone)) : [h('p', { class: 'profile-note', text: tab === 'bug' ? 'Сообщений об ошибках пока нет.' : 'Оценок пока нет.' })])].filter(Boolean));
+      tab === 'rate' ? rateSummary(list) : h('div',{class:'st-filter'},...([['open','Ошибки'],['diag','Проверки устройств'],['archive','Исправлено'],['all','Все']].map(([id,t])=>h('button',{class:'chip'+(bugFilter===id?' active':''),text:t,onclick:()=>{bugFilter=id;paint();}})))),
+      ...(items.length ? items.map((r) => reportCard(r, gone,onStatus)) : [h('p', { class: 'profile-note', text: tab === 'bug' ? 'Сообщений об ошибках пока нет.' : 'Оценок пока нет.' })])].filter(Boolean));
     // открыли вкладку — всё в ней прочитано
     const unread = items.filter((r) => !r.read);
     if (unread.length) {
@@ -284,7 +303,7 @@ export async function openInbox(initial='bug') {
   const decisions=new Map();
   try{const d=await getDocs(collection(db,'users',OWNER_UID,'lyricReviews'));d.forEach(x=>decisions.set(x.id,x.data().decision));}catch{toast('Статусы заявок недоступны');}
   for(const r of list){if(r.kind==='bug'&&(r.ticket=parseTicket(r.text||''))){r.kind='lyrics';r.decision=decisions.get(r.id)||'Новая';}}
-  if(initial==='bug'&&list.some(r=>r.ticket&&!r.read))tab='lyrics';
+  try{const d=await getDocs(collection(db,'users',OWNER_UID,'bugReviews'));const m=new Map(d.docs.map(x=>[x.id,x.data().decision]));for(const r of list)if(r.kind==='bug')r.decision=m.get(r.id)||'Новая';}catch{toast('Статусы ошибок недоступны');}
   paint();
 }
 

@@ -18,7 +18,7 @@ import { initLiquidNav } from './glassnav.js';
 import { initRowLens } from './rowlens.js';
 import { readIncoming, showIncoming } from './share.js';
 import { registerListener } from './stats.js';
-import { maybeShowOnboarding } from './onboarding.js';
+import { maybeShowOnboarding, recordVisit, stopVisit } from './onboarding.js';
 import { offerInstall } from './install.js';
 import { showFounderNote } from './incident.js';
 import { showIconUpdate } from './moved.js';
@@ -160,6 +160,7 @@ function onUser(user) {
     $('#auth-screen').hidden = true;
     $('#app').hidden = false;
     startStore(user.uid);
+    recordVisit(user)?.catch(e=>console.warn('visit',e));
     watchContrib(user.uid);
     setTimeout(linkFonts, 2500);
     registerListener(user.uid);
@@ -192,6 +193,7 @@ function onUser(user) {
     stopNotify();
     player.stop();
     stopStore();
+    stopVisit();
     resetPlayerUI();
     resetProfile();
     $('#app').hidden = true;
@@ -275,3 +277,4 @@ function boot() {
 }
 
 boot();
+

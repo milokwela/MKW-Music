@@ -153,3 +153,33 @@
 .frost-admin .rt-col small{font-size:10px}
 .frost-admin .st-table{overflow-x:auto}
 .frost-admin .st-tr{min-width:315px}
+
+/* Stable surfaces during scrolling: avoid continuously reblurring moving album art. */
+html.touch-dev.q2 #bottom-nav,html.touch-dev.q2 #mini-player,
+html.touch-dev.mkw-scrolling #bottom-nav,html.touch-dev.mkw-scrolling #mini-player,
+html.touch-dev.mkw-scrolling .ch-head,html.touch-dev.mkw-scrolling .ch-bar{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  background:color-mix(in srgb,var(--surface,#18151d) 94%,transparent)!important;
+}
+html.touch-dev.mkw-scrolling #bottom-nav::before,html.touch-dev.mkw-scrolling #mini-player::before,
+html.touch-dev.q2 #bottom-nav::before,html.touch-dev.q2 #mini-player::before{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.frost-admin .od-source{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.frost-admin .od-source.on{border-color:var(--ice);background:#779fe526}
+.frost-admin .od-entry:has(.od-metrics){display:grid;grid-template-columns:minmax(0,1fr) auto}
+.od-metrics{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.od-metrics>div{padding:9px;background:#879fcd15;border-radius:12px;min-width:0}
+.od-metrics small,.od-metrics b{display:block;font-size:12px;line-height:1.4}
+.od-metrics small{opacity:.72;margin-bottom:4px}.od-metrics b{overflow-wrap:anywhere}
+.ly-original-picker{display:grid;gap:9px;padding:12px;color:var(--text);font-size:14px}
+.ly-original-picker p{line-height:1.5;opacity:.8}
+.st-filter,.rp-workflow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:10px 0}
+.st-filter .chip.active{background:var(--ice);color:#142039}
+.st-device{border:1px solid #bbd9ff20;background:#90aedb0d;border-radius:16px;padding:12px;margin:7px 0;min-width:0}
+.st-device summary{cursor:pointer;display:flex;gap:12px;justify-content:space-between;align-items:center}
+.st-device-title{display:grid;gap:4px;min-width:0}
+.st-device-title b{overflow-wrap:anywhere}
+.st-device small{font-size:12px;color:var(--muted,#a5a8ae)}
+.st-device[open] summary{margin-bottom:12px}
+.st-device .bad{color:#ff869e}
+.st-errors .rp-text{font-size:13px;overflow-wrap:anywhere}
+.rp-workflow .review-state{width:100%;font-size:13px}

@@ -21,13 +21,13 @@ export function lyricMatch(candidate, track, actualDuration) {
 
 // Strip speed tags only. Never strip a remix, cover or live credit.
 export function originalVersion(title) {
-  const m=String(title).trim().match(/^(.+?)(?:\s*[(\[]\s*|\s+[-–—|]?\s*)((?:(?:super|ultra|extra|very|slightly)\s+)?(?:slowed(?:\s+down)?|slowen|sped[ -]?up|speed[ -]?up|nightcore|daycore|замедленн?ая|ускоренн?ая)(?:\s*(?:\+|&|and)?\s*reverb)?(?:\s+(?:version|версия))?)\s*[)\]]?$/i);
+  const m=String(title).trim().match(/^(.+?)(?:\s*[(\[]\s*|\s+[-–—|]?\s*)((?:(?:super|ultra|extra|very|slightly)\s+)?(?:slowed(?:\s+down)?|slowen|slow(?:\s+down)?|sped[ -]?up|speed(?:ed)?[ -]?up|nightcore|daycore|замедленн?ая|ускоренн?ая)(?:\s*(?:\+|&|and)?\s*reverb)?(?:\s+(?:version|версия))?)\s*[)\]]?$/i);
   if(!m)return null;
   return {title:m[1].trim(),slow:/slow|daycore|замедл/i.test(m[2])};
 }
 export function versionFactor(v,actual,base){
   const k=actual/base;
-  return Number.isFinite(k)&&k>0&&(v.slow?k>=.98&&k<=1.65:k>=.58&&k<=1.02)?k:null;
+  return Number.isFinite(k)&&k>0&&(v.slow?k>=.98&&k<=2.3:k>=.45&&k<=1.02)?k:null;
 }
 export function parseTicket(text){
   if(!/^Неправильный текст песни/m.test(text))return null;
@@ -35,4 +35,17 @@ export function parseTicket(text){
   const label=text.match(/^Трек: (.+)$/m)?.[1]||'';
   const i=label.lastIndexOf(' — ');
   return id&&i>0?{id,title:label.slice(0,i),artist:label.slice(i+3),duration:Number(text.match(/Длительность: (\d+)/)?.[1])||0}:null;
+}
+
+// Only offer title-equivalent original recordings. An unfamiliar performer must be confirmed.
+export function originalCandidates(rows, version, actualDuration, track) {
+  if(!version||!actualDuration)return [];
+  const seen=new Set();
+  return rows.filter(r=>r && (r.syncedLyrics||r.plainLyrics||r.wordSynced||r.synced||r.plain))
+    .filter(r=>lyricNorm(lyricTitle(r.trackName||r.title||r.name))===lyricNorm(version.title)
+      && Boolean(r.artistName||r.artist))
+    .map(r=>({...r, sameArtist:lyricMatch(r,{title:version.title,artist:track.artist},0)>=0,
+      factor:versionFactor(version,actualDuration,Number(r.duration||r.dur))}))
+    .sort((a,b)=>Number(b.sameArtist)-Number(a.sameArtist)||Number(Boolean(b.factor&&b.syncedLyrics))-Number(Boolean(a.factor&&a.syncedLyrics)))
+    .filter(r=>{const key=lyricNorm(r.artistName||r.artist)+'|'+String(r.duration||r.dur||0);if(seen.has(key))return false;seen.add(key);return true;}).slice(0,8);
 }

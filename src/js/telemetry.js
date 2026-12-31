@@ -3,6 +3,7 @@
 // только модель и характеристики телефона, плавность (сколько раз телефон не успевал рисовать кадры), нагрев,
 // уровень графики, время запуска и число ошибок. Документ perf/{день}_{случайный номер установки}.
 // Отключается: Настройки → Устройство → «Анонимная статистика».
+import { activityDay } from './activity-period.js';
 import { db, auth } from './firebase.js';
 import { doc, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { qStats, quality, qualityMode, inBg } from './quality.js';
@@ -19,9 +20,13 @@ const get = (k) => { try { return localStorage.getItem(k); } catch { return null
 const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 export const telemetryOn = () => get(ON) !== '0';
-export function setTelemetry(on) { put(ON, on ? null : '0'); if (!on) { put(ACC, null); put(PREV, null); } }
+export function setTelemetry(on) {
+  put(ON,on?null:'0');put(ACC,null);put(PREV,null);
+  acc=fresh(today());base={...qStats};errs=0;errList=[];lt=0;ltms=0;boot=0;lastFlush=0;
+  fgSince=on&&!inBg()?performance.now():0;if(on)acc.sess=1;
+}
 
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const today = activityDay;
 function installId() {
   let id = get(ID);
   if (!id || id.length < 12) {
@@ -49,6 +54,10 @@ function fresh(day) {
 /** Сложить накопленное за этот запуск в acc (и обнулить счётчики запуска). */
 function fold() {
   const day = today();
+  if(acc&&acc.day!==day){
+    if(acc.sess)put(PREV,JSON.stringify(payload(acc)));
+    acc=fresh(day);acc.sess=1;
+  }
   if (!acc) acc = fresh(day);
   const now = performance.now();
   if (fgSince) { acc.fg += Math.round((now - fgSince) / 1000); fgSince = inBg() ? 0 : now; }
@@ -87,17 +96,17 @@ async function sendPrev() {
   try { const p = JSON.parse(raw); await setDoc(doc(db, 'perf', `${p.day}_${installId()}`), p); put(PREV, null); } catch { /* в следующий раз */ }
 }
 
+let flushing=false;
 async function flush(force) {
-  if (!telemetryOn() || !auth.currentUser) return;
-  sendPrev();
+  if(!telemetryOn()||!auth.currentUser||flushing)return;
   fold();
-  if (!acc || (!force && Date.now() - lastFlush < FLUSH_MS)) return;
-  lastFlush = Date.now();
-  const a = acc;
-  try {
-    await setDoc(doc(db, 'perf', `${a.day}_${installId()}`), payload(a));
-    if (a.day !== today() && acc === a) { acc = fresh(today()); put(ACC, JSON.stringify(acc)); }
-  } catch { /* правила ещё не опубликованы или нет сети — отправим в следующий раз */ }
+  if(!acc||(!force&&Date.now()-lastFlush<FLUSH_MS))return;
+  flushing=true;lastFlush=Date.now();
+  try{
+    await sendPrev();
+    if(telemetryOn()&&auth.currentUser)await setDoc(doc(db,'perf',`${acc.day}_${installId()}`),payload(acc));
+  }catch{lastFlush=0;}finally{flushing=false;}
+
 }
 
 export function initTelemetry() {
@@ -111,10 +120,20 @@ export function initTelemetry() {
   put(ACC, JSON.stringify(acc));
   fgSince = inBg() ? 0 : performance.now();
 
-  window.addEventListener('error', (e) => { errs += 1; const m = String((e && e.message) || '').slice(0, 120); if (m && errList.length < 5) errList.push(m); });
-  window.addEventListener('unhandledrejection', (e) => { errs += 1; const r = e && e.reason; const m = String((r && (r.code || r.message)) || r || '').slice(0, 120); if (m && errList.length < 5) errList.push(m); });
+  const capture=(message,filename,line,col)=>{
+    if(!telemetryOn())return;
+    errs++;
+    // Keep error classes and own bundle positions; exclude URLs, user text and data values.
+    const raw=String(message||'');
+    const known=raw.match(/(?:SyntaxError: Invalid or unexpected token|SyntaxError: Unexpected token|TypeError: Cannot read properties of null|TypeError: Cannot read properties of undefined|FIRESTORE \([0-9.]+\) INTERNAL ASSERTION FAILED|permission-denied|unavailable|network-request-failed)/i);
+    const file=/\/(app|mkw-newyear|sw)\.js(?:[?#]|$)/.exec(String(filename||''))?.[1];
+    const text=(known?.[0]||'Ошибка JavaScript')+(raw.includes('classList')?' (classList)':'')+(file?' · '+file+'.js:'+Number(line||0)+':'+Number(col||0):'');
+    if(errList.length<5&&!errList.includes(text))errList.push(text.slice(0,120));
+  };
+  window.addEventListener('error',e=>capture(e.message,e.filename,e.lineno,e.colno));
+  window.addEventListener('unhandledrejection',e=>capture(e.reason?.code||e.reason?.message||''));
   try {
-    new PerformanceObserver((l) => { if (inBg()) return; for (const x of l.getEntries()) if (x.duration >= 200) { lt += 1; ltms += x.duration; } }).observe({ type: 'longtask', buffered: false });
+    new PerformanceObserver((l) => { if (inBg()||!telemetryOn()) return; for (const x of l.getEntries()) if (x.duration >= 200) { lt += 1; ltms += x.duration; } }).observe({ type: 'longtask', buffered: false });
   } catch { /* не везде есть */ }
 
   window.addEventListener('mkw-vis', (e) => {
@@ -124,6 +143,7 @@ export function initTelemetry() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(false); });
   // первая отправка за день — через минуту после запуска, чтобы уже были замеры
   setTimeout(() => { if (!lastFlush) flush(true); }, 60000);
+  setInterval(()=>{if(!inBg())flush(false);},FLUSH_MS);
 }
 
 /** Настройки → «Анонимная статистика»: что именно отправляется, куда и зачем. */
@@ -147,9 +167,10 @@ export function openTelemetryInfo(onChange) {
       li('Скорость', 'за сколько секунд запускается приложение, сколько минут оно было открыто'),
       li('Ошибки', 'сколько раз что-то сломалось в коде и короткий текст ошибки')),
     h('div', { class: 'tm-h', text: 'Что НЕ отправляется' }),
-    h('p', { text: 'Ник, аккаунт, почта, номер телефона, местоположение, что вы слушаете, ваши сообщения, друзья и фото. По статистике нельзя узнать, кто вы: вместо имени — случайный номер, который MKW придумывает сам.' }),
+    h('p', { text: 'Ник, аккаунт, почта, номер телефона, местоположение, что вы слушаете, ваши сообщения, друзья и фото. Вместо имени используется случайный номер установки. Отдельно от этих технических замеров в MKW ведётся сводка активности аккаунта по дням: время в приложении, прослушивание и число запусков треков; она доступна только владельцу MKW.' }),
     h('div', { class: 'tm-h', text: 'Как и куда' }),
     h('p', { text: 'Раз в день, когда вы сворачиваете приложение, — на сервер MKW (Google Firebase). Видит только разработчик MKW, сводной таблицей по всем телефонам. Никому не передаётся и не продаётся.' }),
     btn,
     h('button', { class: 'btn tonal block', type: 'button', text: 'Понятно', onclick: closeSheet })));
 }
+

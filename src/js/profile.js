@@ -1135,7 +1135,7 @@ export function buildProfile(nick) {
   restoreFan(nick).then(() => { paintMarks(getCustom()); });
   const tabBtn = (id, label, ic) => h('button', { class: 'ptab', type: 'button', 'data-tab': id, onclick: () => setTab(id) }, mi(ic), h('span', { text: label }));
   refs.tabs = h('div', { class: 'ptabs' }, h('i', { class: 'ptab-lens' }), tabBtn('main', 'Обзор', 'person'), tabBtn('friends', 'Друзья', 'group'), tabBtn('board', 'Топ', 'trophy'), tabBtn('set', 'Настройки', 'palette'), tabBtn('about', 'О MKW', 'note'));
-  try { if (localStorage.getItem('mkw.aboutseen') !== VERSION) refs.tabs.querySelector('[data-tab=about]').classList.add('has-new'); } catch { /* ignore */ }
+  try { if (localStorage.getItem('mkw.aboutseen') !== VERSION) refs.tabs?.querySelector('[data-tab=about]')?.classList.add('has-new'); } catch { /* ignore */ }
 
   root.replaceChildren(
     h('div', { class: 'p-side' }, refs.hero, refs.tabs),

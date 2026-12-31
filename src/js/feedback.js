@@ -43,7 +43,7 @@ const put = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */
 export function phoneModel() {
   const m = /Android [\d.]+; (?:[a-z]{2}[-_][a-z]{2}; )?([^;)]+?)(?: Build\/[^;)]*)?[;)]/i.exec(navigator.userAgent);
   const v = m ? m[1].trim() : '';
-  return v && v !== 'K' && v !== 'wv' ? v.slice(0, 40) : '';
+  return v && v !== 'K' && v !== 'wv' && !/^Build\//i.test(v) ? v.slice(0, 40) : '';
 }
 
 /** Что за телефон и как работает MKW — прикладывается к каждому сообщению, чтобы ошибку было легче повторить. */
@@ -52,7 +52,7 @@ export function envInfo() {
   const wv = (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '';
   return {
     app: appVersion() || '', site: VERSION,
-    model: phoneModel(), brand: String(d.brand || '').slice(0, 20),
+    model: String(d.model || phoneModel()).slice(0,40), brand: String(d.brand || '').slice(0, 20),
     os: ((/Android ([\d.]+)/.exec(navigator.userAgent) || [])[1] || (/(iPhone|Windows|Mac OS X|Linux)/.exec(navigator.userAgent) || [])[1] || '').slice(0, 20),
     ram: Number(d.ram) || Math.round((Number(navigator.deviceMemory) || 0) * 1024), cores: Number(d.cores) || Number(navigator.hardwareConcurrency) || 0,
     hz: Number(d.hz) || 0, wv: Number(d.wv) || Number(wv) || 0, tier: typeof d.tier === 'number' ? d.tier : -1,

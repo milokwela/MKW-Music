@@ -3,6 +3,8 @@ import { audiusStreamUrl } from './audius.js';
 import { Queue } from './queue.js';
 import { offlineSrc } from './offline.js';
 import { findYouTubeId, peekYouTubeId, loadYouTubeApi, youtubeEnabled } from './youtube.js';
+import { recordActivityListening, recordActivityPlay } from './onboarding.js';
+import { createListeningMeter } from './activity-period.js';
 import { logPlay, addListened, state as lib } from './store.js';
 import { artUrl } from './utils.js';
 import { prefetchTrackLimit, canPrefetchSpare, sparePrefetchLimit, isAndroidApp, networkProfile, playbackProfile } from './android-network.js';
@@ -43,7 +45,12 @@ const onAudio = (ev, fn) => [elA, elB].forEach((el) => el.addEventListener(ev, (
 const subs = new Set();
 let yt = null;
 let ytPromise = null;
-let loadId = 0;
+let loadId = 0,activityLoad=-1;
+const listeningMeter=createListeningMeter();
+function markActivityPlay(){
+  if(!lib.uid||!queue.current||activityLoad===loadId)return;
+  activityLoad=loadId;recordActivityPlay(lib.uid);
+}
 let failChain = 0;
 let sleepTimer = null;
 let watchdog = null;
@@ -77,6 +84,7 @@ function keepOff() {
 
 export function onPlayer(fn) { subs.add(fn); return () => subs.delete(fn); }
 function emit(ev) {
+  if(ev==='state'&&(!st.playing||st.loading))listeningMeter.reset();
   // Native Windows build receives the exact player clock, including YouTube time and duration.
   // This bridge is absent on web/Android, so their playback code is not affected.
   if (window.mkwDesktop?.reportPlayback) {
@@ -151,7 +159,7 @@ function schedulePrefetch(){
 function onYtState(e) {
   if (st.mode !== 'yt') return;
   const s = e.data;
-  if (s === 1) { ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); schedulePrefetch(); }
+  if (s === 1) { markActivityPlay(); ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); schedulePrefetch(); }
   else if (s === 2) {
     st.playing = false;
     // Телефон/YouTube поставили на паузу в фоне, а пользователь паузу не нажимал: пробуем продолжить.
@@ -551,6 +559,7 @@ function handleEnded() {
 }
 
 function restart() {
+  activityLoad=-1;listeningMeter.reset();
   if (st.mode === 'yt' && yt) { yt.seekTo(0, true); yt.playVideo(); }
   else { audio.currentTime = 0; audio.play().catch(() => {}); }
 }
@@ -558,6 +567,7 @@ function restart() {
 // ---------- события аудио (превью) ----------
 onAudio('playing', () => {
   if (st.mode !== 'preview') return;
+  markActivityPlay();
   if (st.full) noteStart('st');
   st.playing = true; st.loading = false; failChain = 0;
   schedulePrefetch();
@@ -582,8 +592,10 @@ setInterval(() => {
   const now = Date.now();
   const gap = lastTick ? (now - lastTick) / 1000 : 0.5;
   lastTick = now;
+  const actual=listeningMeter.sample({key:loadId+'|'+st.mode+'|'+st.vid,position:sourceTime(),now,rate,playing:Boolean(st.mode&&st.playing&&!st.loading)});
+  if(actual>0&&lib.uid)recordActivityListening(lib.uid,actual,now);
   if (!st.mode || !st.playing) return;
-  addListened(Math.min(gap, 90)); // больше 90 с между тиками — телефон спал, такой разрыв не засчитываем целиком
+  if(!st.loading) addListened(Math.min(gap, 90)); // больше 90 с между тиками — телефон спал, такой разрыв не засчитываем целиком
 
   if (st.mode === 'yt' && yt && yt.getDuration) {
     try {
@@ -674,7 +686,7 @@ function xfStart(nxt, src, other, dur, fromYt) {
     st.time = 0; st.duration = nxt.duration || 0; st.message = '';
     streamUrls = [...src.urls]; startT0 = 0;
     if (Number.isFinite(other.duration) && other.duration > 0) st.duration = other.duration;
-    emit('track'); setSession(nxt); logPlay(nxt); prefetchNext(); emit('state'); syncSession();
+    markActivityPlay();emit('track'); setSession(nxt); logPlay(nxt); prefetchNext(); emit('state'); syncSession();
     const t0 = performance.now();
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / (dur * 1000));
@@ -836,6 +848,7 @@ export function prev() {
 }
 
 export function seek(sec) {
+  listeningMeter.reset();
   const s = Math.max(0, sec);
   if (st.mode === 'yt' && yt) yt.seekTo(s, true);
   else if (st.mode === 'preview') audio.currentTime = s;

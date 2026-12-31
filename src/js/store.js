@@ -123,6 +123,7 @@ let diary = null, diaryT = 0;
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function diaryDays() { if (!diary) { try { diary = JSON.parse(localStorage.getItem('mkw.diary') || '{}'); } catch { diary = {}; } } return diary; }
 export function addListened(sec) {
+  if(!state.uid||!Number.isFinite(sec)||sec<=0)return;
   pendingSec += sec;
   const d = diaryDays(); const k = dayKey(); d[k] = (d[k] || 0) + sec;
   if (!diaryT) diaryT = setTimeout(() => { diaryT = 0; try { const e = Object.entries(diary).sort().slice(-400); localStorage.setItem('mkw.diary', JSON.stringify(Object.fromEntries(e))); } catch { /* ignore */ } }, 15000);
@@ -148,8 +149,10 @@ export async function logPlay(track) {
   if (!t.id || (lastLogged.id === t.id && now - lastLogged.at < 30000)) return;
   lastLogged = { id: t.id, at: now };
   try {
-    await addDoc(collection(db, 'users', state.uid, 'history'), { ...t, playedAt: now });
-    setDoc(doc(db, 'users', state.uid), { plays: increment(1) }, { merge: true }).catch(() => {});
+    const uid=state.uid;
+    await addDoc(collection(db, 'users', uid, 'history'), { ...t, playedAt: now });
+    if(state.uid!==uid)return;
+    setDoc(doc(db, 'users', uid), { plays: increment(1) }, { merge: true }).catch(() => {});
     countPlay(t);
   } catch (e) { console.warn('История не записана', e); }
 }
@@ -163,3 +166,4 @@ export async function devSetListened(sec) {
 }
 export function devOrigListened() { try { const v = localStorage.getItem('mkw.devsec.' + state.uid); return v == null ? null : Number(v); } catch { return null; } }
 export function devClearBackup() { try { localStorage.removeItem('mkw.devsec.' + state.uid); } catch { /* ignore */ } }
+

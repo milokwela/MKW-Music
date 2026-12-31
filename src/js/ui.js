@@ -67,7 +67,7 @@ export function closeSheet() {
   $('#sheet-overlay').classList.remove('open');
 }
 
-export function isSheetOpen() { return $('#sheet').classList.contains('open'); }
+export function isSheetOpen() { return Boolean($('#sheet')?.classList.contains('open')); }
 
 export function sheetItem(iconName, label, onClick, danger = false) {
   return h('button', { class: danger ? 'sheet-item danger' : 'sheet-item', type: 'button', onclick: onClick }, icon(iconName), label);
@@ -166,3 +166,4 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#sheet-overlay').addEventListener('click', closeSheet);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+

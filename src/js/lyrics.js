@@ -6,7 +6,7 @@ import { inBg } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 import { correction,readDraft } from "./lyrics-review.js";
 import { estimateWordTimes, scaleTimedLyrics, parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
-import { originalVersion, versionFactor, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
+import { originalVersion, versionFactor, originalCandidates, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
 import { reportIncorrectLyrics } from './feedback.js';
 
 const API = 'https://lrclib.net/api';
@@ -96,6 +96,8 @@ function load(track, dur) {
 async function resolveLyrics(track,dur){
   const override=Promise.race([readDraft(track.id).catch(()=>null).then(v=>v||correction(track.id)),new Promise(r=>setTimeout(()=>r(null),2500))]);
   const exact=loadNow(track,dur).catch(()=>null);
+  const v=originalVersion(track.title);
+  const originalP=v&&dur>0?loadNow({...track,title:v.title},0).catch(()=>null):null;
   const fix=await override;
   let data=null;
   if(fix?.title&&fix.artist){
@@ -108,18 +110,23 @@ async function resolveLyrics(track,dur){
     }
   }
   if(!data)data=await exact;
-  const v=originalVersion(track.title);
   if(!data?.synced?.length&&v&&dur>0&&!data?.instrumental){
-    const original=await lrclibSearch({...track,title:v.title},0);
+    // Run original-artist queries alongside a title query. Never silently attach another artist's text.
+    const original=await originalP;
     if(original){
-      const k=versionFactor(v,dur,Number(original.duration));
-      if(k&&original.syncedLyrics){
-        const synced=scaleTimedLyrics(parseLrc(original.syncedLyrics),k);
-        if(synced.length)data={synced,plain:original.plainLyrics||'',src:'Оригинал · время пересчитано',adapted:true,dur};
-      }else if(!data&&original.plainLyrics)data={plain:original.plainLyrics,src:'Оригинал'};
+      const k=versionFactor(v,dur,original.dur);
+      if(k&&original.synced?.length)data={...original,synced:scaleTimedLyrics(original.synced,k),src:'Умный текст β · оригинал',adapted:true,dur};
+      else if(!data&&(original.plain||original.synced?.length))data={plain:original.plain||original.synced.map(l=>l.text).join('\n'),src:'Оригинал · без точных меток'};
+    }
+    if(!data){
+      const hits=await getJson(API+'/search?'+new URLSearchParams({track_name:v.title}));
+      const choices=originalCandidates(Array.isArray(hits)?hits:[],v,dur,track);
+      const same=choices.find(x=>x.sameArtist);
+      if(same)data=adaptCandidate(same,dur);
+      else if(choices.length)data={choices,version:v,dur};
     }
   }
-  if(data){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
+  if(data&&!data.choices){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
   return data;
 }
 async function loadNow(track, dur) {
@@ -244,8 +251,24 @@ function renderBody() {
   $('#fp-lyrics').classList.toggle('ly-synced', mode !== 'static' && lines.length > 0 && !preview);
 }
 
+function adaptCandidate(candidate,dur){
+  const synced=candidate.factor&&candidate.syncedLyrics?scaleTimedLyrics(parseLrc(candidate.syncedLyrics),candidate.factor):[];
+  return {synced,plain:candidate.plainLyrics||parseLrc(candidate.syncedLyrics).map(l=>l.text).join('\n'),src:'Умный текст β · '+(candidate.artistName||candidate.artist),adapted:!!synced.length,dur};
+}
 function render(data) {
-  if (!data) { message('Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';refresh();}})); return; }
+  if(data?.choices){
+    message('Умный текст β');
+    const t=player.queue.current, key=keyFor(t,player.st.duration);
+    box().append(h('div',{class:'ly-original-picker'},
+      h('p',{text:'Выберите исполнителя оригинала. Подсветка будет адаптирована к скорости записи.'}),
+      ...data.choices.map(c=>h('button',{type:'button',class:'btn tonal block',text:(c.artistName||c.artist)+' · '+(c.factor?'синхронизация β':'только текст'),onclick:()=>{
+        if(keyFor(player.queue.current,player.st.duration)!==key)return;
+        const chosen=adaptCandidate(c,player.st.duration);
+        cache.set(key,{...chosen,cachedAt:Date.now()});mode='beta';render(chosen);if(!raf)raf=requestAnimationFrame(frame);
+      }}))));
+    return;
+  }
+  if (!data) { message(originalVersion(player.queue.current?.title||'')?'Умный текст β · оригинал пока не найден':'Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';refresh();}})); return; }
   if (data.instrumental) { message('Похоже, это инструментал: слов нет ♪'); return; }
   lines = data.synced || []; rawPlain = data.plain || ''; source = data.src || '';
   // If actual duration differs, don't stretch timestamps blindly; display text only.
@@ -253,7 +276,7 @@ function render(data) {
   if (data.dur && D && Math.abs(D-data.dur)>Math.max(3,D*.025)) {
     rawPlain=rawPlain||lines.map(l=>l.text).join('\n');lines=[];
   }
-  originalLines=lines;adapted=!!data.adapted;renderBody();
+  originalLines=lines;adapted=!!data.adapted;if(adapted&&mode==='sync')mode='beta';renderBody();
 }
 async function refresh() {
   const t=player.queue.current;
@@ -263,9 +286,9 @@ async function refresh() {
   const key=keyFor(t,player.st.duration);
   if(shownFor===key||loadingFor===key)return;
   if(shownFor&&Math.abs(shownDuration-(player.st.duration||0))<3)return;
-  const my=++token; loadingFor=key; message('Ищу точный текст…');
+  const my=++token; loadingFor=key; message(originalVersion(t.title)?'Умный текст β · ищу оригинал и точные метки…':'Ищу точный текст…');
   const data=await load(t,player.st.duration);
-  if(my!==token)return;
+  if(my!==token||keyFor(player.queue.current,player.st.duration)!==key){if(my===token)loadingFor='';return;}
   loadingFor=''; shownFor=key;shownDuration=player.st.duration||0;render(data);if(!raf)raf=requestAnimationFrame(frame);
 }
 function paintReport(){

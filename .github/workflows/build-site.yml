@@ -50,6 +50,7 @@ jobs:
           node --check sw.js
           node --experimental-default-type=module --test scripts/test-playback-clock.mjs
           node --experimental-default-type=module --test scripts/test-lyrics-timing.mjs
+          node --experimental-default-type=module --test scripts/test-lyrics-network.mjs scripts/test-admin-perf.mjs
           node --experimental-default-type=module --test scripts/test-import-format.mjs
           node -e "const v=require('./version.json').v;if(v!==process.env.VERSION)throw new Error('version.json mismatch: '+v)"
           grep -F "mkw-newyear.js?v=$VERSION" index.html

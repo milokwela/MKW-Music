@@ -1,3 +1,4 @@
+import { frameMetrics } from './frame-metrics.js';
 // Движок плавности. Сам подбирает качество графики под телефон и следит, чтобы интерфейс не терял кадры и не грел устройство.
 //
 // Уровни:
@@ -15,7 +16,7 @@
 // в это время украшения стоят на паузе, и экран в покое не тратит ни процессор, ни батарею.
 
 const MODE = 'mkw.q.mode'; // выбор человека: 'auto' | '0' … '3'
-const CAP = 'mkw.q.cap';   // чему научились по реальной плавности: { v, at }
+const CAP = 'mkw.q.cap.v2';   // чему научились по реальной плавности: { v, at }
 const LAST = 'mkw.q.last'; // последний уровень: при запуске включается сразу, до загрузки скриптов (см. index.html)
 const CAP_DAYS = 7;        // через неделю пробуем уровень повыше снова — вдруг в тот день телефон просто был занят
 const IDLE_MS = 20000;
@@ -31,7 +32,7 @@ let level = 3;
 let thermal = 0;
 let saver = false;
 let memLow = false; // Android сообщил, что памяти мало: до конца сеанса обходимся без лишних слоёв размытия
-let hzMax = null;
+let hzMax = null, appliedLevel = -1;
 
 export const quality = () => level;
 // для анонимной статистики (telemetry.js): как часто телефон не успевал, сколько раз пришлось убавить графику, нагрев
@@ -48,7 +49,7 @@ function baseLevel() {
   const d = device();
   // Huawei и Honor рисуют страницы своим движком (Huawei WebView), он заметно сильнее греет телефон на эффектах — максимум не включаем
   const hw = /huawei|honor/i.test((d && d.brand) || '') || /HUAWEI|HONOR|HarmonyOS/i.test(navigator.userAgent);
-  if (d && typeof d.tier === 'number') return Math.max(1, Math.min(hw ? 2 : 3, d.tier + 1));
+  if (d && typeof d.tier === 'number') return Math.max(1, Math.min(2, d.tier + 1));
   if (!matchMedia('(pointer: coarse)').matches) return 3; // компьютер
   const mem = Number(navigator.deviceMemory) || 8;
   const cores = Number(navigator.hardwareConcurrency) || 8;
@@ -85,17 +86,20 @@ function apply() {
   const l = compute();
   const changed = l !== level;
   level = l;
+  if(appliedLevel!==l){
+  appliedLevel=l;
   root.classList.toggle('q3', l === 3);
   root.classList.toggle('q2', l === 2);
   root.classList.toggle('q1', l === 1);
   root.classList.toggle('lite', l <= 1);
   root.classList.toggle('lowpower', l === 0);
   put(LAST, String(l));
+  }
   // Частота экрана: всегда самая высокая и постоянная (без переключений — от них моргает экран).
   // Горячий телефон или энергосбережение — спокойные 60 Гц.
   const n = window.MKWNative;
   // слабый телефон (уровень графики «Лёгкий» и ниже) не успевает рисовать 90–120 кадров — спокойные 60 Гц идут ровнее
-  const hot = saver || thermal >= 3 || level <= 1;
+  const hot = saver || thermal >= 3 || memLow;
   if (n && n.refreshMode) {
     // В покое частоту больше не отдаём телефону: Pixel и другие экраны с переменной частотой начинают сами прыгать
     // 120↔60 Гц (строка текста поехала — остановилась), и на тёмном экране это видно как моргание.
@@ -118,7 +122,9 @@ export const isIdle = () => idle;
 /** Украшениям можно двигаться: приложение на экране и им недавно пользовались. */
 export const awake = () => !idle && !inBg();
 
+let probeGeneration=0;
 function syncBg() {
+  probeGeneration++;probing=false;
   root.classList.toggle('app-bg', inBg());
   fire('mkw-vis', !inBg());
   if (!inBg()) act();
@@ -156,19 +162,12 @@ function stepDown() {
 function finish(ds, total) {
   probing = false;
   if (inBg() || total <= 0) return;
-  let bad;
-  qStats.probes += 1;
-  if (ds.length < 8) { bad = true; qStats.medSum += total / Math.max(1, ds.length); qStats.lostSum += 1; } // меньше ~12 кадров в секунду
-  else {
-    const sorted = ds.slice().sort((a, b) => a - b);
-    const median = sorted[sorted.length >> 1];
-    const base = Math.min(median, 16.7); // шаг кадра экрана (8,3 мс на 120 Гц, 16,7 на 60)
-    let lost = 0;
-    for (const d of ds) if (d > base * 1.6) lost += d - base;
-    bad = lost / total > 0.22 || median > 24;
-    qStats.medSum += median; qStats.lostSum += Math.min(1, lost / total);
-  }
-  if (bad) qStats.bad += 1;
+  const m=frameMetrics(ds,total);
+  if(!m)return;
+  const {bad,median,lost}=m;
+  qStats.probes++;qStats.medSum+=median;qStats.lostSum+=lost;
+  if(bad)qStats.bad++;
+  if(qualityMode()!=='auto'||level===0)return;
   samples.push(bad);
   if (samples.length > 6) samples.shift();
   if (samples.length < 4) return;
@@ -180,15 +179,17 @@ function finish(ds, total) {
 function probe() {
   const now = performance.now();
   if (probing || now - lastProbe < 1500 || now < quietUntil || now - bootAt < 8000) return;
-  if (qualityMode() !== 'auto' || level === 0 || inBg()) return;
+  if (inBg()) return;
   probing = true; lastProbe = now;
+  const generation=++probeGeneration;
   const ds = [];
   let t0 = 0, last = 0;
   const step = (t) => {
+    if(generation!==probeGeneration||inBg())return;
     ds.push(t - last); last = t;
     if (t - t0 < 700) requestAnimationFrame(step); else finish(ds, t - t0);
   };
-  requestAnimationFrame((t) => { t0 = last = t; requestAnimationFrame(step); });
+  requestAnimationFrame((t) => { if(generation!==probeGeneration||inBg())return;t0 = last = t; requestAnimationFrame(step); });
 }
 
 // ---------- запуск ----------
@@ -234,9 +235,18 @@ export function initQuality() {
 
   const opt = { capture: true, passive: true };
   for (const ev of ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel']) window.addEventListener(ev, act, opt);
-  window.addEventListener('touchmove', () => { act(); probe(); }, opt);
-  window.addEventListener('wheel', probe, opt);
-  document.addEventListener('scroll', probe, opt); // любая прокрутка, в том числе по инерции после касания
+  let scrollT=0,lastScroll=0;
+  const scroll=()=>{
+    lastScroll=performance.now();act();probe();
+    if(!scrollT){
+      root.classList.add('mkw-scrolling');
+      const end=()=>{const left=240-(performance.now()-lastScroll);if(left>0){scrollT=setTimeout(end,left);return;}scrollT=0;root.classList.remove('mkw-scrolling');};
+      scrollT=setTimeout(end,240);
+    }
+  };
+  window.addEventListener('touchmove', scroll, opt);
+  window.addEventListener('wheel', scroll, opt);
+  document.addEventListener('scroll', scroll, opt); // любая прокрутка, в том числе по инерции после касания
   act();
 }
 
@@ -255,3 +265,4 @@ export function qualityInfo() {
   }
   return { level, name: names[level] || '', why, auto: qualityMode() === 'auto', thermal, saver, memLow, batt: qStats.batt, device: device() };
 }
+

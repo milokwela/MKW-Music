@@ -21,7 +21,7 @@ export function openAndroidOptimization() {
   const bandwidth = net.downKbps > 0 ? 'Оценка Android: ' + (net.downKbps / 1000).toFixed(1) + ' Мбит/с' : 'Скорость не измерялась';
   const heat = q.thermal >= 3 ? 'Высокий нагрев' : q.thermal >= 2 ? 'Телефон нагрет' : 'Критического нагрева нет';
   const status = h('div', { class: 'mao-hero' },
-    h('span', { class: 'mao-kicker', text: 'MKW ANDROID · 2.2' }),
+    h('span', { class: 'mao-kicker', text: 'MKW ANDROID · 2.3' }),
     h('b', { text: q.auto ? 'Умная оптимизация включена' : 'Ручной режим графики' }),
     h('p', { text: (slow ? 'Обнаружен медленный канал — MKW уменьшает параллельные запросы и предварительную загрузку. ' : lean ? 'Включён бережный сетевой режим. ' : 'Сетевой режим обычный. ') + 'Настройки не отключают VPN и не меняют системные ограничения Android.' }));
   const metric = (label, value, detail, wide) => h('div', { class: 'mao-metric' + (wide ? ' mao-wide' : '') },
