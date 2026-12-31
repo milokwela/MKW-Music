@@ -14,7 +14,8 @@ export function releaseReactions(id, details) {
   const label = h('small', { text: 'Как вам обновление?' });
   box.append(label, up, down);
   let busy = false, loaded = false, state = null;
-  const votes = collection(db, 'releaseReactions', key, 'votes');
+  // Use the existing deployed poll permissions; no new Firebase rules or admin key required.
+  const votes = collection(db, 'polls', 'release-' + key, 'votes');
   function paint() {
     up.replaceChildren(mi('thumb-up'), h('span',{text:String(state?.up ?? '—')}));
     down.replaceChildren(mi('thumb-down'), h('span',{text:String(state?.down ?? '—')}));
@@ -30,9 +31,9 @@ export function releaseReactions(id, details) {
     if (!force && hit && Date.now() - hit.at < 120000) { state = {...hit}; loaded = true; paint(); return; }
     busy = true; paint();
     try {
-      const [u,d,m] = await Promise.all([getCountFromServer(query(votes, where('value','==',1))),getCountFromServer(query(votes, where('value','==',-1))),getDoc(doc(votes,uid))]);
+      const [u,d,m] = await Promise.all([getCountFromServer(query(votes, where('o','==',1))),getCountFromServer(query(votes, where('o','==',0))),getDoc(doc(votes,uid))]);
       if (store.state.uid !== uid) return;
-      state = {up:u.data().count, down:d.data().count, mine:m.exists() ? m.data().value : 0, at:Date.now()};
+      state = {up:u.data().count, down:d.data().count, mine:m.exists() ? (m.data().o===1?1:m.data().o===0?-1:0) : 0, at:Date.now()};
       cache.set(ck,{...state}); loaded = true; label.textContent = 'Как вам обновление?';
     } catch { label.textContent = 'Реакции недоступны · откройте версию ещё раз'; loaded = false; }
     finally { busy = false; paint(); }
@@ -43,7 +44,7 @@ export function releaseReactions(id, details) {
     busy = true; paint();
     try {
       const old = state.mine || 0, next = old === value ? 0 : value;
-      if (next) await setDoc(doc(votes,uid),{value:next}); else await deleteDoc(doc(votes,uid));
+      if (next) await setDoc(doc(votes,uid),{o:next===1?1:0,at:Date.now()}); else await deleteDoc(doc(votes,uid));
       if (store.state.uid !== uid) return;
       state.up = Math.max(0,state.up + Number(next===1)-Number(old===1));
       state.down = Math.max(0,state.down + Number(next===-1)-Number(old===-1));
