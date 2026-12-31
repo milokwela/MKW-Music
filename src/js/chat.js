@@ -165,6 +165,7 @@ function typers(c) {
 
 // ---------- отправка ----------
 const VOICE_TXT = '🎤 Голосовое сообщение';
+const MEDIA_EXPIRED_TXT = 'Вложение удалено по истечении 30 дней';
 const quoteText = (m) => (isCircle(m) ? CIRCLE_TXT : stickerOf(m.img) ? STICKER_TXT : m.voice || (typeof m.img === 'string' && m.img.startsWith('data:audio/')) ? '🎤 Голосовое' : m.img && !m.text ? '📷 Фото' : m.track && !m.text ? `♪ ${m.track.artist} — ${m.track.title}` : String(m.text || '')).slice(0, 120);
 // последнее сообщение в списке чатов, «печатает…» и пуш. Вынесено отдельно: кружок пишется в базу
 // в два шага (сообщение → части видео), а сообщение в списке должно появиться один раз и уже готовым.
@@ -1194,7 +1195,7 @@ async function openConv(cv) {
     ticks.forEach(({ at, el }) => { const r = readAt >= at; if (el.dataset.r !== String(r)) { el.dataset.r = String(r); el.classList.toggle('read', r); el.title = r ? 'Прочитано' : 'Доставлено'; } });
   };
   const keyOf = () => { const c = chatById(cid); return `${clearedAt(c)}|${cv.group ? '' : blockedByMe(uid)}`; };
-  const sigOf = (m) => `${m.text}|${m.ed || 0}|${JSON.stringify(m.rx || {})}|${(m.re && m.re.id) || ''}|${m.vid ? `${m.vid.ready ? 1 : 0}${m.vid.err ? 1 : 0}` : ''}`;
+  const sigOf = (m) => `${m.text}|${m.ed || 0}|${JSON.stringify(m.rx || {})}|${(m.re && m.re.id) || ''}|${m.mediaExpired === true ? 1 : 0}|${m.vid ? `${m.vid.ready ? 1 : 0}${m.vid.err ? 1 : 0}` : ''}`;
   const rxRow = (id, m) => {
     const rx = m.rx || {}; const groups = {};
     Object.entries(rx).forEach(([who, e]) => { if (e) (groups[e] = groups[e] || []).push(who); });
@@ -1243,7 +1244,8 @@ async function openConv(cv) {
       img,
       sticker,
       voiceSrc ? voiceBubble(voiceSrc, Number(m.vdur) || 0) : null,
-      text ? h('div', { class: 'ch-text', text }) : null,
+      text && !(m.mediaExpired === true && text === MEDIA_EXPIRED_TXT) ? h('div', { class: 'ch-text', text }) : null,
+      m.mediaExpired === true ? h('div', { class: 'ch-text', text: MEDIA_EXPIRED_TXT }) : null,
       rxRow(id, m),
       h('time', {}, m.ed ? h('em', { text: 'изм. ' }) : null, timeOf(m.at), tk),
       hov);
