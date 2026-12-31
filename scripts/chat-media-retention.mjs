@@ -14,7 +14,7 @@ if (process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT) throw 
 const db = getFirestore(initializeApp({ credential: applicationDefault(), projectId: PROJECT }));
 const stateRef = db.doc('maintenance/chatMediaRetentionV1');
 const cutoff = Date.now() - RETENTION_MS;
-const stats = { checked: 0, photo: 0, voice: 0, circle: 0, deletedParts: 0, deferred: 0, skipped: 0 };
+const stats = { checked: 0, photo: 0, voice: 0, circle: 0, videoParts: 0, deferred: 0, skipped: 0 };
 const projection = ['at', 'img', 'voice', 'vdur', 'vid', 'text'];
 
 function candidate(s, upper) {
@@ -32,9 +32,9 @@ async function processMessage(s, upper) {
   const parts = plan.circle ? await s.ref.collection('v').listDocuments() : [];
   if (parts.length > MAX_VIDEO_PARTS || parts.some(p => p.path.split('/').length !== 6 ||
       !p.path.startsWith(s.ref.path + '/v/'))) throw Error('Unexpected video part count/path; no media was removed from this message');
-  if (stats.deletedParts + parts.length > MAX_DELETES) return 'limit';
+  if (stats.videoParts + parts.length > MAX_DELETES) return 'limit';
   for (const kind of plan.kinds) stats[kind]++;
-  stats.deletedParts += parts.length;
+  stats.videoParts += parts.length;
   if (!apply) return 'processed';
   const updates = { mediaExpired: true, mediaExpiredKinds: plan.kinds };
   for (const key of plan.keys) updates[key] = FieldValue.delete();
@@ -53,7 +53,7 @@ async function main() {
   const upper = apply && Number.isSafeInteger(raw.inProgressCutoff) ? raw.inProgressCutoff : cutoff;
   if (upper > cutoff) throw Error('Invalid future retention checkpoint');
   const lower = Math.max(0, (Number(raw.completedThrough) || 0) - 2 * DAY_MS);
-  let cursor = apply && Number.isSafeInteger(raw.cursorAt) && isChatMessagePath(raw.cursorPath)
+  let cursor = apply && Number.isFinite(raw.cursorAt) && isChatMessagePath(raw.cursorPath)
     ? { at: raw.cursorAt, path: raw.cursorPath } : null;
   let finished = false;
   let stoppedByLimit = false;
