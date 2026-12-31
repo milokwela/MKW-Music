@@ -5,10 +5,11 @@ import { offlineSrc } from './offline.js';
 import { findYouTubeId, peekYouTubeId, loadYouTubeApi, youtubeEnabled } from './youtube.js';
 import { logPlay, addListened, state as lib } from './store.js';
 import { artUrl } from './utils.js';
-import { prefetchTrackLimit, canPrefetchSpare, sparePrefetchLimit } from './android-network.js';
+import { prefetchTrackLimit, canPrefetchSpare, sparePrefetchLimit, isAndroidApp, networkProfile, playbackProfile } from './android-network.js';
 import { proxify } from './bypass.js';
 import { resolveStream, peekStream, dropStream, streamsOn, markWrong, streamInfo } from './stream.js';
 import { createPlaybackClock } from './playback-clock.js';
+import { createLyricsClock } from './lyrics-clock.js';
 
 // Свёрнута ли страница. В приложении страница при выключенном экране остаётся «видимой» и видео YouTube играет дальше —
 // поэтому переключение видео → аудиопоток делаем только в браузере (в приложении оно ломало фоновую музыку, 0.49.5–0.49.6).
@@ -122,15 +123,15 @@ let ytBegan = 0; // для какого запуска видео уже заи�
 // Для каждой сети (Wi-Fi / мобильная) помним, за сколько реально стартует трек видео-плеером и звуком.
 // Если в этой сети видео стабильно медленное (замедление YouTube, слабый сигнал), сначала коротко ждём звук
 // и не грузим видео параллельно — оно только отнимает канал. В быстрой сети всё стартует сразу, как раньше.
-const NETK = 'mkw.net.speed';
-const netKey = () => { try { const c = navigator.connection; return (c && (c.type || c.effectiveType)) || 'net'; } catch { return 'net'; } };
+const NETK = 'mkw.net.speed.v2';
+const netKey = () => { if(isAndroidApp())return networkProfile();try { const c = navigator.connection; return (c && (c.type || c.effectiveType)) || 'net'; } catch { return 'net'; } };
 const netStat = (() => { try { return JSON.parse(localStorage.getItem(NETK) || '{}') || {}; } catch { return {}; } })();
-let startT0 = 0, startMeasured = 0;
+let startT0 = 0, startMeasured = 0, startNet='', prefetchTimer=0, prefetchFor=-1;
 function noteStart(kind) {
   if (startMeasured === loadId || !startT0) return;
   startMeasured = loadId;
   const ms = Math.min(20000, performance.now() - startT0);
-  const k = netKey(); const x = netStat[k] || (netStat[k] = {});
+  const k = startNet || netKey(); const x = netStat[k] || (netStat[k] = {});
   x[kind] = x[kind] ? Math.round(x[kind] * 0.6 + ms * 0.4) : Math.round(ms);
   x[`${kind}N`] = (x[`${kind}N`] || 0) + 1;
   try { localStorage.setItem(NETK, JSON.stringify(netStat)); } catch { /* ignore */ }
@@ -142,10 +143,15 @@ function preferStream() {
   const x = netStat[netKey()];
   return Boolean(x && x.ytN >= 2 && x.yt > 3200 && (!x.st || x.st < x.yt - 800));
 }
+function schedulePrefetch(){
+  if(prefetchFor===loadId)return;
+  prefetchFor=loadId;const id=loadId;clearTimeout(prefetchTimer);
+  prefetchTimer=setTimeout(()=>{if(id===loadId&&st.playing&&!st.loading&&!userPaused)prefetchNext();else if(id===loadId)prefetchFor=-1;},isAndroidApp()?playbackProfile().deferPrefetch:1000);
+}
 function onYtState(e) {
   if (st.mode !== 'yt') return;
   const s = e.data;
-  if (s === 1) { ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); }
+  if (s === 1) { ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); schedulePrefetch(); }
   else if (s === 2) {
     st.playing = false;
     // Телефон/YouTube поставили на паузу в фоне, а пользователь паузу не нажимал: пробуем продолжить.
@@ -227,7 +233,7 @@ function stopAll() {
 async function startCurrent() {
   const track = queue.current;
   const id = ++loadId;
-  startT0 = performance.now();
+  startT0 = performance.now();startNet=netKey();clearTimeout(prefetchTimer);
   userPaused = false;
   stopAll();
   keepOff();
@@ -268,7 +274,7 @@ async function startCurrent() {
       // (обычно он находится за 1–3 секунды). Не дождались — запускаем как раньше, хуже не станет.
       else if (!urls && bgNow()) urls = await Promise.race([resolveStream(vid, track), waitMs(5000)]);
       // медленная для видео сеть: даём звуку 2,5 секунды форы
-      else if (!urls && preferStream()) urls = await Promise.race([resolveStream(vid, track), waitMs(2500)]);
+      else if (!urls && !isAndroidApp() && preferStream()) urls = await Promise.race([resolveStream(vid, track), waitMs(2500)]);
       if (id !== loadId) return;
       // экран выключен (в приложении это bgNow) и звук не нашёлся — сразу готовый трек из лайков, а не полминуты тишины
       if (!(urls && urls.length) && bgNow() && playSpare(track, id)) return;
@@ -333,7 +339,7 @@ async function startYT(track, vid, id, at = 0) {
         watchdog = setTimeout(() => { if (id === loadId && st.mode === 'yt' && !st.playing && !userPaused) fallbackToPreview(); }, 25000);
       }
     }, 3500);
-    if (!at) { logPlay(track); prefetchNext(); }
+    if (!at) { logPlay(track); }
     emit('state');
     return true;
   } catch (e) {
@@ -361,7 +367,7 @@ function startStream(track, vid, urls, id, at, noLog) {
   if (yt) { try { yt.stopVideo(); } catch { /* ignore */ } }
   keepOff();
   streamUrls = [...urls];
-  st.mode = 'preview'; st.full = true; st.vid = vid; st.loading = true;
+  st.mode = 'preview'; st.full = true; st.vid = vid; st.loading = true;st.playing=false;
   audio.loop = false;
   const url = streamUrls[0];
   audio.src = url;
@@ -369,7 +375,7 @@ function startStream(track, vid, urls, id, at, noLog) {
   const go = () => {
     if (id !== loadId || audio !== el) return; // уже другой трек — старая перемотка не должна его сдвинуть
     if (at > 0) { try { audio.currentTime = at; } catch { /* ignore */ } }
-    audio.play().then(() => { if (!at && !noLog) { logPlay(track); prefetchNext(); } }).catch((e) => {
+    audio.play().then(() => { if (!at && !noLog) { logPlay(track); } }).catch((e) => {
       if (id !== loadId) return;
       st.loading = false; st.playing = false;
       if (e && e.name === 'NotAllowedError') { st.message = 'Нажмите ▶, браузер не дал включить звук сам'; emit('state'); }
@@ -464,7 +470,7 @@ function startPreview(track, id) {
   audio.loop = false;
   st.loading = true;
   audio.src = track.auId ? audiusStreamUrl(track.auId) : proxify(track.previewUrl);
-  audio.play().then(() => { logPlay(track); prefetchNext(); }).catch((e) => {
+  audio.play().then(() => { logPlay(track); }).catch((e) => {
     if (id !== loadId) return;
     st.loading = false;
     st.playing = false;
@@ -554,6 +560,7 @@ onAudio('playing', () => {
   if (st.mode !== 'preview') return;
   if (st.full) noteStart('st');
   st.playing = true; st.loading = false; failChain = 0;
+  schedulePrefetch();
   emit('state'); syncSession();
 });
 onAudio('pause', () => {
@@ -698,9 +705,7 @@ let rate = 1;
 // Читаем позицию самого активного media source (HTMLAudio / YouTube), а не только UI-таймер.
 // Если WebView временно перестаёт отдавать новые значения, продолжаем монотонный ход часов;
 // во время буферизации и паузы часы фиксируются.
-const playbackClock = createPlaybackClock({
-  getMode: () => st.mode,
-  readSourceTime: () => {
+function sourceTime() {
     if (st.mode === 'yt' && yt && typeof yt.getCurrentTime === 'function') {
       try {
         const value = Number(yt.getCurrentTime());
@@ -711,18 +716,22 @@ const playbackClock = createPlaybackClock({
       const value = Number(audio.currentTime);
       if (Number.isFinite(value) && value >= 0) return value;
     }
-    return st.time;
-  },
+    return null;
+  }
+const playbackClock = createPlaybackClock({
+  getMode: () => st.mode,
+  readSourceTime: () => sourceTime() ?? st.time,
   isPlaying: () => st.playing,
   isLoading: () => st.loading,
-  getRate: () => rate,
-  now: () => performance.now()
+  getRate: () => rate
 });
-
-export function getPlaybackTime() {
-  return playbackClock.read();
+const lyricsClock=createLyricsClock();
+export function getPlaybackTime(){return playbackClock.read();}
+export function getLyricsTime(){
+  const time=sourceTime();
+  const t=lyricsClock.read({time:time??st.time,key:loadId+'|'+st.mode+'|'+st.vid,playing:st.playing,loading:st.loading,rate,interpolate:st.mode==='yt'});
+  return st.duration>0?Math.min(t,st.duration):t;
 }
-
 export const getRate = () => rate;
 function applyRate() {
   try { audio.defaultPlaybackRate = rate; if (audio.playbackRate !== rate) audio.playbackRate = rate; } catch { /* ignore */ }
@@ -733,6 +742,7 @@ export function setRate(r) {
   rate = Math.max(0.5, Math.min(2, Number(r) || 1));
   applyRate();
   playbackClock.reset(current);
+  lyricsClock.reset(sourceTime()??current);
   st.time = current;
   emit('rate');
   syncSession();
@@ -831,6 +841,7 @@ export function seek(sec) {
   else if (st.mode === 'preview') audio.currentTime = s;
   st.time = s;
   playbackClock.reset(s);
+  lyricsClock.reset(s);
   emit('time');
 }
 
@@ -1053,3 +1064,4 @@ onPlayer((ev) => {
 const onBg = () => { if (bgNow() && st.playing) { warmSpares(); prefetchNext(); } };
 document.addEventListener('visibilitychange', onBg);
 window.addEventListener('mkw-fg', onBg);
+

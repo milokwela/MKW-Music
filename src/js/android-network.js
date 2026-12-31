@@ -1,16 +1,41 @@
 // Сетевой профиль только для Android-приложения. На сайте и ПК правила остаются прежними.
 const ua = () => (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
-const latencySamples = [];
+const latencySamples = new Map();
 export const isAndroidApp = () => ua().includes('MKWApp/');
 export const networkInfo = () => (typeof window !== 'undefined' && window.__MKW_APP && window.__MKW_APP.dev && window.__MKW_APP.dev.net) || {};
+// Native Android capabilities are preferred over browser effectiveType (4g may be Wi-Fi).
+export function classifyNetwork(n={}, connection={}) {
+  const vpn=Boolean(n.vpn||/vpn/i.test(n.type||''));
+  let base;
+  if(n.wifi&&!n.mobile)base='wifi';
+  else if(n.mobile&&!n.wifi)base='lte';
+  else if(n.wifi&&n.mobile)base=n.metered?'lte':'wifi';
+  else if(/wifi|wi-fi|ethernet/i.test(n.type||connection.type||''))base='wifi';
+  else if(/mobile|cellular|мобильн/i.test(n.type||connection.type||''))base='lte';
+  else if(typeof n.metered==='boolean')base=n.metered?'lte':'wifi';
+  else return 'unknown';
+  return base+(vpn?'+vpn':'');
+}
+export const networkProfile=()=>classifyNetwork(networkInfo(),typeof navigator!=='undefined'?navigator.connection||{}:{});
+export function playbackProfile(key=networkProfile()) {
+  // VPN networks prioritize user playback; reserve background work until the audio is stable.
+  switch(key){
+    case 'wifi+vpn':return {key,deferPrefetch:3500,foregroundWait:0};
+    case 'lte+vpn':return {key,deferPrefetch:5500,foregroundWait:0};
+    case 'lte':return {key,deferPrefetch:3500,foregroundWait:0};
+    case 'wifi':return {key,deferPrefetch:1500,foregroundWait:0};
+    default:return {key,deferPrefetch:2500,foregroundWait:0};
+  }
+}
 export const recordNetworkLatency = (ms) => {
   if (!isAndroidApp() || !Number.isFinite(ms) || ms < 0 || ms > 15000) return;
-  latencySamples.push(ms);
-  if (latencySamples.length > 8) latencySamples.shift();
+  const key=networkProfile(), samples=latencySamples.get(key)||[];
+  samples.push(ms);if(samples.length>8)samples.shift();latencySamples.set(key,samples);
 };
 export const networkLatencyMs = () => {
-  if (!latencySamples.length) return 0;
-  const values = [...latencySamples].sort((a, b) => a - b);
+  const samples=latencySamples.get(networkProfile())||[];
+  if (!samples.length) return 0;
+  const values = [...samples].sort((a, b) => a - b);
   return values[Math.floor(values.length / 2)];
 };
 export const isMeteredNetwork = () => {
@@ -48,3 +73,4 @@ export const sparePrefetchLimit = () => !isAndroidApp() ? 3 : (leanNetworkMode()
 export const searchCountryLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() ? 1 : (isMeteredNetwork() || networkInfo().vpn) ? 2 : 3;
 export const mirrorLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() || isMeteredNetwork() ? 1 : 2;
 export const mirrorDelayMs = () => !isAndroidApp() ? 400 : leanNetworkMode() ? 320 : isMeteredNetwork() ? 450 : networkInfo().vpn ? 380 : 600;
+

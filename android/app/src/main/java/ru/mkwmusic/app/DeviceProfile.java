@@ -85,7 +85,7 @@ final class DeviceProfile {
             boolean validated = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
             int down = caps == null ? 0 : Math.max(0, caps.getLinkDownstreamBandwidthKbps());
             int up = caps == null ? 0 : Math.max(0, caps.getLinkUpstreamBandwidthKbps());
-            if (cm != null) {
+            if (cm != null && vpn && !wifi && !mobile && !ethernet) {
                 for (Network n : cm.getAllNetworks()) {
                     NetworkCapabilities underlying = cm.getNetworkCapabilities(n);
                     if (underlying == null || !underlying.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
@@ -103,7 +103,7 @@ final class DeviceProfile {
             }
             if (wifi && !mobile) metered = false;
             if (mobile && !wifi) metered = true;
-            String base = wifi ? "Wi-Fi" : mobile ? "мобильная сеть" : ethernet ? "Ethernet" : "сеть";
+            String base = wifi && mobile ? (metered ? "мобильная сеть" : "Wi-Fi") : wifi ? "Wi-Fi" : mobile ? "мобильная сеть" : ethernet ? "Ethernet" : "сеть";
             out.put("type", vpn ? "VPN · " + base : base);
             out.put("vpn", vpn);
             out.put("wifi", wifi);
@@ -298,3 +298,4 @@ final class DeviceProfile {
         }
     }
 }
+

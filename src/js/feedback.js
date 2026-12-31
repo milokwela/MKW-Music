@@ -138,6 +138,18 @@ async function send(kind, payload, atts, onProgress, extraEnv) {
 /** Итог «Проверки устройства» (diag.js) — разработчику, с таблицей этапов. */
 export function sendDiag(text, diag) { return send('bug', { text }, [], null, diag); }
 
+// A wrong-lyrics report is a standard bug report; existing moderation rules apply.
+export function reportIncorrectLyrics(track, source, duration, position) {
+  if (tooOften()) return Promise.reject(Object.assign(new Error('rate'),{userText:'Подождите полминуты перед следующим сообщением'}));
+  return send('bug',{text:[
+    'Неправильный текст песни — на модерацию',
+    'Трек: '+String(track.title||'')+' — '+String(track.artist||''),
+    'ID: '+String(track.id||''),
+    'Источник текста: '+String(source||'неизвестен'),
+    'Длительность: '+Math.round(Number(duration)||0)+' с; позиция: '+Math.round(Number(position)||0)+' с'
+  ].join('\n')},[],null);
+}
+
 function tooOften() {
   const last = Number(get(LAST_SENT)) || 0;
   return Date.now() - last < 30000;
@@ -274,3 +286,4 @@ export function initFeedbackIntro() {
   };
   setTimeout(show, 5000);
 }
+

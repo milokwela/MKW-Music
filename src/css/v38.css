@@ -88,3 +88,44 @@
 .release-reactions button { display:inline-flex;align-items:center;gap:5px;} .release-reactions button svg { width:16px;height:16px;}
 
 .imp-external-note {display:block;margin-top:6px;font-size:.72rem;opacity:.8;}
+
+/* 2.3.1: compact import, one element per lyric word, no letter-by-letter DOM repaint */
+.imp-v2{animation:imp-enter .28s cubic-bezier(.2,.8,.2,1) both;}
+.imp-services{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.imp-service{min-height:66px;padding:10px;gap:10px;border-radius:18px;transition:transform .16s,background .2s;}
+.imp-service:active{transform:scale(.97);}
+.imp-service-logo{display:block;object-fit:contain;width:42px;height:42px;border-radius:12px;flex:none;}
+.imp-picked{display:flex;align-items:center;gap:10px;padding:10px;border-radius:18px;background:var(--surface);}
+.imp-picked b{flex:1;min-width:0;}
+.imp-picked .btn{font-size:.78rem;padding:8px 12px;}
+.imp-advanced{font-size:.76rem;color:var(--on-surface-var);}
+.imp-advanced summary{cursor:pointer;padding:5px 0;}
+.imp-advanced select{margin-top:8px;}
+.imp-transfer{display:flex;align-items:center;justify-content:center;padding:22px 8px;gap:14px;animation:imp-enter .35s ease both;}
+.imp-transfer .imp-service-logo{width:58px;height:58px;border-radius:18px;}
+.imp-transfer-path{display:flex;align-items:center;gap:6px;}
+.imp-transfer-path i{width:7px;height:7px;border-radius:50%;background:var(--primary);animation:imp-dot 1.25s ease-in-out infinite;animation-delay:calc(var(--i)*.14s);}
+.imp-transfer.complete .imp-transfer-path i{animation:none;opacity:1;}
+.imp-transfer.complete .mkw{animation:imp-done .5s cubic-bezier(.2,.85,.25,1.2) both;}
+.imp-mini-spinner{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:imp-spin .7s linear infinite;}
+@keyframes imp-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes imp-dot{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.4)}}
+@keyframes imp-done{from{transform:scale(.8)}to{transform:scale(1)}}
+@keyframes imp-spin{to{transform:rotate(360deg)}}
+#full-player #fp-lyrics .ly-tools{gap:5px;flex-wrap:wrap;align-items:center;}
+#full-player #fp-lyrics .ly-tools button{padding:7px 10px;font-size:clamp(10px,2.9vw,13px);}
+#full-player #fp-lyrics .ly-tools .ly-report{margin-left:auto;color:rgba(255,255,255,.8)!important;background:rgba(255,255,255,.08)!important;}
+#full-player #fp-lyrics.ly-synced .ly-scroll>.ly-line{color:rgba(255,255,255,.43)!important;opacity:1!important;filter:none!important;transform:none!important;text-shadow:none!important;transition:color .42s ease,opacity .42s ease!important;}
+#full-player #fp-lyrics.ly-synced .ly-scroll>.ly-line.past{color:rgba(255,255,255,.31)!important;opacity:.83!important;}
+#full-player #fp-lyrics.ly-synced .ly-scroll>.ly-line.next{color:rgba(255,255,255,.58)!important;}
+#full-player #fp-lyrics.ly-synced .ly-scroll>.ly-line.now{color:#fff!important;opacity:1!important;}
+#full-player #fp-lyrics.ly-synced .ly-word{display:inline;color:inherit;white-space:normal;text-shadow:none!important;}
+/* Gradient clips to glyphs only; no background on the containing box. */
+@supports ((-webkit-background-clip:text) or (background-clip:text)){
+ #full-player #fp-lyrics.ly-synced .ly-line.now .ly-word{
+  color:transparent!important;-webkit-text-fill-color:transparent;
+  background-image:linear-gradient(90deg,#fff 0%,#fff var(--word-progress,0%),rgba(255,255,255,.38) var(--word-progress,0%),rgba(255,255,255,.38) 100%);
+  background-clip:text;-webkit-background-clip:text;box-decoration-break:clone;-webkit-box-decoration-break:clone;
+ }
+}
+@media(prefers-reduced-motion:reduce){.imp-v2,.imp-transfer,.imp-transfer-path i,.imp-transfer.complete .mkw,.imp-mini-spinner{animation:none!important;}#full-player #fp-lyrics.ly-synced .ly-scroll>.ly-line{transition:none!important;}}

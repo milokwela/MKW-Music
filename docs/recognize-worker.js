@@ -79,7 +79,7 @@ async function proxy(request, env) {
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const TRL = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
 const nrm = (s) => String(s || '').toLowerCase().replace(/[а-яё]/g, (c) => TRL[c] ?? c).replace(/[^a-z0-9]+/g, '');
-const like = (a, b) => { const x = nrm(a), y = nrm(b); return Boolean(x && y && (x === y || x.includes(y) || y.includes(x))); };
+const like = (a, b) => { const x = nrm(a), y = nrm(b); return Boolean(x && y && x === y); };
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const unent = (s) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e.toLowerCase()] ?? m));
 
@@ -90,7 +90,7 @@ async function netease(artist, title, dur) {
   const ok = songs.filter((x) => like(x.name, title) && (x.artists || []).some((a) => like(a.name, artist)));
   ok.sort((a, b) => Math.abs(a.duration / 1000 - dur) - Math.abs(b.duration / 1000 - dur));
   for (const song of ok.slice(0, 3)) {
-    if (dur && Math.abs(song.duration / 1000 - dur) > 15) continue;
+    if (dur && Math.abs(song.duration / 1000 - dur) > Math.max(3, dur * .025)) continue;
     const l = await (await fetch(`https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1&yv=1`, { headers: hdr })).json();
     const lrc = l && l.lrc && l.lrc.lyric;
     const yrc = l && l.yrc && l.yrc.lyric;
@@ -111,7 +111,7 @@ async function netease(artist, title, dur) {
         const body = line.slice(close + 1).trimStart();
         return !['作词', '作曲', '编曲', '制作', '词', '曲'].some((prefix) => body.startsWith(prefix));
       }).join('\n') : '';
-      return { synced: clean, wordSynced: hasYrc ? yrc : '', source: 'NetEase', dur: song.duration / 1000 };
+      return { synced: clean, wordSynced: hasYrc ? yrc : '', source: 'NetEase', dur: song.duration / 1000, trackName: song.name, artistName: (song.artists || []).map(a=>a.name).join(', ') };
     }
   }
   return null;
@@ -131,7 +131,7 @@ async function genius(artist, title) {
     .on('div[data-lyrics-container="true"] [data-exclude-from-selection="true"]', { element(e) { e.remove(); } })
     .transform(page).text();
   const plain = unent(out).split('\n').map((x) => x.trim()).filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n').trim();
-  return plain.length > 20 ? { plain, source: 'Genius' } : null;
+  return plain.length > 20 ? { plain, source: 'Genius', trackName: song.title, artistName: song.primary_artist?.name } : null;
 }
 
 async function lyrics(request) {
@@ -139,7 +139,7 @@ async function lyrics(request) {
   const artist = u.searchParams.get('artist') || '', title = u.searchParams.get('title') || '', dur = Number(u.searchParams.get('dur') || 0);
   const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=86400' };
   if (!title) return new Response('{}', { status: 400, headers: head });
-  const cache = caches.default, key = new Request(`https://lyrics-v2.cache/${encodeURIComponent(`${artist}|${title}|${Math.round(dur / 5)}`)}`);
+  const cache = caches.default, key = new Request(`https://lyrics-v3.cache/${encodeURIComponent(`${artist}|${title}|${Math.round(dur / 5)}`)}`);
   const hit = await cache.match(key);
   if (hit) return hit;
   let res = null;
@@ -693,3 +693,4 @@ export default {
     catch (e) { return json({ status: 'error', error: { error_message: 'сервис распознавания недоступен' } }, 502, cors); }
   },
 };
+

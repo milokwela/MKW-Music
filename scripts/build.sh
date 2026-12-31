@@ -52,6 +52,11 @@ JS
   for f in *.css; do [ "$f" = app.css ] || rm -f "$f"; done
   rm -f ic4-*.png mkw-180.png mkw-192.png mkw-512.png mkw-maskable-512.png logo.jpg cat.jpg )
 node --check $D/app.js && echo "bundle ok: $(wc -c < $D/app.js) js, $(wc -c < $D/app.css) css"
+# Android CI (OUT is its temporary web build) packages these local service logos.
+if [ -n "${OUT:-}" ] && [ -d "$ROOT/android/app/src/main" ]; then
+  mkdir -p "$ROOT/android/app/src/main/assets/site"
+  cp "$D"/import-*.webp "$ROOT/android/app/src/main/assets/site/"
+fi
 
 # ---- Publish the freshly built web app to the repository root (GitHub Pages) ----
 # The root index.html is the actual public entry point. Keep it in sync with src/
@@ -96,3 +101,4 @@ JS
   cp -a "$D"/. "$ROOT"/
   echo "Published MKW Music $V to repository root."
 fi
+

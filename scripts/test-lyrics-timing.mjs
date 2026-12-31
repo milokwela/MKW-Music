@@ -78,3 +78,6 @@ test('word progress is continuous and clamped to the exact word interval', () =>
   assert.equal(wordProgress(word, 3.8), 1);
   assert.equal(wordProgress(word, 4), 1);
 });
+
+
+import './test-lyrics-network.mjs';
