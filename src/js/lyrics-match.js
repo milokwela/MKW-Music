@@ -18,3 +18,21 @@ export function lyricMatch(candidate, track, actualDuration) {
   if(variant(want)&&(!d||!dur))return -1;
   return (candidate.wordSynced?12: candidate.syncedLyrics||candidate.synced?8:2)+(d&&dur?4:0);
 }
+
+// Strip speed tags only. Never strip a remix, cover or live credit.
+export function originalVersion(title) {
+  const m=String(title).trim().match(/^(.+?)(?:\s*[(\[]\s*|\s+[-–—|]?\s*)((?:(?:super|ultra|extra|very|slightly)\s+)?(?:slowed(?:\s+down)?|slowen|sped[ -]?up|speed[ -]?up|nightcore|daycore|замедленн?ая|ускоренн?ая)(?:\s*(?:\+|&|and)?\s*reverb)?(?:\s+(?:version|версия))?)\s*[)\]]?$/i);
+  if(!m)return null;
+  return {title:m[1].trim(),slow:/slow|daycore|замедл/i.test(m[2])};
+}
+export function versionFactor(v,actual,base){
+  const k=actual/base;
+  return Number.isFinite(k)&&k>0&&(v.slow?k>=.98&&k<=1.65:k>=.58&&k<=1.02)?k:null;
+}
+export function parseTicket(text){
+  if(!/^Неправильный текст песни/m.test(text))return null;
+  const id=text.match(/^ID: ([^\r\n]+)/m)?.[1]?.trim();
+  const label=text.match(/^Трек: (.+)$/m)?.[1]||'';
+  const i=label.lastIndexOf(' — ');
+  return id&&i>0?{id,title:label.slice(0,i),artist:label.slice(i+3),duration:Number(text.match(/Длительность: (\d+)/)?.[1])||0}:null;
+}

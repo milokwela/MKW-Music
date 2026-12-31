@@ -377,6 +377,17 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == resource.data.n + 1;
     }
     // «Сообщить об ошибке» и «Оценить оптимизацию»: пишет любой вошедший (только от своего имени), читает и удаляет только создатель
+    // Public recording corrections contain metadata only. No report or listener identifiers.
+    match /lyricFixes/{track} {
+      allow get: if request.auth != null;
+      allow delete: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['title','artist','base','shift'])
+        && request.resource.data.title is string && request.resource.data.title.size() <= 200
+        && request.resource.data.artist is string && request.resource.data.artist.size() <= 200
+        && request.resource.data.base is number && request.resource.data.base >= 0 && request.resource.data.base <= 7200
+        && request.resource.data.shift is number && request.resource.data.shift >= -60 && request.resource.data.shift <= 60;
+    }
     match /reports/{rid} {
       allow read, delete: if isOwner();
       allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
@@ -465,3 +476,4 @@ service cloud.firestore {
     }
   }
 }
+

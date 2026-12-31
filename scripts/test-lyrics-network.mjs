@@ -30,3 +30,16 @@ test('iframe lead is bounded, pauses freeze, seek and rate supported',()=>{
  clock.reset(25);now+=10;assert.equal(clock.read(s),25);s.time=25;s.loading=false;assert.equal(clock.read(s),25);
  s.rate=2;now+=30;assert.ok(clock.read(s)>25);
 });
+
+import {originalVersion,versionFactor,parseTicket} from '../src/js/lyrics-match.js';
+test('speed tags preserve the original identity',()=>{
+ for(const [name,slow] of [['NO WAY (SLOWED)',true],['NO WAY - SPED UP',false],['NO WAY (Super Slowed + Reverb)',true],['NO WAY (Speed Up)',false]])assert.deepEqual(originalVersion(name),{title:'NO WAY',slow});
+ assert.equal(originalVersion('Winter (Remix)'),null);
+ assert.equal(versionFactor({slow:true},120,100),1.2);
+ assert.equal(versionFactor({slow:false},120,100),null);
+ assert.equal(versionFactor({slow:true},120,0),null);
+});
+test('legacy lyric tickets are recognized, regular bugs stay separate',()=>{
+ assert.equal(parseTicket('Обычная ошибка'),null);
+ assert.deepEqual(parseTicket('Неправильный текст песни — на модерацию\nТрек: Winter — Test\nID: yt_123\nДлительность: 125 с'),{title:'Winter',artist:'Test',id:'yt_123',duration:125});
+});

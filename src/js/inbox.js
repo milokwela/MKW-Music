@@ -2,6 +2,8 @@
 //   Ошибки — что прислали слушатели (текст, скриншоты, видео, телефон и версия);
 //   Оценки — оценки оптимизации 0–10, среднее и разброс;
 //   Статистика — анонимные данные о работе MKW на разных телефонах за 7 дней (telemetry.js).
+import { parseTicket } from './lyrics-match.js';
+import { editCorrection,saveDraft,readDraft,correction } from './lyrics-review.js';
 import { db, auth } from './firebase.js';
 import { doc, getDoc, getDocs, collection, query, where, orderBy, limit, getCountFromServer, writeBatch } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
@@ -154,7 +156,7 @@ function statsView(rows) {
       kpi(pct(bad, pr), 'замеров с рывками'),
       kpi(pct(hot, rows.length), 'дней с нагревом'),
       kpi(bootRows.length ? `${(bootRows.reduce((s, r) => s + r.boot, 0) / bootRows.length / 1000).toFixed(1)} с` : '—', 'запуск в среднем')),
-    h('div', { class: 'st-h', text: 'Уровень графики сейчас' }),
+    h('div', { class: 'st-h', text: 'Уровень графики · замеры за 7 дней' }),
     h('div', { class: 'st-bars' }, ...qAll.map((n, i) => h('div', { class: 'st-bar' }, h('span', { text: Q_NAMES[i] }), h('i', { style: `--w:${rows.length ? n / rows.length : 0}` }), h('b', { text: String(n) })))),
     h('div', { class: 'st-h', text: 'Телефоны (сверху — где больше рывков)' }),
     h('div', { class: 'st-table' },
@@ -172,21 +174,65 @@ function statsView(rows) {
 }
 
 function rateSummary(list) {
-  const rated = list.filter((r) => r.kind === 'rate' && r.ver === RATE_VER);
+  const rated = list.filter((r) => r.kind === 'rate' && Number.isInteger(r.score)&&r.score>=0&&r.score<=10);
   if (!rated.length) return h('p', { class: 'profile-note', text: `Оценок оптимизации ${RATE_VER} пока нет.` });
   const avg = rated.reduce((s, r) => s + r.score, 0) / rated.length;
   const dist = Array(11).fill(0); rated.forEach((r) => { dist[r.score] += 1; });
   const max = Math.max(...dist);
   return h('div', { class: 'rt-sum' },
-    h('div', { class: 'rt-avg' }, h('b', { text: avg.toFixed(1) }), h('span', { text: `из 10 · ${rated.length} ${rated.length % 10 === 1 && rated.length % 100 !== 11 ? 'оценка' : rated.length % 10 >= 2 && rated.length % 10 <= 4 && (rated.length % 100 < 12 || rated.length % 100 > 14) ? 'оценки' : 'оценок'}` })),
-    h('div', { class: 'rt-dist' }, ...dist.map((n, i) => h('div', { class: 'rt-col', title: RATE_TEXT[i] }, h('i', { style: `--h:${max ? n / max : 0};--k:${i / 10}` }), h('small', { text: String(i) })))));
+    h('small',{text:'Все версии · оценок 8–10: '+Math.round(rated.filter(r=>r.score>=8).length*100/rated.length)+'%'}),h('div', { class: 'rt-avg' }, h('b', { text: avg.toFixed(1) }), h('span', { text: `из 10 · ${rated.length} ${rated.length % 10 === 1 && rated.length % 100 !== 11 ? 'оценка' : rated.length % 10 >= 2 && rated.length % 10 <= 4 && (rated.length % 100 < 12 || rated.length % 100 > 14) ? 'оценки' : 'оценок'}` })),
+    h('div', { class: 'rt-dist' }, ...dist.map((n, i) => h('div', { class: 'rt-col', title: RATE_TEXT[i] }, h('i', { style: `--h:${max ? n / max : 0};--k:${i / 10}` }), h('small', { text: i+' ('+n+')' })))));
 }
 
 // ---------- окно ----------
 
-export async function openInbox() {
+function reviewCard(r, refresh){
+  const t=r.ticket;
+  const card=h('section',{class:'rp-card lyric-review'});
+  const status=h('b',{class:'review-state',text:r.decision||'Новая'});
+  const controls=h('div',{class:'review-actions'});
+  const action=(label,fn)=>h('button',{type:'button',class:'btn tonal small',text:label,onclick:async e=>{
+    const b=e.currentTarget;b.disabled=true;
+    try{await fn();}catch(err){toast('Не удалось сохранить. Проверьте подключение и права.');}finally{b.disabled=false;}
+  }});
+  async function mark(decision){
+    const b=writeBatch(db);
+    b.set(doc(db,'users',OWNER_UID,'lyricReviews',r.id),{decision,at:Date.now()});
+    b.update(doc(db,'reports',r.id),{read:decision!=='Новая'});
+    await b.commit();r.decision=decision;r.read=decision!=='Новая';refresh();window.dispatchEvent(new Event('mkw-inbox'));
+  }
+  const editor=h('div',{class:'review-form',hidden:true});
+  async function edit(){
+    if(!editor.hidden){editor.hidden=true;return;}
+    const f=await readDraft(t.id)||await correction(t.id)||t;
+    const field=(label,v,type='text')=>h('label',{},label,h('input',{type,class:'sheet-input',value:String(v),maxlength:'200',step:'any'}));
+    const title=field('Название оригинала',f.title),artist=field('Исполнитель',f.artist),
+      base=field('Длина оригинала в секундах · 0 без пересчёта',f.base??0,'number'),
+      shift=field('Сдвиг в секундах · плюс означает позже',f.shift??0,'number');
+    const note=h('small',{'aria-live':'polite'});
+    const value=el=>el.querySelector('input').value.trim();
+    const fields=()=>({title:value(title),artist:value(artist),base:Number(value(base)),shift:Number(value(shift))});
+    const save=async publish=>{
+      const v=fields();
+      if(!v.title||!v.artist||!Number.isFinite(v.base)||!Number.isFinite(v.shift)||v.base<0||v.base>7200||Math.abs(v.shift)>60){note.textContent='Проверьте поля. Допустимый сдвиг до 60 с.';return;}
+      await saveDraft(t.id,v);
+      window.dispatchEvent(new Event('mkw-lyric-fix'));
+      if(!publish){note.textContent='Черновик сохранён. Откройте трек под аккаунтом разработчика для проверки.';return;}
+      try{await editCorrection(t.id,v);}catch{note.textContent='Черновик сохранён. Публикация недоступна. Проверьте правила lyricFixes и подключение.';return;}
+      await mark('Исправлено');
+    };
+    editor.hidden=false;
+    editor.replaceChildren(title,artist,base,shift,note,action('Проверить у себя',()=>save(false)),action('Опубликовать для всех',()=>save(true)),action('Сбросить черновик',async()=>{await saveDraft(t.id,null);window.dispatchEvent(new Event('mkw-lyric-fix'));editor.hidden=true;}),action('Отменить публикацию',async()=>{await editCorrection(t.id,null);await saveDraft(t.id,null);window.dispatchEvent(new Event('mkw-lyric-fix'));await mark('Новая');}));
+  }
+  controls.append(action('Исправить',edit),action('Текст верный',()=>mark('Текст верный')),action('В работу',()=>mark('В работе')),action('Отменить заявку',()=>mark('Отменена')));
+  if(r.decision&&r.decision!=='Новая')controls.append(action('Открыть заново',()=>mark('Новая')));
+  card.append(h('div',{class:'rp-head'},status,h('small',{text:when(r.at)})),h('strong',{text:t.title}),h('small',{text:t.artist+' · '+(r.nick||'слушатель')}),h('details',{},h('summary',{text:'Данные заявки'}),h('p',{class:'rp-text',text:r.text})),controls,editor);
+  return card;
+}
+export async function openInbox(initial='bug') {
+
   if (!isOwnerMe()) return;
-  let tab = 'bug';
+  let tab = typeof initial==='string'?initial:'bug';let archive=false;
   let list = [];
   let stats = null;
   const body = h('div', { class: 'ib-body' }, h('p', { class: 'profile-note', text: 'Загрузка…' }));
@@ -194,11 +240,18 @@ export async function openInbox() {
   const paintTabs = () => {
     const nb = list.filter((r) => r.kind === 'bug' && !r.read).length, nr = list.filter((r) => r.kind === 'rate' && !r.read).length;
     const t = (id, name, n) => h('button', { type: 'button', class: `chip${tab === id ? ' active' : ''}`, onclick: () => { tab = id; paint(); } }, name, n ? h('span', { class: 'ib-n', text: String(n) }) : null);
-    tabs.replaceChildren(t('bug', 'Ошибки', nb), t('rate', 'Оценки', nr), t('stats', 'Статистика', 0));
+    tabs.replaceChildren(t('lyrics','Тексты',list.filter(r=>r.ticket&&!r.read).length),t('bug', 'Ошибки', nb), t('rate', 'Оценки', nr), t('stats', 'Статистика', 0));
   };
   const gone = (r) => { list = list.filter((x) => x.id !== r.id); paintTabs(); window.dispatchEvent(new Event('mkw-inbox')); };
   const paint = async () => {
     paintTabs();
+    if(tab==='lyrics'){
+      const done=r=>['Текст верный','Отменена','Исправлено'].includes(r.decision);
+      const rows=list.filter(r=>r.ticket&&done(r)===archive);
+      body.replaceChildren(h('button',{class:'chip',text:archive?'← К открытым заявкам':'Архив · '+list.filter(r=>r.ticket&&done(r)).length,onclick:()=>{archive=!archive;paint();}}),
+        ...(rows.length?rows.map(r=>reviewCard(r,paint)):[h('p',{class:'profile-note',text:archive?'Архив пуст':'Нет открытых заявок'})]));
+      return;
+    }
     if (tab === 'stats') {
       if (!stats) {
         body.replaceChildren(h('p', { class: 'profile-note', text: 'Считаю…' }));
@@ -221,14 +274,17 @@ export async function openInbox() {
       b.commit().then(() => { unread.forEach((r) => { r.read = true; }); paintTabs(); window.dispatchEvent(new Event('mkw-inbox')); }).catch(() => {});
     }
   };
-  openSheet('Сообщения', h('div', { class: 'ib-box' }, tabs, body));
+  openSheet('Центр разработчика', h('div', { class: 'ib-box frost-admin' }, tabs, body));
   try {
-    list = (await getDocs(query(collection(db, 'reports'), orderBy('at', 'desc'), limit(200)))).docs.map((s) => ({ id: s.id, ...s.data() }));
+    list = (await getDocs(query(collection(db, 'reports'), orderBy('at', 'desc'), limit(400)))).docs.map((s) => ({ id: s.id, ...s.data() }));
   } catch (e) {
     body.replaceChildren(h('p', { class: 'profile-note', text: `Не загрузилось: ${(e && e.code) || 'ошибка'}. Опубликуйте новые правила Firestore (я присылал текстом).` }));
     return;
   }
-  if (!list.some((r) => r.kind === 'bug') && list.some((r) => r.kind === 'rate')) tab = 'rate';
+  const decisions=new Map();
+  try{const d=await getDocs(collection(db,'users',OWNER_UID,'lyricReviews'));d.forEach(x=>decisions.set(x.id,x.data().decision));}catch{toast('Статусы заявок недоступны');}
+  for(const r of list){if(r.kind==='bug'&&(r.ticket=parseTicket(r.text||''))){r.kind='lyrics';r.decision=decisions.get(r.id)||'Новая';}}
+  if(initial==='bug'&&list.some(r=>r.ticket&&!r.read))tab='lyrics';
   paint();
 }
 
@@ -247,4 +303,5 @@ export function initInbox() {
   window.addEventListener('hashchange', go);
   go();
 }
+
 

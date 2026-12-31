@@ -1,8 +1,9 @@
 // Новогоднее приветствие, опрос источника знакомства и закрытая панель посещений.
 // Список посещений и ответы доступны только владельцу проекта.
+import { seenOnline,realSeen } from './clock.js';
 import { db, auth } from './firebase.js';
 import {
-  doc, getDoc, setDoc, addDoc, collection, getDocs, query, orderBy, limit
+  doc, getDoc, setDoc, runTransaction, addDoc, collection, getDocs, query, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, openSheet, closeSheet, toast, isSheetOpen } from './ui.js';
 
@@ -17,37 +18,49 @@ const LABELS = {
 };
 
 const currentUid = () => auth.currentUser && auth.currentUser.uid || '';
-const dayKey = (time = Date.now()) => new Date(time).toISOString().slice(0, 10);
+const dayKey = (time = Date.now()) => new Date(time+7*3600000).toISOString().slice(0, 10);
 const dateKeyOffset = (offset) => dayKey(Date.now() - offset * DAY);
 const dateLabel = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('ru-RU', {
   weekday: 'long', day: 'numeric', month: 'long',
 });
 const timeLabel = (time) => Number(time)
-  ? new Date(Number(time)).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  ? new Date(Number(time)).toLocaleTimeString('ru-RU', { timeZone:'Asia/Krasnoyarsk', hour: '2-digit', minute: '2-digit' })
   : 'время неизвестно';
 
-async function recordVisit(user) {
-  const uid = currentUid();
-  if (!uid || !user || user.uid !== uid) return;
-  const now = Date.now();
-  const today = dayKey(now);
-  const from = dateKeyOffset(6);
-  const ref = doc(db, 'activity', uid);
-  const snap = await getDoc(ref);
-  const oldDays = snap.exists() && snap.data().days && typeof snap.data().days === 'object'
-    ? snap.data().days : {};
-  const days = Object.fromEntries(Object.entries(oldDays).filter(([key, value]) =>
-    key >= from && key <= today && Number.isFinite(Number(value))));
-  days[today] = now;
-  await setDoc(ref, {
-    uid,
-    nick: String(user.nick || 'слушатель').slice(0, 32),
-    lastSeen: now,
-    days,
-    updatedAt: now,
-  }, { merge: true });
+let session=null;
+const visitAt=v=>Number(v?.at??v)||0;
+function tickVisit(){
+  const s=session;if(!s||s.uid!==currentUid())return;
+  const now=Date.now(),delta=Math.min(30,Math.max(0,(now-s.last)/1000));
+  if(s.visible)s.seconds+=delta;
+  s.last=now;s.visible=!document.hidden&&window.__mkwFg!==false;
+  if(!s.visible&&s.seconds===0)return;
+  if((s.seconds>=180||(!s.visible&&s.seconds>=10))&&now-(s.attempt||0)>30000)flushVisit(s);
 }
-
+async function flushVisit(s,force=false){
+  if(s.busy||s.uid!==currentUid()||(!force&&s.seconds<1))return;
+  s.busy=true;s.attempt=Date.now();
+  const now=Date.now(),today=dayKey(now),elapsed=Math.floor(s.seconds);
+  const ref=doc(db,'activity',s.uid);
+  try{
+    await runTransaction(db,async tx=>{
+      const old=(await tx.get(ref)).data()?.days||{};
+      const days=Object.fromEntries(Object.entries(old).filter(([k])=>k>=dateKeyOffset(6)&&k<=today));
+      days[today]={at:now,active:Math.min(86400,(Number(old[today]?.active)||0)+elapsed)};
+      tx.set(ref,{uid:s.uid,nick:s.nick,lastSeen:now,days,updatedAt:now});
+    });
+    s.seconds-=elapsed;
+  }catch(e){console.warn('visit',e);}finally{s.busy=false;}
+}
+async function recordVisit(user){
+  if(!currentUid()||user?.uid!==currentUid())return;
+  session={uid:user.uid,nick:String(user.nick||'слушатель').slice(0,32),seconds:0,last:Date.now(),visible:!document.hidden&&window.__mkwFg!==false};
+  await flushVisit(session,true);
+}
+setInterval(tickVisit,15000);
+document.addEventListener('visibilitychange',tickVisit);
+window.addEventListener('mkw-fg',tickVisit);
+const durationLabel=n=>n>=3600?Math.floor(n/3600)+' ч '+Math.floor(n%3600/60)+' мин':n>=60?Math.floor(n/60)+' мин':Math.floor(n)+' с';
 async function sendSurveyToDeveloper(user, answer) {
   const uid = currentUid();
   if (!uid || uid !== user.uid) throw new Error('Сессия пользователя изменилась');
@@ -238,20 +251,28 @@ function profileButton(uid, nick, time, suffix = '') {
 export async function openDevPanel() {
   if (currentUid() !== OWNER_UID) return;
   let tab = 'today';
-  let activities = [];
+  let activities = [];let leaders=new Map();
   let surveys = [];
   const top = h('div', { class: 'od-topline' },
-    h('small', { text: 'Данные аккаунтов · обновляются при входе' }),
+    h('small', { text: 'Дни по Красноярску · время на экране ≈' }),
     h('button', { class: 'od-reload', type: 'button', onclick: load }, '↻ Обновить'));
   const body = h('div');
   const tabs = h('div', { class: 'od-tabs' });
-  const panel = h('div', { class: 'od-panel' }, top, tabs, body);
+  const panel = h('div', { class: 'od-panel frost-admin' }, top, tabs, body);
   openSheet('Посещения и опросы', panel);
 
   function dayRows(key) {
-    return activities.map((a) => ({ ...a, visitAt: Number((a.days || {})[key]) || 0 }))
+    return activities.map((a) => ({ ...a, visitAt: visitAt(a.days?.[key]),active:a.days?.[key]?.active }))
       .filter((a) => a.visitAt > 0)
       .sort((a, b) => b.visitAt - a.visitAt);
+  }
+  function visitor(r){
+    const l=leaders.get(r.uid);
+    const stamp=Math.max(realSeen(l?.seen),r.lastSeen||0);
+    const last=seenOnline(l?.seen)?'В сети':'Был(а) '+new Date(stamp).toLocaleString('ru-RU',{timeZone:'Asia/Krasnoyarsk',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const active=r.active!=null?'На экране за день ≈ '+durationLabel(r.active):'Время за день не записано';
+    const totals=l?'Всего слушал(а) '+durationLabel(l.sec||0)+' · запусков '+(l.plays||0):'';
+    return profileButton(r.uid,r.nick,r.visitAt,[last,active,totals].filter(Boolean).join('\n'));
   }
   function answerRows() {
     return surveys.filter((s) => s.survey && LABELS[s.survey.choice])
@@ -280,7 +301,7 @@ export async function openDevPanel() {
       const rows = dayRows(key);
       body.appendChild(h('div', { class: 'od-day' },
         h('div', { class: 'od-day-head' }, h('span', { text: tab === 'today' ? 'Сегодня' : 'Вчера' }), h('small', { text: `${rows.length} посещений` })),
-        rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => profileButton(r.uid, r.nick, r.visitAt, tab === 'today' ? 'Заходил сегодня' : 'Заходил вчера')))
+        rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => visitor(r)))
           : h('div', { class: 'od-empty', text: 'За этот день посещений пока нет' })));
     } else if (tab === 'week') {
       const sections = weekKeys.map((key, index) => {
@@ -289,7 +310,7 @@ export async function openDevPanel() {
           h('div', { class: 'od-day-head' },
             h('span', { text: index === 0 ? 'Сегодня' : index === 1 ? 'Вчера' : dateLabel(key) }),
             h('small', { text: String(rows.length) })),
-          rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => profileButton(r.uid, r.nick, r.visitAt, 'Посещение за день')))
+          rows.length ? h('div', { class: 'od-list' }, ...rows.map((r) => visitor(r)))
             : h('div', { class: 'od-empty', text: 'Посещений нет' }));
       });
       body.replaceChildren(...sections);
@@ -298,7 +319,7 @@ export async function openDevPanel() {
       const summary = h('div', { class: 'od-list' },
         ...Object.entries(LABELS).map(([k, label]) => h('div', { class: 'od-entry' },
           h('span', { class: 'od-answer' }, h('b', { text: label })),
-          h('span', { class: 'od-time', text: String(counts[k]) }))));
+          h('span', { class: 'od-time', text: counts[k]+' · '+Math.round(counts[k]*100/Math.max(1,answers.length))+'%' }))));
       const rows = answers.map((a) => h('div', { class: 'od-entry' },
         h('button', {
           type: 'button',
@@ -328,10 +349,12 @@ export async function openDevPanel() {
     top.querySelector('button').disabled = true;
     body.replaceChildren(h('div', { class: 'od-empty', text: 'Обновляем данные…' }));
     try {
-      const [a, s] = await Promise.all([
+      const [l, a, s] = await Promise.all([
+        getDocs(query(collection(db,'leaders'),limit(600))).catch(()=>null),
         getDocs(query(collection(db, 'activity'), orderBy('lastSeen', 'desc'), limit(600))),
         getDocs(query(collection(db, 'onboarding'), orderBy('updatedAt', 'desc'), limit(600))),
       ]);
+      leaders=new Map((l?.docs||[]).map(d=>[d.id,d.data()]));
       activities = a.docs.map((d) => ({ uid: d.id, ...d.data() }));
       surveys = s.docs.map((d) => ({ uid: d.id, ...d.data() }));
       paint();
@@ -344,3 +367,4 @@ export async function openDevPanel() {
   }
   await load();
 }
+

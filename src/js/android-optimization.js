@@ -66,7 +66,7 @@ export function openAndroidOptimization() {
     onclick: () => { setQualityMode(id); closeSheet(); openAndroidOptimization(); toast(id === 'auto' ? 'MKW Android сам подбирает графику' : 'Режим: ' + title); },
   }, h('b', { text: title }), h('small', { text: desc }))));
   const actions = h('div', { class: 'mao-actions' },
-    h('button', { type: 'button', class: 'btn block', onclick: () => { closeSheet(); openRate(); } }, mi('star'), ' Оценить MKW Android 2.2'),
+    h('button', { type: 'button', class: 'btn block', onclick: () => { closeSheet(); openRate(); } }, mi('star'), ' Оценить MKW Android 2.3'),
     h('button', { type: 'button', class: 'btn tonal block', onclick: () => { closeSheet(); import('./diag.js').then((m) => m.openDiag()); } }, mi('activity'), ' Запустить проверку устройства'));
   const box = h('div', { class: 'mao' }, status, netCard, saver, deviceCard,
     h('div', { class: 'mao-section' }, h('div', { class: 'mao-title', text: 'Плавность и переходы' }), modeGrid),
@@ -74,3 +74,4 @@ export function openAndroidOptimization() {
     actions);
   openSheet('MKW Android', box);
 }
+

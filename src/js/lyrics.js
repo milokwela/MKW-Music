@@ -4,8 +4,9 @@ import { $, h, toast } from './ui.js';
 import * as player from './player.js';
 import { inBg } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
-import { parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
-import { lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
+import { correction,readDraft } from "./lyrics-review.js";
+import { estimateWordTimes, scaleTimedLyrics, parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
+import { originalVersion, versionFactor, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
 import { reportIncorrectLyrics } from './feedback.js';
 
 const API = 'https://lrclib.net/api';
@@ -17,9 +18,10 @@ let open = false, lines = [], rawPlain = '', source = '', active = -2, token = 0
 let lastTrackId='', shownFor = '', loadingFor = '', shownDuration=0;
 let followPending=false;
 let renderedNodes = [], wordNodes = [], lastProgress = new WeakMap(), reportBusy = false;
-const rejected = new Set();
+const sent = new Set();
+let originalLines=[], adapted=false;
 const keyFor = (t, d) => t ? [t.id,t.title,t.artist,Math.round((Number(d)||0)/3)].join('|') : '';
-let mode = (() => { try { return localStorage.getItem(MKEY) === 'static' ? 'static' : 'sync'; } catch { return 'sync'; } })();
+let mode = (() => { try { const m=localStorage.getItem(MKEY);return ['static','beta'].includes(m)?m:'sync'; } catch { return 'sync'; } })();
 
 const clean = lyricTitle;
 const firstArtist = (s) => String(s || '').split(/,|&|\+| feat\.? | ft\.? | x | и | with /i)[0].trim();
@@ -84,12 +86,41 @@ async function viaWorker(track, dur) {
 const inflight = new Map();
 function load(track, dur) {
   const key = keyFor(track,dur);
-  if (rejected.has(track.id)) return Promise.resolve(null);
-  if (cache.has(key)) return Promise.resolve(cache.get(key));
+
+  if (cache.has(key)&&Date.now()-cache.get(key).cachedAt<300000) return Promise.resolve(cache.get(key));
   if (inflight.has(key)) return inflight.get(key);
-  const p = loadNow(track, dur).finally(() => inflight.delete(key));
+  const p = resolveLyrics(track,dur).catch(()=>null).finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
+}
+async function resolveLyrics(track,dur){
+  const override=Promise.race([readDraft(track.id).catch(()=>null).then(v=>v||correction(track.id)),new Promise(r=>setTimeout(()=>r(null),2500))]);
+  const exact=loadNow(track,dur).catch(()=>null);
+  const fix=await override;
+  let data=null;
+  if(fix?.title&&fix.artist){
+    const chosen=await loadNow({title:fix.title,artist:fix.artist},fix.base||0);
+    if(chosen){
+      const factor=fix.base&&dur?dur/fix.base:1;
+      const shift=Number(fix.shift)||0;
+      const synced=scaleTimedLyrics(chosen.synced||[],factor).map(l=>({...l,t:Math.max(0,l.t+shift),words:l.words?.map(w=>({...w,t:Math.max(0,w.t+shift)}))}));
+      data={...chosen,synced,dur,src:'Привязка MKW',adapted:factor!==1};
+    }
+  }
+  if(!data)data=await exact;
+  const v=originalVersion(track.title);
+  if(!data?.synced?.length&&v&&dur>0&&!data?.instrumental){
+    const original=await lrclibSearch({...track,title:v.title},0);
+    if(original){
+      const k=versionFactor(v,dur,Number(original.duration));
+      if(k&&original.syncedLyrics){
+        const synced=scaleTimedLyrics(parseLrc(original.syncedLyrics),k);
+        if(synced.length)data={synced,plain:original.plainLyrics||'',src:'Оригинал · время пересчитано',adapted:true,dur};
+      }else if(!data&&original.plainLyrics)data={plain:original.plainLyrics,src:'Оригинал'};
+    }
+  }
+  if(data){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
+  return data;
 }
 async function loadNow(track, dur) {
   const key = keyFor(track,dur);
@@ -104,7 +135,7 @@ async function loadNow(track, dur) {
   // Если LRCLIB уже вернул строки, даём Worker короткое окно на более точные word-level метки.
   // Если синхронных строк нет — ждём Worker полностью, как и раньше.
   const worker = res && res.syncedLyrics
-    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 5000))])
+    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 1300))])
     : await wP;
   let w=worker&&lyricMatch(worker,track,dur)>=0?worker:null;
   // Older deployed Worker responses omit recording identity. Independently corroborate
@@ -137,9 +168,9 @@ async function loadNow(track, dur) {
   }
   if (!val) val = plainFallback;
   if (!val && isInstrumental(track)) val = { instrumental: true };
-  if (val && val.synced && !val.synced.some((line) => line.text.trim())) val = null;
-  if (val && !rejected.has(track.id)) cache.set(key, val);
-  if(cache.size>80)cache.delete(cache.keys().next().value);
+  if (val && val.synced && !val.synced.some((line) => line.text.trim())) val = plainFallback;
+
+
   return val;
 }
 
@@ -147,7 +178,7 @@ const box = () => $('#fp-lyrics .ly-scroll');
 const tools = () => $('#fp-lyrics .ly-tools');
 
 function message(txt) {
-  lines = []; rawPlain = ''; active = -2; renderedNodes=[]; wordNodes=[];
+  originalLines=[]; lines = []; rawPlain = ''; active = -2; renderedNodes=[]; wordNodes=[];
   box().replaceChildren(h('div', { class: 'ly-msg', text: txt }));
   tools().hidden = true;
 }
@@ -175,6 +206,12 @@ function paintTools() {
 }
 
 function renderBody() {
+  lines=mode==='beta'?estimateWordTimes(originalLines,player.st.duration,.66):originalLines;
+  const approximate=adapted||lines.some(l=>l.wordTiming==='estimated');
+  for(const b of tools().querySelectorAll('[data-m]'))b.hidden=!lines.length&&b.dataset.m!=='static';
+  tools().querySelector('[data-m="beta"]').textContent='Караоке β';
+  tools().querySelector('[data-m="sync"]').textContent=adapted?'Строки ≈':'Строки';
+  tools().querySelector('[data-m="beta"]').title=approximate?'Время слов приблизительное':'По меткам слов';
   const sc = box(); active = -2; renderedNodes=[]; wordNodes=[]; lastProgress=new WeakMap();
   const preview = player.st.mode === 'preview' && !player.st.full;
   if (mode === 'static' || !lines.length || preview) {
@@ -187,7 +224,7 @@ function renderBody() {
   } else {
     $('#fp-lyrics').classList.remove('ly-static');
     sc.replaceChildren(...lines.map((l, i) => {
-      const timed=Array.isArray(l.words)&&l.words.length;
+      const timed=mode==='beta'&&Array.isArray(l.words)&&l.words.length;
       const children=[];
       if(timed) l.words.forEach((word,wi)=>{
         children.push(makeWordElement(word));
@@ -199,15 +236,16 @@ function renderBody() {
       return node;
     }));
     if (!lines.some(l=>l.words?.length)) sc.appendChild(h('div',{class:'ly-msg small',text:'Синхронизация по строкам'}));
+    if (approximate&&mode==='beta') sc.appendChild(h('div',{class:'ly-src',text:'Время подсветки приблизительное'}));
     if (source) sc.appendChild(h('div', { class: 'ly-src', text: `Текст: ${source}` }));
   }
   paintTools();
   paintReport();
-  $('#fp-lyrics').classList.toggle('ly-synced', mode === 'sync' && lines.length > 0 && !preview);
+  $('#fp-lyrics').classList.toggle('ly-synced', mode !== 'static' && lines.length > 0 && !preview);
 }
 
 function render(data) {
-  if (!data) { message(rejected.has(player.queue.current?.id)?'Текст скрыт: сообщение отправлено на проверку.':'Точный текст для этой версии пока не найден'); return; }
+  if (!data) { message('Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';refresh();}})); return; }
   if (data.instrumental) { message('Похоже, это инструментал: слов нет ♪'); return; }
   lines = data.synced || []; rawPlain = data.plain || ''; source = data.src || '';
   // If actual duration differs, don't stretch timestamps blindly; display text only.
@@ -215,7 +253,7 @@ function render(data) {
   if (data.dur && D && Math.abs(D-data.dur)>Math.max(3,D*.025)) {
     rawPlain=rawPlain||lines.map(l=>l.text).join('\n');lines=[];
   }
-  renderBody();
+  originalLines=lines;adapted=!!data.adapted;renderBody();
 }
 async function refresh() {
   const t=player.queue.current;
@@ -232,17 +270,22 @@ async function refresh() {
 }
 function paintReport(){
   const b=$('#fp-lyrics .ly-report');
-  if(b){b.disabled=reportBusy||rejected.has(player.queue.current?.id);b.textContent=reportBusy?'Отправляем…':rejected.has(player.queue.current?.id)?'Отправлено':'Не тот текст?';}
+  if(b){b.disabled=reportBusy||sent.has(player.queue.current?.id);b.textContent=reportBusy?'Отправляем…':sent.has(player.queue.current?.id)?'Отправлено':'Не тот текст?';}
 }
 async function reportWrong(){
   const track=player.queue.current;
-  if(!track||reportBusy||rejected.has(track.id))return;
+  if(!track||reportBusy||sent.has(track.id))return;
+  const button=$('#fp-lyrics .ly-report');
+  if(button.dataset.confirm!==track.id){
+    button.dataset.confirm=track.id;button.textContent='Отправить?';
+    setTimeout(()=>{if(button.dataset.confirm===track.id){delete button.dataset.confirm;paintReport();}},4000);
+    return;
+  }
+  delete button.dataset.confirm;
   reportBusy=true;paintReport();
   try{
     await reportIncorrectLyrics(track,source,player.st.duration,player.getLyricsTime());
-    rejected.add(track.id);
-    for(const key of cache.keys())if(key.startsWith(track.id+'|'))cache.delete(key);
-    if(player.queue.current?.id===track.id){++token;loadingFor='';message('Текст скрыт: отправлено на модерацию');}
+    sent.add(track.id);
     toast('Спасибо! Текст отправлен на проверку');
   }catch(e){toast(e?.userText||'Не удалось отправить. Попробуйте позже');}
   finally{reportBusy=false;paintReport();}
@@ -253,7 +296,7 @@ function setLine(i){
   });
 }
 function paintWords(i,t){
-  if(i<0)return;
+  if(i<0||mode!=='beta')return;
   const words=lines[i]?.words||[], nodes=wordNodes[i]||[];
   // Only the current line is touched. Update each word only when the progress changed.
   for(let k=0;k<words.length;k++){
@@ -264,7 +307,7 @@ function paintWords(i,t){
 function frame(){
   raf=0;
   if(!open||inBg())return;
-  const synced=lines.length&&mode==='sync'&&$('#fp-lyrics').classList.contains('ly-synced');
+  const synced=lines.length&&mode!=='static'&&$('#fp-lyrics').classList.contains('ly-synced');
   if(synced && !$('#full-player').classList.contains('dragging')){
     const t=player.getLyricsTime(), sc=box();
     const i=activeWordIndex(lines,t);
@@ -289,6 +332,7 @@ function setOpen(v) {
   $('#fp-lyrics').hidden = !v;
   $('#fp-lyrics-btn').classList.toggle('on', v);
   if (v) {
+    if(shownFor&&Date.now()-(cache.get(shownFor)?.cachedAt||0)>300000)shownFor='';
     const t = player.queue.current;
     const art = t && safeUrl(t.artwork) ? `url("${safeUrl(t.artwork)}")` : 'none';
     if ($('#fp-lyrics').style.getPropertyValue('--ly-art') !== art) $('#fp-lyrics').style.setProperty('--ly-art', art);
@@ -306,9 +350,11 @@ export function initLyrics() {
   const root = $('#fp-lyrics');
   const tl = h('div', { class: 'ly-tools', hidden: '' },
     h('button', { type: 'button', 'data-m': 'sync', onclick: () => setMode('sync') }, 'Синхронно'),
+    h('button',{type:'button','data-m':'beta',onclick:()=>setMode('beta')},'Караоке β'),
     h('button', { type: 'button', 'data-m': 'static', onclick: () => setMode('static') }, 'Текстом'),
     h('button',{type:'button',class:'ly-report',onclick:reportWrong,text:'Не тот текст?','aria-label':'Сообщить, что текст песни неправильный'}));
   root.prepend(tl);
+  window.addEventListener('mkw-lyric-fix',()=>{cache.clear();shownFor='';loadingFor='';++token;if(open)refresh();});
   const sc = box();
   for (const ev of ['wheel', 'touchmove', 'pointerdown']) sc.addEventListener(ev, () => { userScrollUntil = Date.now() + 3500; }, { passive: true });
   window.addEventListener('mkw-vis', () => { if (open && !raf) raf = requestAnimationFrame(frame); });
@@ -317,7 +363,7 @@ export function initLyrics() {
     const t=player.queue.current;
     if(ev==='track'){
       clearTimeout(preT);
-      if(t?.id!==lastTrackId){lastTrackId=t?.id||'';shownFor='';loadingFor='';++token;if(open)message('Текст появится после запуска песни…');}
+      if(t?.id!==lastTrackId){delete tl.querySelector('.ly-report').dataset.confirm;lastTrackId=t?.id||'';shownFor='';loadingFor='';++token;if(open)message('Текст появится после запуска песни…');}
       if(t&&open){
         const art=safeUrl(t.artwork)?`url("${safeUrl(t.artwork)}")`:'none';
         root.style.setProperty('--ly-art',art);

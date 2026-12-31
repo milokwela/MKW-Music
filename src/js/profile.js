@@ -1238,7 +1238,10 @@ export function buildProfile(nick) {
         row('Выйти', '', h('span', { class: 'chev' }, icon('logout')), () => logOut())),
       isOwnerMe() ? group('Разработчик',
         row('Посещения и опросы', 'Профили посетителей по дням и ответы на опрос', chev(), openDevPanel, 'signal'),
-        row('Сообщения', 'Ошибки, оценки и статистика от слушателей', h('span', { class: 'ib-right' }, refs.inboxN = h('span', { class: 'ib-n', hidden: '' }), chev()), openInbox, 'chat')) : null),
+        row('Проверка текстов', 'Заявки, исправления и архив', chev(), ()=>openInbox('lyrics'), 'chat'),
+        row('Оценки слушателей', 'Средняя оценка и отзывы', chev(), ()=>openInbox('rate'), 'signal'),
+        row('Статистика устройств', 'Запуск, плавность и нагрев за 7 дней', chev(), ()=>openInbox('stats'), 'signal'),
+        row('Сообщения', 'Ошибки и заявки слушателей', h('span', { class: 'ib-right' }, refs.inboxN = h('span', { class: 'ib-n', hidden: '' }), chev()), openInbox, 'chat')) : null),
     h('div', { class: 'ppane', 'data-pane': 'about', hidden: '' },
       // Windows показывает только свой EXE-журнал; мобильные APK и общие веб-версии сюда не подмешиваются.
       window.mkwDesktop?.isDesktop ? h('div', { class: 'about-card' },
