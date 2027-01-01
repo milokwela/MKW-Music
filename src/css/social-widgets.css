@@ -81,3 +81,5 @@
 #full-player.settling *,#full-player.settling *::before,#full-player.settling *::after{animation-play-state:paused!important;}
 #fp-scrim.live,html:has(#full-player.settling) #fp-scrim{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 #full-player.dragging{will-change:transform;transition:none!important;}
+
+.cl-loading{padding:24px;text-align:center;color:var(--on-surface-var);font-size:13px;border-radius:22px;background:var(--surface);}

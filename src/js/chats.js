@@ -3,7 +3,7 @@
 import { $, h, toast, openSheet, closeSheet, setKids } from './ui.js';
 import { pinnedChats, isPinned, togglePin, isMuted, setMute, muteLabel } from './chatprefs.js';
 import { mi } from './icons2.js';
-import { chatList, isUnread, isSurveyPreview, isSurveyOnly, onChats, openChat, otherOf, clearedAt, blockedByMe, openCid, openGroup, groupAvatar, createGroupSheet, chatId, setBlocked } from './chat.js';
+import { chatList, isUnread, isSurveyPreview, isSurveyOnly, surveyOnlyKnown, onChats, openChat, otherOf, clearedAt, blockedByMe, openCid, openGroup, groupAvatar, createGroupSheet, chatId, setBlocked } from './chat.js';
 import { me, friendIds, friendCards, loadFriends, friendsLoaded, onFriends, requestIds } from './friends.js';
 import { avSrc } from './avatar.js';
 import { nickMarks } from './dev.js';
@@ -12,7 +12,7 @@ import { pickAndCall, startCall } from './call.js';
 import { streakAny, fireIcon } from './streak.js';
 import { setNotify } from './notify.js';
 
-let watching = false, filter = '', busy = false, again = false, showSurveys = false;
+let watching = false, filter = '', busy = false, again = false, showSurveys = false, checkingSurveys = false;
 
 function when(t) {
   const d = new Date(Number(t) || 0), n = new Date();
@@ -140,16 +140,22 @@ export async function renderChats() {
     if (!root.firstChild) {
       const inp = h('input', { class: 'sheet-input cl-search', type: 'search', placeholder: 'Найти друга', autocomplete: 'off' });
       inp.addEventListener('input', () => { filter = inp.value.trim().toLowerCase(); renderChats(); });
-      root.replaceChildren(h('div', { class: 'cl-head' }, h('h1', { class: 'view-title', text: 'Чаты' }), h('button', { type: 'button', class: 'cl-callbtn cl-grpbtn', title: 'Новая группа', onclick: () => createGroupSheet() }, mi('group'), h('span', { text: 'Группа' })), h('button', { type: 'button', class: 'cl-callbtn', onclick: pickAndCall }, mi('phone'), h('span', { text: 'Звонок' }))), inp, h('div', { class: 'cl-req' }), h('div', { class: 'cl-list' }));
+      root.replaceChildren(h('div', { class: 'cl-head' }, h('h1', { class: 'view-title', text: 'Чаты' }), h('button', { type: 'button', class: 'cl-callbtn cl-grpbtn', title: 'Новая группа', onclick: () => createGroupSheet() }, mi('group'), h('span', { text: 'Группа' })), h('button', { type: 'button', class: 'cl-callbtn', onclick: pickAndCall }, mi('phone'), h('span', { text: 'Звонок' }))), inp, h('div', { class: 'cl-req' }), h('div', { class: 'cl-list' },h('div',{class:'cl-loading',role:'status',text:'Загружаем чаты…'})));
     }
     if (!friendsLoaded()) await loadFriends();
     const ids = friendIds();
     const allChats = chatList();
     // Проверяем только потенциальные автоанкеты, не трогаем настоящие диалоги.
     const candidates = allChats.filter(c => isSurveyPreview(c) && !isPinned(c.id));
-    const surveyIds = new Set();
-    for (let i=0; i<candidates.length; i+=8) {
-      await Promise.all(candidates.slice(i,i+8).map(async c=>{if(await isSurveyOnly(c))surveyIds.add(c.id);}));
+    const surveyIds=new Set(candidates.filter(c=>surveyOnlyKnown(c)===true).map(c=>c.id));
+    const pending=candidates.filter(c=>surveyOnlyKnown(c)===undefined);
+    // Do not block the first paint or chat search on checking historical survey-only threads.
+    if(pending.length&&!checkingSurveys){
+      checkingSurveys=true;const owner=me();
+      (async()=>{try{
+        for(let i=0;i<pending.length&&me()===owner;i+=8)
+          await Promise.all(pending.slice(i,i+8).map(isSurveyOnly));
+      }finally{checkingSurveys=false;if(me()===owner&&!root.hidden)renderChats();}})();
     }
     const chats = allChats.filter(c => !surveyIds.has(c.id) || showSurveys || filter);
     const dms = chats.filter((c) => !c.group);

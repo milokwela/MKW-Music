@@ -4,7 +4,7 @@ import { activityDay as dayKey, periodKeys, periodTotals, mergeActivity, addInte
 import { seenOnline,realSeen } from './clock.js';
 import { db, auth } from './firebase.js';
 import {
-  doc, getDoc, setDoc, runTransaction, collection, getDocs, query, orderBy, limit
+  doc, getDoc, setDoc, runTransaction, collection, getDocs, query, where, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, openSheet, closeSheet, toast, isSheetOpen } from './ui.js';
 
@@ -207,7 +207,8 @@ export async function showSurveySummary(user) {
     const key = 'mkw.survey.seen.v1.' + OWNER_UID;
     let since = Date.now() - DAY;
     try { const saved = Number(localStorage.getItem(key)); if (saved > 0) since = saved; } catch {}
-    const snap = await getDocs(query(collection(db, 'onboarding'), orderBy('survey.at','desc'), limit(600)));
+    const cutoff=Date.now();
+    const snap = await getDocs(query(collection(db, 'onboarding'), where('survey.at','>',since), where('survey.at','<=',cutoff), orderBy('survey.at','desc'), limit(600)));
     if (currentUid() !== OWNER_UID || snap.metadata.fromCache) return;
     const now=Date.now();
     const fresh = snap.docs.map(d => Number(d.data().survey?.at) || 0).filter(at => at > since && at <= now);

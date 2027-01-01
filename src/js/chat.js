@@ -64,19 +64,21 @@ export const chatList = () => chats;
 // Автоматическая анкета старых версий не считается личным непрочитанным сообщением.
 export const isSurveyPreview = (c) => Boolean(me() === OWNER && c && !c.group && c.last?.from !== OWNER && isReferralSurveyText(c.last?.text));
 const surveyChecked = new Map();
+const surveyKey=c=>c.id+':'+c.at;
+export const surveyOnlyKnown=c=>isSurveyPreview(c)?surveyChecked.get(surveyKey(c)):false;
 export async function isSurveyOnly(c) {
   if (!isSurveyPreview(c)) return false;
-  const key = c.id + ':' + c.at;
+  const key = surveyKey(c);
   if (surveyChecked.has(key)) return surveyChecked.get(key);
   // Скрывать только диалоги с единственным автоматическим ответом.
   try {
     const snap = await getDocs(query(collection(db,'chats',c.id,'msgs'),orderBy('at','desc'),limit(2)));
-    if (snap.metadata.fromCache) return false;
+    if (snap.metadata.fromCache) {surveyChecked.set(key,false);return false;}
     const only = snap.size === 1 && snap.docs[0].data().from === c.last.from && snap.docs[0].data().text === c.last.text;
     if (surveyChecked.size >= 300) surveyChecked.clear();
     surveyChecked.set(key, only);
     return only;
-  } catch { return false; }
+  } catch { surveyChecked.set(key,false);return false; }
 }
 export const isUnread = (c) => c && c.last && !isSurveyPreview(c) && c.last.from !== me() && (Number(c.at) || 0) > (Number(c.read && c.read[me()]) || 0) && !(Number((c.read || {})[`b_${me()}`]) > 0);
 export const unreadCount = () => chats.filter(isUnread).length;
