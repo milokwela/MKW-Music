@@ -17,7 +17,7 @@ import { searchTracks } from './catalog.js';
 import { peekYouTubeId, prefetchYouTubeIds } from './youtube.js';
 import * as player from './player.js';
 import * as store from './store.js';
-import { $, h, toast } from './ui.js';
+import { $, h, toast, isSheetOpen } from './ui.js';
 import { shuffled } from './utils.js';
 import { norm, isArtistBlocked, blockedArtists, dislikedTracks, dislikeTrack, splitArtists } from './taste.js';
 import { communityTaste, communityTracks } from './leaders.js';
@@ -643,7 +643,15 @@ export function initWave() {
     startWave();
   });
   const d = $('#fp-dislike');
-  if (d) d.addEventListener('click', dislike);
+  let confirmId='',confirmUntil=0;
+  if (d) d.addEventListener('click',()=>{
+    if(isSheetOpen()||document.activeElement?.closest?.('input,textarea'))return;
+    const t=player.queue.current;if(!t)return;
+    if(!t.wave&&(confirmId!==t.id||Date.now()>confirmUntil)){
+      confirmId=t.id;confirmUntil=Date.now()+3500;toast('Нажмите ещё раз, чтобы скрыть и пропустить трек');return;
+    }
+    confirmId='';dislike();
+  });
   paintMoods();
   store.onStore((what) => {
     if (what !== 'likes' || !active) return;

@@ -41,6 +41,7 @@ export function mapItunes(r) {
     duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
     genre: r.primaryGenreName || '',
     year: String(r.releaseDate || '').slice(0, 4),
+    releaseDate: String(r.releaseDate || '').slice(0,10),
   };
 }
 
@@ -197,7 +198,8 @@ export function mapDeezer(r) {
     previewUrl: r.preview || '',
     duration: Number(r.duration) || 0,
     genre: '',
-    year: '',
+    year: String(r.release_date||'').slice(0,4),
+    releaseDate: String(r.release_date||'').slice(0,10),
     ...(r.rank ? { pop: Math.round(Number(r.rank) / 1000) } : {}),
   };
 }
@@ -246,4 +248,31 @@ async function searchDeezer(q, signal) {
     controller.abort();
     if (signal) signal.removeEventListener('abort', abort);
   }
+}
+
+
+const detailCache=new Map();
+// Metadata only. Look up the exact catalog ID; a similar song or video date
+// is not a release date for this recording.
+export async function trackDetails(track){
+  const key=String(track.id||'');
+  if(track.releaseDate)return track;
+  const cached=detailCache.get(key);
+  if(cached&&Date.now()-cached.at<3600000)return {...track,...cached.fields};
+  let hit;
+  try{
+    if(/^\d+$/.test(key)){
+      const data=await itunesJson('https://itunes.apple.com/lookup?'+new URLSearchParams({id:key,entity:'song',country:ITUNES_COUNTRIES[0]||'US'}));
+      hit=(data?.results||[]).find(r=>String(r.trackId)===key);
+      if(hit)hit=mapItunes(hit);
+    }else if(/^dz\d+$/.test(key)){
+      const data=await timedJson('https://api.deezer.com/track/'+key.slice(2),undefined,3500);
+      if(String(data?.id)===key.slice(2))hit=mapDeezer(data);
+    }
+  }catch{}
+  if(!hit)return track;
+  const fields=Object.fromEntries(['releaseDate','year','album','genre','duration'].filter(k=>hit[k]).map(k=>[k,hit[k]]));
+  detailCache.set(key,{at:Date.now(),fields});
+  if(detailCache.size>100)detailCache.delete(detailCache.keys().next().value);
+  return {...track,...fields};
 }

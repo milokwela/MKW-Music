@@ -37,7 +37,10 @@ import { isDev, devBadge, fanBadge, nickMarks, isContrib, contribBadge } from '.
 import { watchContrib, openContribAdmin } from './contrib.js';
 import { fanNumber, restoreFan, becomeFan } from './fans.js';
 import { ping } from './leaders.js';
-import { streamsOn, setStreams, checkBackground } from './stream.js';
+import { streamsOn, setStreams } from './stream.js';
+import { checkConnectivity } from './network-check.js';
+import { networkProfile } from './android-network.js';
+import { RECOGNIZE_URL as CHECK_SERVER } from './shazam-config.js';
 import { DEF_AV, avSrc, isDefAv } from './avatar.js';
 import { ONLINE_MS, loadFriends, friendIds, addFriend, removeFriend, findByNick, friendCards, onFriends, declineRequest, acceptRequest, requestIds, sentIds, friendState, friendsLoaded } from './friends.js';
 import { openChat, chatWith, isUnread, onChats } from './chat.js';
@@ -818,18 +821,24 @@ async function loadBoard(force) {
   updateAch();
 }
 
-async function runBgCheck() {
-  const box = h('div', { class: 'bgc' }, h('p', { class: 'profile-note', text: 'Проверяю… это займёт до 30 секунд' }));
-  openSheet('Проверка фона', box);
-  const cur = player.queue.current;
-  const vid = player.st.vid && /^[\w-]{11}$/.test(player.st.vid) ? player.st.vid : 'kJQP7kiw5Fk';
-  const t = cur && player.st.vid === vid ? cur : { artist: 'Luis Fonsi', title: 'Despacito', duration: 229 };
-  const res = await checkBackground(vid, t);
-  const ok = res.every((r) => r.ok);
-  box.replaceChildren(
-    h('div', { class: 'bgc-list' }, res.map((r) => h('div', { class: `bgc-row${r.ok ? ' ok' : ''}` }, h('span', { class: 'bgc-ic' }, mi(r.ok ? 'check' : 'close')), h('span', { text: r.text })))),
-    h('p', { class: 'profile-note', text: ok ? 'Всё в порядке. Включите «Слушать в фоне», запустите трек и погасите экран.' : 'Фон может не работать. Если вы в России — включите VPN и проверьте ещё раз. Если сервер старый — админу нужно обновить Worker.' }),
-    h('p', { class: 'profile-note', text: `Проверка на треке: ${t.artist} — ${t.title}` }));
+function runBgCheck() {
+  const box=h('div',{class:'bgc'});
+  const result=h('div',{class:'bgc-list'});
+  const network=h('p',{class:'profile-note'});
+  const button=h('button',{class:'btn',type:'button',text:'Проверить ещё раз'});
+  const run=async()=>{
+    button.disabled=true;
+    const profile=networkProfile();
+    const names={wifi:'Wi-Fi',lte:'LTE','wifi+vpn':'Wi-Fi + VPN','lte+vpn':'LTE + VPN',unknown:'Тип сети не определён'};
+    network.textContent=names[profile]||profile;
+    result.replaceChildren(h('p',{class:'profile-note',text:'Проверяем доступность…'}));
+    const res=await checkConnectivity(CHECK_SERVER);
+    result.replaceChildren(...res.map(r=>h('div',{class:'bgc-row'+(r.ok?' ok':'')},h('span',{class:'bgc-ic'},mi(r.ok?'check':'close')),h('span',{text:r.label+' · '+(r.ok?r.ms+' мс':r.status?'HTTP '+r.status:'Нет ответа')}))));
+    button.disabled=false;
+  };
+  button.addEventListener('click',run);
+  box.append(network,h('p',{class:'profile-note',text:'Для проверки без VPN отключите VPN на телефоне и повторите тест. Проверяем сайт, каталог и сервер, а не доступность конкретной песни.'}),result,button);
+  openSheet('Проверка соединения',box);run();
 }
 
 // ---------- друзья ----------
@@ -1212,7 +1221,7 @@ export function buildProfile(nick) {
           h('small', { class: 'src-note', text: 'Следующий трек вступает, пока текущий затихает. Работает в приложении, когда звук следующего трека уже найден.' }),
           h('div', { class: 'src-row xf-row' }, [[0, 'Выкл'], [3, '3 с'], [5, '5 с'], [8, '8 с']].map(([n, t]) => h('button', { class: `chip xf-chip${player.getXfade() === n ? ' active' : ''}`, type: 'button', onclick: (e) => { player.setXfade(n); $$('.xf-chip').forEach((c) => c.classList.remove('active')); e.currentTarget.classList.add('active'); toast(n ? `Плавный переход: ${n} секунд` : 'Плавный переход выключен'); } }, t)))),
         row('Страна подключения', 'С VPN покажет страну VPN', refs.country = h('span', { class: 'conn-country', text: '…' }), null, 'globe'),
-        h('div', { class: 'vpn-note' }, h('span', { class: 'set-ic' }, mi('shield')), h('div', {}, h('b', { text: 'Нет звука или обложек из России?' }), h('small', { text: 'Провайдеры блокируют часть музыкальных серверов. Включите любой VPN, и всё заработает.' })))),
+        row('Проверка соединения', 'Проверить сайт и музыкальный каталог с VPN или без него', chev(), runBgCheck, 'globe')),
       group('Устройство',
         window.mkwDesktop?.isDesktop ? row('Настройки Windows', 'Системный остров, горячие клавиши, трей и обновления ПК', chev(), () => window.mkwDesktop.openSettings(), 'monitor') : null,
         refs.qrow = row(/MKWApp\//.test(navigator.userAgent) ? 'MKW Android' : 'Качество графики', /MKWApp\//.test(navigator.userAgent) ? 'Сеть, VPN, плавность, ОЗУ, память и батарея' : qualityLine(), chev(), /MKWApp\//.test(navigator.userAgent) ? () => import('./android-optimization.js').then((m) => m.openAndroidOptimization()) : openQuality, 'rocket'),
@@ -1256,7 +1265,9 @@ export function buildProfile(nick) {
         feedbackCard(),
         refs.listeners,
         h('p', { class: 'profile-note', text: 'MKW Music — название сервиса. MiloKwel — его создатель: он делает все обновления и разработку.' }),
-        changelogHistory(APP_CHANGELOG, 'android')) :
+        changelogHistory(APP_CHANGELOG, 'android'),
+        h('div',{class:'section-title',text:'Обновление веб-части · v'+VERSION}),
+        changelogEntry(CHANGELOG[0],false,'web')) :
       h('div', { class: 'about-card' },
         h('div', { class: 'about-top' }, h('img', { src: 'assets/mkw-logo.png', alt: '', class: 'about-logo' }), h('div', {}, h('b', { text: 'MKW Music' }), h('span', { class: 'beta-badge', text: `${STAGE} · v${VERSION}` }))),
         betaCard(),

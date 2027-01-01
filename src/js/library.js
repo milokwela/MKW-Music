@@ -32,20 +32,21 @@ function rows(tracks, ctx = {}, subFn) {
   })));
 }
 
+function pendingLibrary(key){if(store.state.ready[key])return null;return h('div',{class:'lib-sync',role:'status'},store.state.errors[key]?'Не удалось обновить библиотеку. Проверьте соединение.':'Загружаем библиотеку…');}
 function renderLikes(box) {
   const list = store.state.likes;
   if (!list.length) {
     // без интернета лайки могут не загрузиться — тогда показываем скачанное
     const dl = offlineSupported() ? downloadedTracks() : [];
     if (dl.length) { box.replaceChildren(...[offlineCard(), h('div', { class: 'section-title', text: `Скачано · ${tracksWord(dl.length)}` }), playButtons(dl), rows(dl)].filter(Boolean)); return; }
-    box.replaceChildren(...[offlineCard(), emptyState('heart', 'Пока нет лайков. Нажмите ⋮ у трека → «В лайки»')].filter(Boolean)); return;
+    box.replaceChildren(...[offlineCard(), pendingLibrary('likes')||emptyState('heart', 'Пока нет лайков. Нажмите ⋮ у трека → «В лайки»')].filter(Boolean)); return;
   }
   box.replaceChildren(...[offlineCard(), h('div', { class: 'section-title', text: tracksWord(list.length) }), playButtons(list), rows(list)].filter(Boolean));
 }
 
 function renderHistory(box) {
   const list = store.state.history;
-  if (!list.length) { box.replaceChildren(emptyState('clock', 'История пуста. Включите что-нибудь')); return; }
+  if (!list.length) { box.replaceChildren(pendingLibrary('history')||emptyState('clock', 'История пуста. Включите что-нибудь')); return; }
   box.replaceChildren(rows(list, {}, (t) => `${t.artist} · ${timeAgo(t.playedAt)}`));
 }
 
@@ -67,7 +68,7 @@ function renderPlaylists(box) {
   const shared = sh.length ? [h('div', { class: 'section-title', text: 'Общие с друзьями' }), ...sh.map((pl) => h('button', { class: 'pl-card shared', type: 'button', onclick: () => openSharedSheet(pl.id) },
     cover({ tracks: pl.tracks || [] }),
     h('div', { class: 'track-info' }, h('div', { class: 'track-title', text: pl.name || 'Общий плейлист' }), h('div', { class: 'track-sub', text: `${tracksWord((pl.tracks || []).length)} · ${(pl.members || []).length} ${plural((pl.members || []).length, 'участник', 'участника', 'участников')}` }))))] : [];
-  if (!pls.length) { box.replaceChildren(h('div', { class: 'lib-actions' }, create, imp), emptyState('library', 'Плейлистов нет'), ...shared); return; }
+  if (!pls.length) { box.replaceChildren(h('div', { class: 'lib-actions' }, create, imp), pendingLibrary('playlists')||emptyState('library', 'Плейлистов нет'), ...shared); return; }
   box.replaceChildren(
     h('div', { class: 'lib-actions' }, create, imp),
     ...pls.map((pl) => h('button', { class: 'pl-card', type: 'button', onclick: () => { openPid = pl.pid; render(); } },

@@ -12,7 +12,7 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
   const mediaEls=[];const plays=[];const lookups=[];
   class AudioMock extends EventTarget{
     constructor(){super();this.style={};this.paused=true;this.readyState=0;this.currentTime=0;this.duration=100;this.error=null;this.loads=0;this._src='';this.buffered={length:0};}
-    set src(url){this._src=url;this.loads++;this.readyState=4;this.buffered={length:1,start:()=>0,end:()=>100};}
+    set src(url){this._src=url;this.loads++;this.duration=url.endsWith('/short')?1:100;this.readyState=4;this.buffered={length:1,start:()=>0,end:()=>100};}
     get src(){return this._src;}
     getAttribute(k){return k==='src'?this.src:null;}
     removeAttribute(k){if(k==='src')this._src='';}
@@ -40,7 +40,7 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
     isAndroidApp:()=>true,networkProfile:()=>'wifi+vpn',playbackProfile:()=>({deferPrefetch:0}),proxify:x=>x,
     resolveStream:resolved,peekStream:id=>urls.get(id)||null,dropStream:()=>{},streamsOn:()=>true,markWrong:()=>[],streamInfo:()=>null
   };
-  const pure=new Set(['queue.js','activity-period.js','playback-clock.js','lyrics-clock.js','media-pool.js']);
+  const pure=new Set(['queue.js','activity-period.js','playback-clock.js','lyrics-clock.js','media-pool.js','media-valid.js']);
   const module=source.replace(/import\s+\{([^}]+)\}\s+from '\.\/([^']+)';/g,(_,names,file)=>{
     if(pure.has(file))return 'import {'+names+'} from '+JSON.stringify(file==='queue.js'?queueModule:new URL('../src/js/'+file,import.meta.url).href)+';';
     return 'const {'+names.replace(/\s+as\s+/g,':')+'}=globalThis.__playerFake;';
@@ -59,6 +59,12 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
     assert.equal(mediaEls.filter(e=>!e.paused).length,1,'only the selected session is audible');
     assert.equal(lookups.length,0,'cached and buffered sources need no new lookup');
     assert.equal(plays.at(-1),a.src);
+    const bad={id:'e',title:'e',artist:'test',duration:100,ytId:'eeeeeeeeeee'};
+    urls.set(bad.ytId,['https://example.invalid/short','https://example.invalid/full']);
+    player.playTracks([bad],0);await delay(10);
+    assert.equal(player.st.duration,100,'one-second clip cannot corrupt duration');
+    assert.equal(player.st.playing,true);assert.equal(plays.at(-1),'https://example.invalid/full');
+    assert.ok(!plays.includes('https://example.invalid/short'),'bad clip never played');
     player.stop();
   }finally{globalThis.setTimeout=timer;globalThis.setInterval=interval;}
 });

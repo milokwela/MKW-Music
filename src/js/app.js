@@ -120,11 +120,10 @@ function initAuthForm() {
 
 // ---------- вкладки ----------
 let profT = 0;
-function showView(name) {
+function showView(name,instant=false) {
   const dir = viewDirection(name);
   for (const v of ['search', 'library', 'chats', 'profile']) $(`#view-${v}`).hidden = v !== name;
-  hold(520);
-  animateView($(`#view-${name}`), dir);
+  if(!instant){hold(520);animateView($(`#view-${name}`), dir);}
   document.body.classList.toggle('on-profile', name === 'profile');
   document.body.classList.toggle('on-chats', name === 'chats');
   if (name !== 'chats' && chatOpen()) closeChat();
@@ -170,9 +169,16 @@ function onUser(user) {
     if (window.requestIdleCallback) requestIdleCallback(buildPending, { timeout: 2500 }); else setTimeout(buildPending, 1200);
     setSearchUser(user.nick);
     resetLibrary();
-    showView('search');
-    player.warmUp();
-    initHome();
+    let restore=false,view='search';
+    try{const when=Number(sessionStorage.getItem('mkw.restore-update'));restore=when>0&&Date.now()-when<120000;
+      if(restore){const old=sessionStorage.getItem('mkw.restore-view');if(['search','library','chats','profile'].includes(old))view=old;}
+      sessionStorage.removeItem('mkw.restore-update');sessionStorage.removeItem('mkw.restore-view');
+    }catch{}
+    showView(view,true);
+    if(restore)player.resumeSession(true);
+    // Do not launch heavy provider and recommendations requests before the first frame.
+    setTimeout(()=>{if(!player.queue.current)player.warmUp();},3000);
+    setTimeout(initHome,180);
     offlineStart();
     setTimeout(startNotify, 2500);
     setTimeout(showIncoming, 600);
@@ -217,7 +223,8 @@ function endSplash() {
 }
 function runSplash() {
   if (!document.getElementById('mkw-splash')) return;
-  setTimeout(endSplash, 6000);   // страховка: вход так и не ответил
+  // Keep a visible loading screen until auth resolves, or show the login fallback.
+  setTimeout(()=>{if(!splashOut){$('#auth-screen').hidden=false;setAuthMode('login');endSplash();}},7000);
 }
 
 function boot() {
@@ -229,7 +236,9 @@ function boot() {
   initMotion();
   if (!window.mkwDesktop?.isDesktop && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   initTheme();
-  initWinter();
+  window.addEventListener('mkw-before-update',()=>{try{const tab=document.querySelector('#bottom-nav .nav-btn.active')?.dataset.view;sessionStorage.setItem('mkw.restore-view',tab||'search');}catch{}});
+  // Winter visuals can mount after the first frame; never block startup.
+  setTimeout(initWinter,750);
   try { if (localStorage.getItem('mkw.debug') === '1') window.__mkw = { player, waveDebug, quality: qualityDebug, inbox: openInbox }; } catch { /* ignore */ }
   initAuthForm();
   if (!window.mkwDesktop?.isDesktop) initApkHandoff();

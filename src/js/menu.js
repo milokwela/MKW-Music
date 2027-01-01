@@ -1,6 +1,7 @@
 // Меню действий над треком и выбор плейлиста.
 import { h, icon, openSheet, closeSheet, sheetItem, askText, toast } from './ui.js';
 import { safeUrl, artUrl, plural } from './utils.js';
+import { trackDetails } from './catalog.js';
 import { monthPlays } from './tplays.js';
 import * as store from './store.js';
 import { shareTrack } from './share.js';
@@ -66,6 +67,21 @@ export function openTrackMenu(track, ctx = {}) {
     tile('blue', 'next-up', 'Следующим', () => { closeSheet(); player.playNext(track); toast('Сыграет следующим'); }),
     tile('mint', 'queue', 'В очередь', () => { closeSheet(); player.addToQueue(track); toast('Добавлено в очередь'); }),
     tile('peach', 'share', 'Поделиться', () => { closeSheet(); shareTrack(track); }));
+  const info=h('div',{class:'tm-info'});
+  const formatDate=t=>{
+    const d=String(t.releaseDate||'');
+    if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d)))return new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(d));
+    return /^\d{4}$/.test(t.year||'')?t.year:'Не указана';
+  };
+  const cell=(name,value)=>h('div',{class:'tm-info-cell'},h('small',{text:name}),h('b',{text:value}));
+  const paintInfo=t=>{
+    const duration=Number(t.duration)||0;
+    info.replaceChildren(cell('Релиз записи',formatDate(t)),cell('Длительность',duration>0?Math.floor(duration/60)+':'+String(Math.round(duration)%60).padStart(2,'0'):'Не указана'),
+      ...(t.album?[cell('Альбом',t.album)]:[]),...(t.genre?[cell('Жанр',t.genre)]:[]));
+  };
+  paintInfo(track);
+  const details=h('details',{class:'tm-details'},h('summary',{},icon('music'),h('span',{text:'Информация о треке'}),h('span',{class:'tm-chevron',text:'⌄'})),info);
+  let loaded=false;details.addEventListener('toggle',()=>{if(details.open&&!loaded){loaded=true;trackDetails(track).then(t=>{if(details.isConnected)paintInfo(t);});}});
   const names = splitArtists(track.artist);
   const list = h('div', { class: 'tm-list' },
     sheetItem('shuffle', 'Волна по этому треку', () => { closeSheet(); startWave(track); toast('Волна по треку: дальше — похожее'); }),
@@ -82,5 +98,5 @@ export function openTrackMenu(track, ctx = {}) {
       try { await store.removeFromPlaylist(ctx.playlistId, track.id); toast('Убрано'); } catch (e) { fail(e); }
     }, true));
   }
-  openSheet('', h('div', { class: 'tm' }, head, tiles, list));
+  openSheet('', h('div', { class: 'tm' }, head, tiles, details, list));
 }

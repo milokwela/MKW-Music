@@ -6,25 +6,46 @@ import {
   collection, doc, setDoc, deleteDoc, addDoc, updateDoc, onSnapshot, query, orderBy, limit, increment,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { pickTrack } from './utils.js';
+import { readLibrarySnapshot,writeLibrarySnapshot,clearLibrarySnapshot } from './library-cache.js';
 
 const MAX_PLAYLIST = 300;
 const HISTORY_LIMIT = 50;
 
-export const state = { uid: null, likes: [], playlists: [], history: [], profile: {} };
+export const state = { uid: null, likes: [], playlists: [], history: [], profile: {}, ready:{likes:false,playlists:false,history:false}, errors:{} };
 const listeners = new Set();
-let unsubs = [];
+let unsubs = [],snapshotTimer=0,pendingSnapshot={};
+function flushSnapshot(){
+  clearTimeout(snapshotTimer);snapshotTimer=0;
+  if(state.uid&&Object.keys(pendingSnapshot).length)writeLibrarySnapshot(localStorage,state.uid,pendingSnapshot);
+  pendingSnapshot={};
+}
+function queueSnapshot(key,value){
+  pendingSnapshot[key]=value;
+  if(!snapshotTimer)snapshotTimer=setTimeout(flushSnapshot,400);
+}
+if(typeof window!=='undefined'){window.addEventListener('pagehide',flushSnapshot);window.addEventListener('mkw-before-update',flushSnapshot);}
+
 
 export function onStore(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit(what) { listeners.forEach((fn) => { try { fn(what); } catch (e) { console.error(e); } }); }
 
 export function startStore(uid) {
-  stopStore();
-  state.uid = uid;
+  if(state.uid===uid&&unsubs.length)return;
+  stopStore(false);
+  state.uid=uid;
+  const saved=readLibrarySnapshot(localStorage,uid);
+  for(const key of ['likes','playlists','history'])if(Array.isArray(saved[key]))state[key]=saved[key];
   const base = (name) => collection(db, 'users', uid, name);
   const watch = (q, key, map) => onSnapshot(
-    q,
-    (snap) => { state[key] = snap.docs.map(map); emit(key); },
-    (err) => console.error('Firestore', key, err),
+    q,{includeMetadataChanges:true},
+    (snap) => { if(state.uid!==uid)return;const next=snap.docs.map(map);
+      // The first Firestore cache snapshot can be empty while the server is
+      // still connecting. Never overwrite a known library with that placeholder.
+      if(snap.metadata?.fromCache&&!next.length&&!state.ready[key])return;
+      if(state.ready[key]&&!state.errors[key]&&!snap.docChanges().length)return;
+      state[key]=next;state.ready[key]=true;delete state.errors[key];
+      if(!snap.metadata?.fromCache||next.length)queueSnapshot(key,next);emit(key);},
+    (err) => {if(state.uid!==uid)return;state.errors[key]=true;emit(key);console.error('Firestore',key,err);} ,
   );
   unsubs = [
     watch(query(base('likes'), orderBy('likedAt', 'desc')), 'likes', (d) => ({ ...d.data(), id: d.id })),
@@ -34,14 +55,16 @@ export function startStore(uid) {
   ];
 }
 
-export function stopStore() {
+export function stopStore(clear=true) {
+  flushSnapshot();
+  if(clear)clearLibrarySnapshot(localStorage,state.uid);
   unsubs.forEach((u) => u());
   unsubs = [];
   state.uid = null;
   state.likes = [];
   state.playlists = [];
   state.history = [];
-  state.profile = {};
+  state.profile = {};state.ready={likes:false,playlists:false,history:false};state.errors={};
   pendingSec = 0;
 }
 

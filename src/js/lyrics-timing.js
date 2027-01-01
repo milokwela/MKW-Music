@@ -133,3 +133,31 @@ export function estimatePlainLines(text,duration,{intro=0,outro=0}={}) {
   let at=start;
   return rows.map((text,i)=>{const span=(end-start)*weights[i]/total;const line={t:at,d:span,text,wordTiming:'estimated'};at+=span;return line;});
 }
+
+// Enhanced LRC has absolute per-word timestamps. Keep provider timing instead
+// of converting these genuine markers into visible text or guessed offsets.
+export function parseEnhancedLrc(raw) {
+  if(typeof raw!=='string')return [];
+  const offset=Number(raw.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
+  const sec=m=>Math.max(0,Number(m[1])*60+Number(m[2])+offset);
+  const rows=[];
+  for(const text of raw.split(/\r?\n/)){
+    const m=text.match(/^\s*((?:\[\d+:\d+(?:\.\d+)?\])+)(.*)$/);
+    if(!m)continue;
+    const stamps=[...m[1].matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)],body=m[2].trim();
+    const marks=[...body.matchAll(/<(\d+):(\d+(?:\.\d+)?)>/g)];
+    const plain=body.replace(/<\d+:\d+(?:\.\d+)?>/g,'').trim();
+    for(const time of stamps){
+      const t=sec(time),line={t,text:plain};
+      // Multiple identical lines with different timestamps cannot all share
+      // the same absolute word markers, so keep only line timing in that case.
+      if(stamps.length===1&&marks.length>=2&&marks.every((v,i)=>!i||sec(v)>=sec(marks[i-1]))&&Math.abs(sec(marks[0])-t)<2){
+        const words=marks.slice(0,-1).map((x,i)=>({t:sec(x),d:sec(marks[i+1])-sec(x),text:body.slice(x.index+x[0].length,marks[i+1].index).trim()})).filter(w=>w.text&&w.d>0);
+        const tail=body.slice(marks.at(-1).index+marks.at(-1)[0].length).trim();
+        if(words.length>=1&&!tail){line.words=words;line.d=Math.max(.015,sec(marks.at(-1))-t);line.wordTiming='provider';}
+      }
+      rows.push(line);
+    }
+  }
+  return rows.sort((a,b)=>a.t-b.t);
+}

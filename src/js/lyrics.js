@@ -1,18 +1,18 @@
 // Verified lyrics: real word timings or line timestamps; plain text stays static.
 import { safeUrl } from './utils.js';
-import { $, h, toast } from './ui.js';
+import { $, h, toast, openSheet, closeSheet } from './ui.js';
 import * as player from './player.js';
 import { inBg } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 import { correction,readDraft } from "./lyrics-review.js";
-import { estimateWordTimes, estimatePlainLines, scaleTimedLyrics, parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
+import { estimateWordTimes, estimatePlainLines, scaleTimedLyrics, parseNeteaseYrc, parseEnhancedLrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
 import { originalVersion, versionFactor, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
 import { rankLyrics, lyricsText, equivalentText, recordingKey } from './lyrics-resolver.js';
 import { reportIncorrectLyrics } from './feedback.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
-const cache=new Map();
+const cache=new Map(),negative=new Map();
 const LOCAL_LINKS='mkw.lyrics.original.v1';
 function localLinks(){try{return JSON.parse(localStorage.getItem(LOCAL_LINKS)||'{}')||{};}catch{return {};}}
 function saveLink(t,link){try{const all=localLinks(),key=recordingKey(t);delete all[key];if(link)all[key]=link;
@@ -26,7 +26,8 @@ let followPending=false;
 let renderedNodes=[],wordNodes=[],lastProgress=new WeakMap(),reportBusy=false,lastWordLine=-2,lastWord=-1;
 const sent = new Set();
 let originalLines=[], adapted=false, estimatedPlain=false, shownRecording='', displayedData=null, manualFor='';
-const keyFor = (t, d) => t ? [recordingKey(t),Math.round((Number(d)||0)/3)].join('|') : '';
+const durationFor=(t,d)=>{const expected=Number(t?.duration)||0,actual=Number(d)||0;return expected>=15&&actual<expected*.35?expected:actual||expected;};
+const keyFor = (t,d) => t ? [recordingKey(t),Math.round(durationFor(t,d)/3)].join('|') : '';
 let mode = (() => { try { const m=localStorage.getItem(MKEY);return ['static','beta'].includes(m)?m:'sync'; } catch { return 'sync'; } })();
 
 const clean = lyricTitle;
@@ -38,41 +39,23 @@ const isInstrumental = (t) => /instrumental|инструментал|минус|
 // насколько найденный текст похож на нашу песню
 function score(x, title, artist, dur) { return lyricMatch(x, {title,artist}, dur); }
 
-function parseLrc(text) {
-  const out = [];
-  if(typeof text!=='string')return out;
-  const offset=Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
-  for (const raw of text.split('\n')) {
-    const m = raw.match(/^((?:\[\d+:\d+(?:\.\d+)?\])+)\s*(.*)$/);
-    if (!m) continue;
-    for (const tm of m[1].matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)) out.push({ t: Math.max(0,Number(tm[1]) * 60 + Number(tm[2])+offset), text: m[2] });
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
+const parseLrc=parseEnhancedLrc;
 
-async function getJson(url, timeout=6500) {
+async function getJson(url, timeout=4200) {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), timeout);
   try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) return null; return await r.json(); } catch { return null; } finally { clearTimeout(to); }
 }
 
 // Query exact timed results and identity-only results independently. A duration
 // mismatch cannot turn correctly identified lyrics into a false "not found".
-async function lrclibRows(track,dur) {
+function lrclibRequests(track,dur) {
   const T=clean(track.title), A=firstArtist(track.artist);
   const exact=new URLSearchParams({track_name:T,artist_name:A});
   const timed=new URLSearchParams(exact);
   if(dur>0)timed.set('duration',String(Math.round(dur)));
-  const search=new URLSearchParams({track_name:T,artist_name:A});
-  const requests=[getJson(API+'/get?'+timed),getJson(API+'/search?'+search)];
-  if(dur>0)requests.push(getJson(API+'/get?'+exact));
-  const values=await Promise.all(requests);
-  const rows=values.flatMap(x=>Array.isArray(x)?x:x?[x]:[]);
-  // Fuzzy search is only a discovery query; returned identity is always checked.
-  if(!rankLyrics(rows,track,dur).length){
-    const r=await getJson(API+'/search?'+new URLSearchParams({q:A+' '+T}),4000);
-    if(Array.isArray(r))rows.push(...r);
-  }
-  return rows.map(r=>({...r,source:'LRCLIB'}));
+  const searches=[API+'/get?'+timed,API+'/search?'+exact];
+  if(dur>0)searches.push(API+'/get?'+exact);
+  return searches.map(url=>getJson(url).then(x=>(Array.isArray(x)?x:x?[x]:[]).map(r=>({...r,source:'LRCLIB'}))));
 }
 async function viaWorker(track,dur){
   if(!RECOGNIZE_URL)return [];
@@ -101,9 +84,10 @@ const inflight = new Map();
 function load(track, dur) {
   const key = keyFor(track,dur);
 
-  if (cache.has(key)&&Date.now()-cache.get(key).cachedAt<300000) return Promise.resolve(cache.get(key));
+  if (cache.has(key)&&Date.now()-cache.get(key).cachedAt<900000) return Promise.resolve(cache.get(key));
+  if(Date.now()-(negative.get(key)||0)<60000)return Promise.resolve(null);
   if (inflight.has(key)) return inflight.get(key);
-  const p = resolveLyrics(track,dur).catch(()=>null).finally(() => inflight.delete(key));
+  const p = resolveLyrics(track,dur).catch(()=>null).then(data=>{if(!data){negative.set(key,Date.now());if(negative.size>70)negative.delete(negative.keys().next().value);}return data;}).finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
 }
@@ -144,48 +128,59 @@ function remember(track,dur,data){
   if(data){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
   return data;
 }
+function lyricResult(r){
+  const plain=lyricsText(r,parseLrc,parseNeteaseYrc);
+  let synced=r.exact>=0?(parseNeteaseYrc(r.wordSynced)||[]):[];
+  if(r.exact>=0&&!synced.length)synced=parseLrc(r.syncedLyrics||r.synced);
+  if(!synced.some(l=>l.text.trim()))synced=[];
+  if(!plain&&!synced.length)return null;
+  return {synced,plain,src:r.source||'MKW',dur:Number(r.duration||r.dur)||0};
+}
 async function loadNow(track,dur){
-  const [lr,worker]=await Promise.all([lrclibRows(track,dur),viaWorker(track,dur)]);
-  const rows=[...lr,...worker];
-  let ranked=rankLyrics(rows,track,dur);
-  if(dur>0&&!ranked.some(r=>r.exact>=0&&r.timed)){
-    const relaxed=await viaWorker(track,0);rows.push(...relaxed);ranked=rankLyrics(rows,track,dur);
-  }
-  // Old deployed worker may omit duration/identity. Never trust unlabelled
-  // lyrics solely because the request returned a successful HTTP response.
-  const ref=ranked.find(r=>r.exact>=0&&r.timed);
-  if(ref){
-    for(const w of worker){
-      if(!w?.wordSynced||ranked.some(r=>r.wordSynced===w.wordSynced))continue;
-      const d=Number(w.dur)||0;
-      if(d&&dur&&Math.abs(d-dur)<=Math.max(3,dur*.025)
-        &&equivalentText(lyricsText(ref,parseLrc,parseNeteaseYrc),lyricsText(w,parseLrc,parseNeteaseYrc))){
-        ranked.unshift({...w,exact:9,timed:true,rank:110,source:'NetEase'});
+  // The first verified word-timed answer can render without waiting on every
+  // provider. For line-only answers, give the word-timed provider a short grace.
+  const rows=[];
+  const requests=[...lrclibRequests(track,dur),viaWorker(track,dur)];
+  let immediate=await new Promise(resolve=>{
+    let left=requests.length,done=false,grace;
+    const finish=x=>{if(!done){done=true;clearTimeout(grace);resolve(x);}};
+    const best=()=>{
+      const ranked=rankLyrics(rows,track,dur).filter(r=>r.exact>=0&&r.timed);
+      const ref=ranked[0];
+      if(ref)for(const w of rows){
+        const d=Number(w.duration||w.dur)||0;
+        if(w.wordSynced&&d&&dur&&Math.abs(d-dur)<=Math.max(3,dur*.025)&&
+          equivalentText(lyricsText(ref,parseLrc,parseNeteaseYrc),lyricsText(w,parseLrc,parseNeteaseYrc))){
+          const x=lyricResult({...w,exact:9});if(x?.synced?.some(l=>l.words?.length))return x;
+        }
       }
-    }
-  }
-  // If no identified result exists, try a different text catalog. This fallback
-  // is intentionally late so background prefetch never fans out unnecessarily.
+      return ranked.map(lyricResult).find(x=>x?.synced?.length);
+    };
+    for(const req of requests)Promise.resolve(req).then(list=>{rows.push(...(list||[]));
+      const x=best();if(x?.synced.some(l=>l.words?.length))finish(x);
+      else if(x&&!grace)grace=setTimeout(()=>finish(best()),300);
+    }).catch(()=>{}).finally(()=>{if(--left===0)finish(best()||null);});
+  });
+  if(immediate)return immediate;
+  let ranked=rankLyrics(rows,track,dur);
+  // A second exact artist/title lookup is bounded; no title-only guesses.
   if(!ranked.length){
-    const ovh=await viaOvh(track);
-    if(ovh)ranked=rankLyrics([ovh],track,dur);
+    const fallback=[];
+    await Promise.race([Promise.all([
+      getJson(API+'/search?'+new URLSearchParams({q:firstArtist(track.artist)+' '+clean(track.title)}),2800).then(x=>{if(Array.isArray(x))fallback.push(...x.map(r=>({...r,source:'LRCLIB'})));}),
+      viaOvh(track).then(x=>{if(x)fallback.push(x);})
+    ]),new Promise(r=>setTimeout(r,4500))]);
+    ranked=rankLyrics(fallback.flatMap(x=>Array.isArray(x)?x:x?[x]:[]),track,dur);
   }
-  for(const r of ranked){
-    const plain=lyricsText(r,parseLrc,parseNeteaseYrc);
-    let synced=r.exact>=0?(parseNeteaseYrc(r.wordSynced)||[]):[];
-    if(r.exact>=0&&!synced.length)synced=parseLrc(r.syncedLyrics||r.synced);
-    if(!synced.some(l=>l.text.trim()))synced=[];
-    if(!plain&&!synced.length)continue;
-    return {synced,plain,src:r.source||'MKW',dur:Number(r.duration||r.dur)||0};
-  }
-  return isInstrumental(track)?{instrumental:true}:null;
+  return ranked.map(lyricResult).find(Boolean)||(isInstrumental(track)?{instrumental:true}:null);
 }
 const box = () => $('#fp-lyrics .ly-scroll');
 const tools = () => $('#fp-lyrics .ly-tools');
 
 function message(txt) {
   originalLines=[]; lines = []; rawPlain = ''; active = -2; renderedNodes=[];wordNodes=[];lastWordLine=-2;lastWord=-1;estimatedPlain=false;displayedData=null;
-  box().replaceChildren(h('div', { class: 'ly-msg', text: txt }));
+  const root=$('#fp-lyrics');root.classList.remove('ly-synced','ly-static');root.classList.add('ly-status');
+  box().replaceChildren(h('div', { class: 'ly-msg', text: txt }));box().scrollTop=0;
   tools().hidden = true;
 }
 
@@ -212,6 +207,7 @@ function paintTools() {
 }
 
 function renderBody() {
+  $('#fp-lyrics').classList.remove('ly-status');
   const canEstimate=Boolean(rawPlain&&(player.st.full||player.st.mode==='yt')&&player.st.duration>=8);
   estimatedPlain=mode==='beta'&&!originalLines.length&&canEstimate;
   const base=estimatedPlain?estimatePlainLines(rawPlain,player.st.duration,{intro:Math.min(3,player.st.duration*.035),outro:Math.min(3,player.st.duration*.025)}):originalLines;
@@ -257,39 +253,41 @@ function renderBody() {
 
 function manualOriginal(){
   const t=player.queue.current;if(!t)return;
-  const currentKey=recordingKey(t),duration=player.st.duration;
-  const hold=++token;loadingFor='';manualFor=currentKey;
+  const currentKey=recordingKey(t),duration=durationFor(t,player.st.duration);
   const title=h('input',{type:'text',value:originalVersion(t.title)?.title||t.title,placeholder:'Название оригинала','aria-label':'Название оригинала'});
   const artist=h('input',{type:'text',value:t.artist,placeholder:'Исполнитель оригинала','aria-label':'Исполнитель оригинала'});
-  const result=h('div',{class:'ly-link-result'});
-  const search=h('button',{class:'btn tonal',text:'Найти оригинал',onclick:async()=>{
-    const titleValue=title.value.trim(),artistValue=artist.value.trim();
-    if(!titleValue||!artistValue)return;
-    search.disabled=true;result.textContent='Ищу точную запись…';
+  const result=h('div',{class:'ly-link-result',role:'status'});
+  let request=0;
+  const form=h('form',{class:'ly-original-picker'});
+  const search=h('button',{type:'submit',class:'btn',text:'Найти текст'});
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();const titleValue=title.value.trim(),artistValue=artist.value.trim();if(!titleValue||!artistValue)return;
+    const id=++request;search.disabled=true;result.textContent='Проверяю источники…';
     const found=await loadNow({title:titleValue,artist:artistValue},0).catch(()=>null);
-    if(hold!==token||currentKey!==recordingKey(player.queue.current))return;
+    if(id!==request||!form.isConnected||currentKey!==recordingKey(player.queue.current))return;
     search.disabled=false;result.replaceChildren();
-    if(!found?.plain){result.textContent='Точный текст не найден';return;}
-    result.append(h('strong',{text:titleValue+' · '+artistValue}),h('p',{text:'Проверьте текст перед привязкой. '+found.src}),
-      h('p',{class:'ly-link-sample',text:found.plain.split('\n').filter(Boolean).slice(0,4).join('\n')}),
-      h('button',{class:'btn tonal',text:'Это оригинал — запомнить',onclick:()=>{
-        if(hold!==token||currentKey!==recordingKey(player.queue.current))return;
+    if(!found?.plain){result.textContent='Текст этого исполнителя не найден. Уточните название или попробуйте позже.';return;}
+    result.append(h('strong',{text:titleValue+' · '+artistValue}),h('p',{text:'Проверьте, что это нужная запись.'}),
+      h('p',{class:'ly-link-sample',text:found.plain.split('\n').filter(Boolean).slice(0,3).join('\n')}),
+      h('button',{type:'button',class:'btn tonal',text:'Это верный оригинал',onclick:()=>{
+        if(currentKey!==recordingKey(player.queue.current))return;
         saveLink(t,{title:titleValue,artist:artistValue,base:found.dur||0});
-        cache.delete(keyFor(t,duration));manualFor='';shownFor='';shownRecording='';++token;refresh();
+        cache.delete(keyFor(t,duration));negative.delete(keyFor(t,duration));shownFor='';shownRecording='';loadingFor='';++token;closeSheet();refresh();
       }}));
-  }});
-  message('Указать оригинал');
-  box().append(h('div',{class:'ly-original-picker'},h('p',{text:'Если ремикс выпущен под другим именем, укажите известного исполнителя. Случайные совпадения больше не предлагаются.'}),title,artist,search,result,
-    h('button',{class:'btn tonal',text:'Назад',onclick:()=>{manualFor='';++token;shownFor='';shownRecording='';refresh();}}),
-    localLinks()[currentKey]?h('button',{class:'btn tonal',text:'Сбросить мою привязку',onclick:()=>{saveLink(t,null);cache.delete(keyFor(t,duration));manualFor='';++token;shownFor='';shownRecording='';refresh();}}):null));
+  });
+  form.append(h('p',{text:'Укажите название и исполнителя оригинала. Мы проверим совпадение, прежде чем сохранить текст.'}),
+    h('label',{class:'ly-label'},'Название',title),h('label',{class:'ly-label'},'Исполнитель',artist),search,result);
+  if(localLinks()[currentKey])form.append(h('button',{type:'button',class:'btn tonal',text:'Сбросить привязку',onclick:()=>{saveLink(t,null);cache.delete(keyFor(t,duration));negative.delete(keyFor(t,duration));shownFor='';shownRecording='';loadingFor='';++token;closeSheet();refresh();}}));
+  openSheet('Оригинал песни',form);
 }
+
 function render(data) {
   displayedData=data;
-  if (!data) { message(originalVersion(player.queue.current?.title||'')?'Умный текст β · оригинал пока не найден':'Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';shownRecording='';cache.delete(keyFor(player.queue.current,player.st.duration));refresh();}}),h('button',{class:'btn tonal',text:'Указать оригинал',onclick:manualOriginal}));return; }
+  if (!data) { message('Текст пока не найден');box().append(h('div',{class:'ly-empty-actions'},h('small',{text:'Подходящего текста этой записи нет в ответах источников.'}),h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';shownRecording='';const k=keyFor(player.queue.current,player.st.duration);cache.delete(k);negative.delete(k);refresh();}}),h('button',{class:'btn tonal',text:'Указать оригинал',onclick:manualOriginal})));return; }
   if (data.instrumental) { message('Похоже, это инструментал: слов нет ♪'); return; }
   lines = data.synced || []; rawPlain = data.plain || ''; source = data.src || '';
   // If actual duration differs, don't stretch timestamps blindly; display text only.
-  const D = Number(player.st.duration)||0;
+  const D = durationFor(player.queue.current,player.st.duration);
   if (lines.length&&data.dur && D && Math.abs(D-data.dur)>Math.max(3,D*.025)) {
     rawPlain=rawPlain||lines.map(l=>l.text).join('\n');lines=[];
   }
@@ -299,9 +297,10 @@ async function refresh() {
   const t=player.queue.current;
   if(!open||manualFor&&manualFor===recordingKey(t))return;
   if(!t){message('Включите песню, чтобы увидеть текст');shownFor='';loadingFor='';return;}
-  if(player.st.loading&&!player.st.playing)return;
-  const duration=player.st.duration||0;
-  const identity=recordingKey(t)+'|'+player.st.vid;
+  // The track can have a known duration before playback; do not search a 1s placeholder.
+  if(player.st.loading&&!player.st.playing&&!t.duration)return;
+  const duration=durationFor(t,player.st.duration);
+  const identity=recordingKey(t);
   const key=keyFor(t,duration);
   if(loadingFor===key)return;
   if(shownRecording===identity&&shownFor&&Math.abs(shownDuration-duration)<3)return;
@@ -309,7 +308,7 @@ async function refresh() {
   const my=++token;loadingFor=key;
   if(shownRecording!==identity||!displayedData)message(originalVersion(t.title)?'Умный текст β · ищу текст…':'Ищу точный текст…');
   const data=await load(t,duration);
-  if(my!==token||recordingKey(player.queue.current)+'|'+player.st.vid!==identity){if(my===token)loadingFor='';return;}
+  if(my!==token||recordingKey(player.queue.current)!==identity){if(my===token)loadingFor='';return;}
   loadingFor='';shownFor=key;shownRecording=identity;shownDuration=duration;
   if(data||!displayedData)render(data);
   if(!raf)raf=requestAnimationFrame(frame);
@@ -385,7 +384,7 @@ function setOpen(v) {
   $('#fp-lyrics').hidden = !v;
   $('#fp-lyrics-btn').classList.toggle('on', v);
   if (v) {
-    if(shownFor&&Date.now()-(cache.get(shownFor)?.cachedAt||0)>300000)shownFor='';
+    if(shownFor&&cache.has(shownFor)&&Date.now()-cache.get(shownFor).cachedAt>900000)shownFor='';
     const t = player.queue.current;
     const art = t && safeUrl(t.artwork) ? `url("${safeUrl(t.artwork)}")` : 'none';
     if ($('#fp-lyrics').style.getPropertyValue('--ly-art') !== art) $('#fp-lyrics').style.setProperty('--ly-art', art);
@@ -407,8 +406,8 @@ export function initLyrics() {
     h('button', { type: 'button', 'data-m': 'static', onclick: () => setMode('static') }, 'Текстом'),
     h('button',{type:'button',class:'ly-report',onclick:reportWrong,text:'Не тот текст?','aria-label':'Сообщить, что текст песни неправильный'}));
   root.prepend(tl);
-  new MutationObserver(()=>{if(open&&$('#full-player').classList.contains('open')&&!raf){refresh();raf=requestAnimationFrame(frame);}}).observe($('#full-player'),{attributes:true,attributeFilter:['class']});
-  window.addEventListener('mkw-lyric-fix',()=>{cache.clear();shownFor='';loadingFor='';++token;if(open)refresh();});
+  new MutationObserver(()=>{if(open&&$('#full-player').classList.contains('open')&&!raf&&!player.st.loading){raf=requestAnimationFrame(frame);}}).observe($('#full-player'),{attributes:true,attributeFilter:['class']});
+  window.addEventListener('mkw-lyric-fix',()=>{cache.clear();negative.clear();shownFor='';loadingFor='';++token;if(open)refresh();});
   const sc = box();
   for (const ev of ['wheel', 'touchmove', 'pointerdown']) sc.addEventListener(ev, () => { userScrollUntil = Date.now() + 3500; }, { passive: true });
   window.addEventListener('mkw-vis', () => { if (open && !raf) raf = requestAnimationFrame(frame); });
@@ -425,9 +424,9 @@ export function initLyrics() {
       }else if(!t&&open)setOpen(false);
     }
     // Avoid lyric requests competing with the audio stream during startup.
-    if((ev==='state'||ev==='time')&&t&&player.st.playing&&!player.st.loading){
+    if((ev==='state'||ev==='time')&&t&&!player.st.loading){
       if(open){refresh();if(!raf)raf=requestAnimationFrame(frame);}
-      else if(ev==='state'){
+      else if(ev==='state'&&player.st.playing){
         clearTimeout(preT);preT=setTimeout(()=>{if(player.queue.current===t&&player.st.playing&&!player.st.loading&&!player.isPreparingMedia()&&!inBg())load(t,player.st.duration).catch(()=>{});},12000);
       }
     }

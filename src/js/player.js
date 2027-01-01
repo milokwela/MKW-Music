@@ -13,6 +13,7 @@ import { resolveStream, peekStream, dropStream, streamsOn, markWrong, streamInfo
 import { createPlaybackClock } from './playback-clock.js';
 import { createLyricsClock } from './lyrics-clock.js';
 import { createMediaPool, bufferAtStart } from './media-pool.js';
+import { validRecordingDuration, isRecordingElement } from './media-valid.js';
 
 // Свёрнута ли страница. В приложении страница при выключенном экране остаётся «видимой» и видео YouTube играет дальше —
 // поэтому переключение видео → аудиопоток делаем только в браузере (в приложении оно ломало фоновую музыку, 0.49.5–0.49.6).
@@ -42,14 +43,14 @@ export const st = {
 // policy. An element is never reassigned while it is active or crossfading.
 const elA = document.getElementById('preview-player');
 const audioHandlers=[];
-let audio=elA;
+let audio=elA, recording=null, pendingPosition=0;
 function makeAudio(){
   const a=document.createElement('audio');a.preload='none';a.style.display='none';
   (document.body||document.documentElement).appendChild(a);
   for(const [ev,fn] of audioHandlers)bindAudio(a,ev,fn);
   return a;
 }
-function bindAudio(el,ev,fn){el.addEventListener(ev,e=>{if(el===audio)fn(e);});}
+function bindAudio(el,ev,fn){el.addEventListener(ev,e=>{if(st.mode==='preview'&&isRecordingElement(recording,el,trackKey(queue.current)))fn(e);});}
 const onAudio=(ev,fn)=>{audioHandlers.push([ev,fn]);bindAudio(elA,ev,fn);for(const e of media.all())bindAudio(e.el,ev,fn);};
 const trackKey=t=>t?String(t.id)+'|'+String(t.title)+'|'+String(t.artist):'';
 const releaseAudio=el=>{try{el.pause();el.removeAttribute('src');el.load();el.remove();}catch{}};
@@ -68,14 +69,14 @@ function activateMedia(track,vid,urls,kind='full'){
   if(!isAndroidApp()&&/iPhone|iPad|iPod/.test(navigator.userAgent||'')){
     if(audio!==elA){try{audio.pause();}catch{}audio=elA;}
     if(audio.getAttribute('src')!==urls[0])audio.src=urls[0];
-    audio.loop=false;audio.volume=vol;audio.muted=false;return {el:audio};
+    audio.loop=false;audio.volume=vol;audio.muted=false;recording={el:audio,key:trackKey(track),url:audio.getAttribute('src')||urls[0]};return {el:audio};
   }
   const e=getMedia(track,vid,urls,kind);
   if(!e)return null;
   if(audio!==e.el){try{audio.pause();}catch{}audio=e.el;}
   audio.volume=vol;audio.muted=false;audio.loop=false;
   audio.defaultPlaybackRate=rate;audio.playbackRate=rate;
-  return e;
+  recording={el:audio,key:trackKey(track),url:e.url};return e;
 }
 function resetMediaTime(el,at=0){
   try{if(Math.abs(el.currentTime-at)>.025)el.currentTime=at;}catch{}
@@ -109,16 +110,10 @@ function silentWavUrl() {
   new Uint8Array(buf, 44).fill(128);
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
-let keep = null;
-function keepOn() {
-  try {
-    if (!keep) { keep = new Audio(silentWavUrl()); keep.loop = true; keep.volume = 0.02; }
-    keep.play().catch(() => {});
-  } catch { /* ignore */ }
-}
-function keepOff() {
-  try { if (keep) keep.pause(); } catch { /* ignore */ }
-}
+// Never start a looping silent track in the active media slot. It competes
+// with the real source for Android audio focus and reports a one-second clock.
+function keepOn() {}
+function keepOff() {}
 
 export function onPlayer(fn) { subs.add(fn); return () => subs.delete(fn); }
 function emit(ev) {
@@ -199,7 +194,7 @@ function onYtState(e) {
   if(st.mode!=='yt')return;
   try{const actual=e.target?.getVideoData?.()?.video_id;if(actual&&st.vid&&actual!==st.vid)return;}catch{}
   const s=e.data;
-  if (s === 1) { markActivityPlay(); ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); schedulePrefetch(); }
+  if (s === 1) {try{const d=Number(yt?.getDuration?.());if(!validRecordingDuration(d,queue.current?.duration)){fallbackToPreview();return;}}catch{} markActivityPlay(); ytBegan = loadId; noteStart('yt'); st.playing = true; st.loading = false; st.message = ''; clearTimeout(watchdog); failChain = 0; if (rate !== 1) applyRate(); schedulePrefetch(); }
   else if (s === 2) {
     st.playing = false;
     // Телефон/YouTube поставили на паузу в фоне, а пользователь паузу не нажимал: пробуем продолжить.
@@ -210,7 +205,7 @@ function onYtState(e) {
     }
   }
   else if (s === 3) { st.loading = true; }
-  else if (s === 0) { handleEnded(); return; }
+  else if (s === 0) { if(ytBegan!==loadId||!validRecordingDuration(yt?.getDuration?.(),queue.current?.duration)){fallbackToPreview();return;}handleEnded(); return; }
   emit('state');
   syncSession();
 }
@@ -223,8 +218,10 @@ function onYtError() {
 function fallbackToPreview() {
   const track = queue.current;
   clearTimeout(watchdog);
+  st.mode=null;st.playing=false;st.full=false;recording=null;
+  try{audio.pause();}catch{}
   if (yt) { try { yt.stopVideo(); } catch { /* ignore */ } }
-  if (!track) return;
+  if (!track||userPaused) return;
   const id = loadId;
   // Фрагмент 30 секунд — самый последний вариант. Сначала ещё раз ищем полный трек звуком: по видео, потом по названию.
   const inMkwApp = /MKWApp\//.test(navigator.userAgent || '');
@@ -233,7 +230,7 @@ function fallbackToPreview() {
     st.loading = true; st.playing = false; st.message = 'Ищу полную версию…';
     emit('state');
     rescue(track, id).then((ok) => {
-      if (ok || id !== loadId) return;
+      if (ok || id !== loadId || userPaused) return;
       if (inMkwApp) {
         st.loading = false; st.playing = false;
         st.message = 'Полная версия не запустилась. Нажмите ▶, чтобы повторить запуск.';
@@ -313,7 +310,7 @@ function findYouTube(t) { findYouTubeId(t).catch(() => {}); }
 
 // ---------- запуск трека ----------
 function stopAll() {
-  st.mode=null;
+  st.mode=null;recording=null;
   xfCancel();
   clearTimeout(watchdog);
   try { audio.pause(); } catch { /* ignore */ }
@@ -321,7 +318,7 @@ function stopAll() {
   st.playing = false;
 }
 
-async function startCurrent() {
+async function startCurrent(at=0) {
   const track = queue.current;
   const id = ++loadId;
   startT0 = performance.now();startNet=netKey();clearTimeout(prefetchTimer);
@@ -337,7 +334,7 @@ async function startCurrent() {
   }
   st.mode = null; st.full = false; st.vid = '';
   st.loading = true;
-  st.time=0;playbackClock.reset(0);lyricsClock.reset(0);
+  st.time=0;pendingPosition=0;playbackClock.reset(0);lyricsClock.reset(0);
   st.duration=track.duration||0;
   st.message = '';
   emit('track');
@@ -377,7 +374,6 @@ async function startCurrent() {
       else if (!urls && !isAndroidApp() && preferStream()) urls = await Promise.race([resolveStream(vid, track), waitMs(2500)]);
       if (id !== loadId) return;
       // экран выключен (в приложении это bgNow) и звук не нашёлся — сразу готовый трек из лайков, а не полминуты тишины
-      if (!(urls && urls.length) && bgNow() && playSpare(track, id)) return;
       if (urls && urls.length) { startStream(track, vid, urls, id, 0); return; }
       // Наперегонки: видео уже запускается, а звук ищется рядом. Если звук нашёлся раньше, чем видео заиграло
       // (медленный интернет, блокировки), — сразу играем звуком: он стартует быстрее и не боится выключенного экрана.
@@ -424,7 +420,7 @@ async function startYT(track, vid, id, at = 0) {
     // пока грузился плеер YouTube, звук уже нашёлся — играем звуком
     const ready = !at && streamsOn() && peekStream(vid);
     if (ready && ready.length) { startStream(track, vid, ready, id, 0); return true; }
-    st.mode = 'yt'; st.full = true;
+    recording=null;st.vid=vid;st.mode = 'yt'; st.full = true;
     if (streamsOn()) armSilent(); else keepOn();
     if (at > 0) p.loadVideoById(vid, at); else p.loadVideoById(vid);
     // Не заиграло само (iPhone просит нажать): не прыгаем на фрагмент, а просим нажать ▶.
@@ -450,30 +446,22 @@ async function startYT(track, vid, id, at = 0) {
 
 // «Слушать в фоне»: пока играет видео, основной аудиоплеер крутит тишину. Когда гаснет экран,
 // мы просто меняем ему источник на настоящий звук — браузер не считает это новым запуском и не блокирует.
-let silentUrl = null;
-function armSilent() {
-  try {
-    if (!silentUrl) silentUrl = silentWavUrl();
-    // Don't overwrite an element holding a previously buffered track.
-    // Keep the existing media session separate from the silent wake signal.
-    if(media.byElement(audio)){keepOn();return;}
-    audio.loop=true;if(audio.src!==silentUrl)audio.src=silentUrl;
-    audio.play().catch(()=>{});
-  } catch { /* ignore */ }
-}
+function armSilent() {}
 
 // Полный трек через <audio>. При ошибке пробуем следующую ссылку, потом видеоплеер.
 let streamUrls = [];
 function startStream(track, vid, urls, id, at, noLog) {
   if (id !== loadId||userPaused) return;
-  st.mode='preview';
+  if(st.mode==='preview'&&recording?.key===trackKey(track)&&recording.url===urls[0]&&st.full&&!audio.paused&&!st.loading)return;
+  st.mode=null;recording=null;
   if (yt) { try { yt.stopVideo(); } catch { /* ignore */ } }
   keepOff();
   streamUrls = [...urls];
   st.full = true; st.vid = vid; st.loading = true;st.playing=false;
   const entry=activateMedia(track,vid,streamUrls);
-  if(!entry){st.loading=false;st.message='Не удалось подготовить звук';emit('state');return;}
-  const el=audio;if(Number.isFinite(el.duration)&&el.duration>0)st.duration=el.duration;resetMediaTime(el,at);
+  if(!entry){st.loading=false;st.full=false;st.message='Не удалось подготовить звук. Нажмите ▶, чтобы повторить.';emit('state');return;}
+  st.mode='preview';
+  const el=audio;if(!validRecordingDuration(el.duration,track.duration)){streamFailed(id);return;}if(Number.isFinite(el.duration)&&el.duration>0)st.duration=el.duration;resetMediaTime(el,at);
   playbackClock.reset(at||0);lyricsClock.reset(at||0);
   const go = () => {
     if (id !== loadId || audio !== el || userPaused) return; // уже другой трек — старая перемотка не должна его сдвинуть
@@ -494,16 +482,16 @@ function startStream(track, vid, urls, id, at, noLog) {
   emit('state');
 }
 function streamFailed(id) {
-  if (id !== loadId) return;
+  if (id !== loadId||!recording) return;
   xfDone();
   const track = queue.current;
-  const atBeforeFailure=audio.currentTime||st.time||0;
+  const atBeforeFailure=st.time||0;
   const bad = streamUrls.shift();
-  const failedEl=audio;audio=elA;media.forget(failedEl,protectedAudio());
+  const failedEl=audio;recording=null;st.mode=null;st.playing=false;st.loading=true;try{failedEl.pause();}catch{}audio=elA;media.forget(failedEl,protectedAudio());
   if (st.vid && bad) dropStream(st.vid, bad);
   if (streamUrls.length) { startStream(track, st.vid, streamUrls, id, atBeforeFailure); return; }
   // звук не пошёл ни по одной ссылке — видеоплеер (если видео есть), иначе фрагмент
-  st.full = false;
+  st.full = false;emit('state');
   if (!/^[\w-]{11}$/.test(st.vid || '')) { fallbackToPreview(); return; }
   const at = st.time || 0;
   if (hiddenNow()) { bgFallback(track, id, at).then((ok) => { if (!ok && id === loadId) startYT(track, st.vid, id, at).then((y) => { if (!y && id === loadId) fallbackToPreview(); }); }); return; }
@@ -513,11 +501,11 @@ function streamFailed(id) {
 // iPhone разрешает звук только после касания: «разогреваем» основной плеер при первом касании экрана
 function unlockAudio() {
   document.removeEventListener('pointerdown', unlockAudio, true);
-  if (audio.src) return;
+  if (isAndroidApp()||!/iPhone|iPad|iPod/.test(navigator.userAgent||'')||elA.src) return;
   try {
     const blob = silentWavUrl();
-    audio.src = blob; audio.muted = true;
-    audio.play().then(() => { if (audio.src === blob) audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
+    elA.src = blob; elA.muted = true;
+    elA.play().then(() => {if(elA.src===blob){elA.pause();elA.removeAttribute('src');elA.load();}elA.muted=false;URL.revokeObjectURL(blob);}).catch(()=>{elA.muted=false;URL.revokeObjectURL(blob);});
   } catch { /* ignore */ }
 }
 document.addEventListener('pointerdown', unlockAudio, true);
@@ -533,7 +521,7 @@ export function wrongVersion() {
   xfDone();
   const track = queue.current, id = loadId;
   const rest = markWrong(track && track.id, st.vid, streamUrls[0]);
-  const rejected=audio;audio=elA;media.forget(rejected,protectedAudio());
+  const rejected=audio;recording=null;st.mode=null;st.playing=false;st.loading=true;try{rejected.pause();}catch{}audio=elA;media.forget(rejected,protectedAudio());
   if (rest.length) { startStream(track, st.vid, rest, id, 0); return true; }
   st.full = false;
   if (/^[\w-]{11}$/.test(st.vid || '')) startYT(track, st.vid, id, 0).then((ok) => { if (!ok && id === loadId) fallbackToPreview(); });
@@ -573,12 +561,12 @@ document.addEventListener('visibilitychange', onHide);
 
 function startPreview(track, id) {
   if (id !== loadId) return;
-  st.mode = 'preview'; st.full = false;
+  st.mode = null; st.full = Boolean(track.auId);recording=null;
   st.loading=true;
   const url=track.auId?audiusStreamUrl(track.auId):proxify(track.previewUrl);
   const entry=activateMedia(track,'preview:'+track.id,[url],'preview');
   if(!entry){unavailable(id);return;}
-  resetMediaTime(audio,0);playbackClock.reset(0);lyricsClock.reset(0);
+  st.mode='preview';if(track.auId){st.vid='au:'+track.auId;streamUrls=[url];}resetMediaTime(audio,0);playbackClock.reset(0);lyricsClock.reset(0);
   const previewEl=audio;
   audio.play().then(() => { if(id===loadId&&audio===previewEl)logPlay(track); }).catch((e) => {
     if (id !== loadId) return;
@@ -607,7 +595,6 @@ async function rescue(track, id) {
 function toPreview(track, id) {
   if (id !== loadId) return;
   // экран выключен: вместо фрагмента 30 сек — полный трек из лайков, звук для которого уже найден
-  if (bgNow() && playSpare(track, id)) return;
   if (!track.previewUrl) { unavailable(id); return; }
   st.message = 'Полный трек недоступен, играет фрагмент 30 сек';
   startPreview(track, id);
@@ -636,16 +623,8 @@ function upgradeLater(track, id) {
 
 function unavailable(id) {
   if (id !== loadId) return;
-  st.message = 'Трек недоступен, пропускаю';
-  st.loading = false;
-  st.playing = false;
-  failChain += 1;
-  emit('error');
-  if (failChain < Math.max(queue.length, 1)) {
-    const t = queue.next(false);
-    if (t) { startCurrent(); return; }
-  }
-  failChain = 0;
+  stopAll();st.message='Трек недоступен. Нажмите ▶, чтобы повторить.';
+  st.loading=false;st.playing=false;emit('error');
   emit('state');
   syncSession();
 }
@@ -670,6 +649,7 @@ function restart() {
 onAudio('playing', () => {
   if (st.mode !== 'preview') return;
   if(audio.paused||userPaused)return;
+  if(!validRecordingDuration(audio.duration,queue.current?.duration,st.full)){streamFailed(loadId);return;}
   markActivityPlay();
   if(st.full)noteStart('st');
   if(Number.isFinite(audio.duration)&&audio.duration>0)st.duration=audio.duration;
@@ -683,9 +663,11 @@ onAudio('pause', () => {
 });
 onAudio('waiting', () => { if (st.mode === 'preview'&&audio.readyState<3) { st.loading = true; emit('state'); } });
 onAudio('ended', () => { if (st.mode === 'preview'&&audio.ended) handleEnded(); });
-onAudio('error', () => { if (st.mode !== 'preview' || !audio.src || !audio.error || audio.src.startsWith('blob:')) return; if (st.full) streamFailed(loadId); else unavailable(loadId); });
+onAudio('error', () => { if (st.mode !== 'preview' || !audio.src || !audio.error) return; if (st.full) streamFailed(loadId); else unavailable(loadId); });
 onAudio('loadedmetadata', () => {
-  if (st.mode === 'preview' && Number.isFinite(audio.duration)) { st.duration = audio.duration; emit('time'); }
+  if(st.mode!=='preview')return;
+  if(!validRecordingDuration(audio.duration,queue.current?.duration,st.full)){streamFailed(loadId);return;}
+  if(Number.isFinite(audio.duration)&&audio.duration>0){st.duration=audio.duration;emit('time');}
 });
 
 // Обновление времени.
@@ -704,7 +686,7 @@ setInterval(() => {
   if (st.mode === 'yt' && yt && yt.getDuration) {
     try {
       const d = yt.getDuration();
-      if (d > 0) st.duration = d;
+      if(d>0){if(!validRecordingDuration(d,queue.current?.duration)){fallbackToPreview();return;}st.duration=d;}
     } catch { /* duration can be unavailable during startup */ }
   }
   st.time = getPlaybackTime();
@@ -759,7 +741,7 @@ function xfCheck() {
   const src = xfSrc(nxt);
   if (!src) return;
   const prepared=getMedia(nxt,src.key,src.urls);
-  const other=prepared?.el;if(!other||other===audio)return;
+  const other=prepared?.el;if(!other||other===audio||!validRecordingDuration(other.duration,nxt.duration))return;
   if(left>X){xfPre=nxt.id;return;}
   if(!bufferAtStart(other)&&other.readyState<3)return;
   xfStart(nxt, src, other, Math.max(1, Math.min(X, left - 0.4)), fromYt);
@@ -782,7 +764,7 @@ function xfStart(nxt, src, other, dur, fromYt) {
     emit('done');
     if (queue.next(true) !== nxt) { xf = null; freeEl(other); if (queue.current) startCurrent(); return; }
     ++loadId; clearTimeout(watchdog);
-    audio = other; volFor = nxt.id; xfPre = '';
+    audio = other;recording={el:other,key:trackKey(nxt),url:other.getAttribute('src')||src.urls[0]}; volFor = nxt.id; xfPre = '';
     st.mode = 'preview'; st.full = true; st.vid = src.key; st.loading = false; st.playing = true;
     st.time = 0; st.duration = nxt.duration || 0; st.message = '';
     streamUrls = [...src.urls]; startT0 = 0;
@@ -825,7 +807,7 @@ function sourceTime() {
         if (Number.isFinite(value) && value >= 0) return value;
       } catch { /* используем последний известный таймкод */ }
     }
-    if (st.mode === 'preview' && audio) {
+    if (st.mode === 'preview' && isRecordingElement(recording,audio,trackKey(queue.current)) && validRecordingDuration(audio.duration,queue.current?.duration,st.full)) {
       const value = Number(audio.currentTime);
       if (Number.isFinite(value) && value >= 0) return value;
     }
@@ -920,9 +902,10 @@ export function previousTrack() {
 export function toggle() {
   if (!queue.current) return;
   xfDone();
-  if (!st.mode) { if (!st.loading) startCurrent(); return; }
+  if (!st.mode) { if(st.loading)pause();else {const at=pendingPosition;startCurrent();if(at>0)resumeAt(at);}return; }
   if (st.mode === 'yt' && yt) {
     if (st.playing) { userPaused = true; keepOff(); yt.pauseVideo(); try { audio.pause(); } catch { /* ignore */ } } else { userPaused = false; if (streamsOn()) armSilent(); else keepOn(); yt.playVideo(); }
+  } else if(!isRecordingElement(recording,audio,trackKey(queue.current))){startCurrent();
   } else if (audio.paused) {
     userPaused = false;
     audio.play().catch(() => {});
@@ -1012,7 +995,7 @@ export function stop() {
   keepOff();
   try { audio.pause(); } catch { /* ignore */ }
   queue.clear();
-  const old=audio;audio=elA;for(const e of media.all())media.drop(e.key);
+  const old=audio;recording=null;audio=elA;for(const e of media.all())media.drop(e.key);
   if(old===elA)freeEl(old);
   setSleep(0);
   startCurrent();
@@ -1102,7 +1085,11 @@ onPlayer((ev) => {
 });
 
 /** Продолжить с того места, где оборвалось (не старше 15 минут). */
-export function resumeSession() {
+function resumeAt(at){
+  const cur=queue.current;const off=onPlayer(ev=>{if(queue.current!==cur){off();return;}if(ev==='state'&&st.playing&&st.duration>at){off();seek(at);}});setTimeout(off,30000);
+}
+export function preserveForUpdate(){if(st.mode)st.time=getPlaybackTime();saveSession(true);savePos(true);try{sessionStorage.setItem('mkw.restore-update',String(Date.now()));}catch{}}
+export function resumeSession(allowPaused=false) {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(SESS) || 'null'); } catch { s = null; }
   // позиция и «играет / пауза» лежат отдельным маленьким ключом — он свежее
@@ -1111,18 +1098,11 @@ export function resumeSession() {
     const curIt = s && Array.isArray(s.items) ? s.items[Math.min(s.items.length - 1, Math.max(0, s.index || 0))] : null;
     if (p && curIt && p.id === curIt.id) { s.time = p.time; s.playing = p.playing; s.at = Math.max(s.at || 0, p.at || 0); }
   } catch { /* ignore */ }
-  if (!s || !Array.isArray(s.items) || !s.items.length || !s.playing || Date.now() - (s.at || 0) > 15 * 60000) return false;
+  if (!s || !Array.isArray(s.items) || !s.items.length || (!s.playing&&!allowPaused) || Date.now() - (s.at || 0) > 15 * 60000) return false;
   if (queue.current) return false; // уже что-то играет
-  const at = Math.max(0, (s.time || 0) - 1);
-  playTracks(s.items, Math.min(s.items.length - 1, Math.max(0, s.index || 0)));
-  if (at > 3) {
-    const cur = queue.current;
-    const off = onPlayer((ev) => {
-      if (queue.current !== cur) { off(); return; } // переключили трек — позиция уже не нужна
-      if (ev === 'state' && st.playing && st.duration > at) { off(); try { seek(at); } catch { /* ignore */ } }
-    });
-    setTimeout(off, 30000);
-  }
+  const at=Math.max(0,Number(s.time)||0),index=Math.min(s.items.length-1,Math.max(0,s.index||0));
+  if(!s.playing){queue.set(s.items,index);st.mode=null;st.time=at;st.duration=queue.current?.duration||0;st.playing=false;st.loading=false;pendingPosition=at;emit('queue');emit('track');setSession(queue.current);return true;}
+  playTracks(s.items,index);if(at>3)resumeAt(at);
   return true;
 }
 

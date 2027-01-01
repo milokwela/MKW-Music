@@ -85,6 +85,8 @@ export function pickTrack(t) {
     previewUrl: String(t?.previewUrl ?? ''),
     duration: Number(t?.duration) || 0,
     genre: String(t?.genre ?? ''),
+    year: String(t?.year ?? '').slice(0,4),
+    releaseDate: /^\d{4}-\d{2}-\d{2}$/.test(t?.releaseDate||'') ? t.releaseDate : '',
     ytId: String(t?.ytId ?? ''),
     auId: String(t?.auId ?? ''),
     noYt: Boolean(t?.noYt),

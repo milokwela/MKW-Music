@@ -1,6 +1,7 @@
 // Карусель обложек в большом плеере: тянете пальцем (или мышью) влево/вправо, чтобы переключить трек.
 import * as player from './player.js';
 import { $, h, icon } from './ui.js';
+import { artUrl } from './utils.js';
 
 const GAP = 32;
 const big = (u) => u.replace(/\/\d+x\d+(bb)?\./, '/600x600bb.');
@@ -8,7 +9,18 @@ let slideRaf=0,slideX=0,lastSignature='',down = false, lock = null, sx = 0, sy =
 
 function slide(t, cls) {
   const d = h('div', { class: `car-slide ${cls}` });
-  d.appendChild(t && t.artwork ? h('img', { src: big(t.artwork), alt: '', draggable: 'false' }) : icon('music'));
+  if(t?.artwork){
+    const url=artUrl(t.artwork,200);
+    const img=h('img',{src:url,alt:'',draggable:'false',loading:cls==='cur'?'eager':'lazy',decoding:'async'});
+    d.appendChild(img);
+    // Keep the already available thumbnail while a larger image decodes.
+    if(cls==='cur')setTimeout(()=>{
+      if(!img.isConnected||!img.complete||!img.naturalWidth||player.st.loading)return;
+      const hi=big(t.artwork);if(hi===url)return;
+      const upgrade=new Image();upgrade.src=hi;
+      upgrade.decode().then(()=>{if(img.isConnected&&d.classList.contains('cur'))img.src=hi;}).catch(()=>{});
+    },1300);
+  }else d.appendChild(icon('music'));
   return d;
 }
 
@@ -73,7 +85,7 @@ export function initCarousel() {
     else setX(0);
   };
   art.addEventListener('pointerup', end);
-  art.addEventListener('pointercancel', end);
+  art.addEventListener('pointercancel', () => {down=false;moved=true;if(slideRaf){cancelAnimationFrame(slideRaf);slideRaf=0;}const tr=$('#fp-art .car-track');if(tr)tr.style.transition='';setX(0);});
   art.addEventListener('click', (e) => {
     if (moved) { moved = false; return; }
     if (e.target.closest('.car-slide.next')) player.next();
