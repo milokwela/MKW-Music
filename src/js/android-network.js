@@ -67,7 +67,7 @@ export function setDataSaver(value) {
   try { localStorage.setItem('mkw.android.dataSaver', value ? '1' : '0'); } catch { /* storage may be full */ }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('mkw-network-mode'));
 }
-export const prefetchTrackLimit = () => !isAndroidApp() ? 2 : (leanNetworkMode() || isMeteredNetwork() || networkInfo().vpn ? 1 : 2);
+export const prefetchTrackLimit = (wave=false) => !isAndroidApp() ? (wave?3:2) : (systemDataSaverOn()||dataSaverOn()?1:wave?3:leanNetworkMode()?1:3);
 export const canPrefetchSpare = () => !isAndroidApp() || (!leanNetworkMode() && !isMeteredNetwork() && !networkInfo().vpn);
 export const sparePrefetchLimit = () => !isAndroidApp() ? 3 : (leanNetworkMode() || isMeteredNetwork() || networkInfo().vpn ? 0 : 2);
 export const searchCountryLimit = () => !isAndroidApp() ? 3 : leanNetworkMode() ? 1 : (isMeteredNetwork() || networkInfo().vpn) ? 2 : 3;

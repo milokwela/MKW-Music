@@ -619,6 +619,34 @@ public class AppActivity extends Activity {
         }
     }
 
+    private android.media.AudioDeviceCallback audioDeviceCallback;
+    private final Runnable audioRouteUpdate = this::replyAudio;
+    private void watchAudioRoute() {
+        if (audioDeviceCallback != null) return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            audioDeviceCallback = new android.media.AudioDeviceCallback() {
+                private void changed() {
+                    if (root == null || !visible) return;
+                    root.removeCallbacks(audioRouteUpdate);
+                    root.postDelayed(audioRouteUpdate, 250);
+                }
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] devices) { changed(); }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] devices) { changed(); }
+            };
+            am.registerAudioDeviceCallback(audioDeviceCallback, new Handler(android.os.Looper.getMainLooper()));
+        } catch (Exception ignored) { audioDeviceCallback = null; }
+    }
+    private void unwatchAudioRoute() {
+        if (root != null) root.removeCallbacks(audioRouteUpdate);
+        if (audioDeviceCallback == null) return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            am.unregisterAudioDeviceCallback(audioDeviceCallback);
+        } catch (Exception ignored) {}
+        audioDeviceCallback = null;
+    }
+
     private void replyAudio() {
         try {
             android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
@@ -627,7 +655,20 @@ public class AppActivity extends Activity {
             o.put("vol", max > 0 ? am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (double) max : 0);
             String kind = "phone", name = "";
             int best = 0;
-            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+            // Android 13+: report the route anticipated for media playback rather
+            // than claiming every connected Bluetooth device is currently active.
+            java.util.List<android.media.AudioDeviceInfo> outputs = java.util.Arrays.asList(
+                    am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS));
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    java.util.List<android.media.AudioDeviceInfo> routed = am.getAudioDevicesForAttributes(
+                            new android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                    if (routed != null && !routed.isEmpty()) outputs = routed;
+                } catch (Exception ignored) {}
+            }
+            for (android.media.AudioDeviceInfo d : outputs) {
                 int t = d.getType();
                 int rank; String k;
                 if (t == 8 || t == 26 || t == 27 || t == 23 || t == 30) { rank = 3; k = "bt"; }       // Bluetooth A2DP / LE / слуховой аппарат
@@ -1124,6 +1165,7 @@ public class AppActivity extends Activity {
         if (recoverPending) { recoverPending = false; recreate(); return; }
         runJs("window.__mkwFg=true;window.dispatchEvent(new Event('mkw-fg'))");
         watchPerf();
+        watchAudioRoute();
         pushPerf();
         pushNetwork();
         if (root != null) { root.removeCallbacks(perfTick); root.postDelayed(perfTick, 30000); root.postDelayed(this::checkAlive, 1200); }
@@ -1134,6 +1176,7 @@ public class AppActivity extends Activity {
         super.onStop();
         visible = false;
         unwatchPerf();
+        unwatchAudioRoute();
         runJs("window.__mkwFg=false;window.dispatchEvent(new Event('mkw-fg'))");
         // после звонка приложение не должно оставаться поверх экрана блокировки
         try { if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false); } catch (Exception ignored) { /* не критично */ }
@@ -1169,6 +1212,7 @@ public class AppActivity extends Activity {
         super.onResume();
         runJs("window.__mkwFsi=" + Notifier.fullScreenOk(this) + ";window.dispatchEvent(new Event('mkw-fsi'))");
         pushNetwork();
+        if (root != null) { root.removeCallbacks(audioRouteUpdate); root.postDelayed(audioRouteUpdate, 300); }
         if (root != null) root.postDelayed(this::askFullScreenOnce, 6000);
         wakeForCall(getIntent());
         if (updaterObj != null) updaterObj.onResume(updVersion.isEmpty() ? prefs().getString("upd_need_ver", "") : updVersion,
@@ -1497,6 +1541,7 @@ public class AppActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        unwatchAudioRoute();
         if (current == this) current = null;
         if (networkCallback != null) {
             try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(networkCallback); }

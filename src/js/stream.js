@@ -15,7 +15,8 @@ const PIPED = ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de',
 
 const memo = new Map();   // id видео → Promise<string[]>
 const meta = new Map();   // ссылка → { src, label, id } — откуда звук и что за запись
-const done = new Map();   // id видео → string[] (уже найдено)
+const done = new Map();
+const resolvedAt=new Map();   // id видео → string[] (уже найдено)
 let lastOk = (() => { try { return localStorage.getItem(GKEY) || ''; } catch { return ''; } })();
 
 // На телефоне «Слушать в фоне» включено по умолчанию (выключить можно в Настройках), на компьютере — по желанию
@@ -24,7 +25,13 @@ const inApp = /MKWApp\//.test((typeof navigator !== 'undefined' && navigator.use
 // только в приложении: в браузере фоновый звук работал нестабильно, там музыка играет обычным плеером
 export const streamsOn = () => { if (!inApp) return false; try { const v = localStorage.getItem(KEY); if (v === '1') return true; if (v === '0') return false; } catch { /* ignore */ } return touch(); };
 export function setStreams(v) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* ignore */ } }
-export const peekStream = (vid) => done.get(vid) || null;
+export const peekStream = vid=>{
+  const urls=done.get(vid);if(!urls)return null;
+  if(Date.now()-(resolvedAt.get(vid)||0)>25*60000){done.delete(vid);resolvedAt.delete(vid);return null;}
+  const fresh=urls.filter(u=>{try{const expires=Number(new URL(u).searchParams.get('expire'));return !expires||expires*1000>Date.now()+30000;}catch{return true;}});
+  if(!fresh.length){done.delete(vid);resolvedAt.delete(vid);return null;}
+  return fresh;
+};
 
 async function getJson(url, ms, signal) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
@@ -132,7 +139,7 @@ export function markWrong(tid, vid, url) {
 export const streamSource = new Map(); // id видео → откуда звук (youtube / soundcloud / mirror)
 export function resolveStream(vid, t, force) {
   if (!vid || (!streamsOn() && !force)) return Promise.resolve(null);
-  if (done.has(vid)) return Promise.resolve(done.get(vid));
+  const cached=peekStream(vid);if(cached)return Promise.resolve(cached);
   if (memo.has(vid)) return memo.get(vid);
   const isYt = /^[\w-]{11}$/.test(vid); // валидный 11-символьный YouTube ID; sc:… ищем по названию
   const orderedInv = [...INV].sort((a, b) => (b === lastOk) - (a === lastOk));
@@ -182,10 +189,10 @@ export function resolveStream(vid, t, force) {
     return r;
   })().then((r) => {
     if (!r.worker) for (const u of r.urls) meta.set(u, { src: 'mirror', label: r.label || 'зеркало YouTube', id: r.id || 'yt' + vid });
-    done.set(vid, r.urls);
+    done.set(vid,r.urls);resolvedAt.set(vid,Date.now());
     streamSource.set(vid, /^https?:/.test(r.src) ? 'mirror' : r.src);
     if (r.src !== 'worker') { lastOk = r.src; try { localStorage.setItem(GKEY, r.src); } catch { /* ignore */ } }
-    if (done.size > 60) done.delete(done.keys().next().value);
+    if(done.size>60){const oldest=done.keys().next().value;done.delete(oldest);resolvedAt.delete(oldest);}
     return r.urls;
   }).catch(() => null).finally(() => { controller.abort(); memo.delete(vid); });
   memo.set(vid, p);
@@ -229,3 +236,4 @@ export async function checkBackground(vid, t) {
   } else add(false, 'Звук для этого трека не нашёлся ни на одном источнике');
   return out;
 }
+

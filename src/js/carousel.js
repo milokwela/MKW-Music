@@ -4,7 +4,7 @@ import { $, h, icon } from './ui.js';
 
 const GAP = 32;
 const big = (u) => u.replace(/\/\d+x\d+(bb)?\./, '/600x600bb.');
-let down = false, lock = null, sx = 0, sy = 0, dx = 0, t0 = 0, pid = 0, moved = false, busy = false;
+let slideRaf=0,slideX=0,lastSignature='',down = false, lock = null, sx = 0, sy = 0, dx = 0, t0 = 0, pid = 0, moved = false, busy = false;
 
 function slide(t, cls) {
   const d = h('div', { class: `car-slide ${cls}` });
@@ -20,6 +20,8 @@ export function renderCarousel() {
   const wave = Boolean(q.current && q.current.wave) || window.matchMedia('(min-width: 900px)').matches;
   const prev = wave ? null : items[i - 1] || (wrap ? items[items.length - 1] : null);
   const next = wave ? null : items[i + 1] || (wrap ? items[0] : null);
+  const signature=JSON.stringify([wave,prev?.id,prev?.artwork,q.current?.id,q.current?.artwork,next?.id,next?.artwork]);
+  if(signature===lastSignature&&art.firstChild)return;lastSignature=signature;
   art._off = wave;
   art._p = Boolean(prev);
   art._n = Boolean(next);
@@ -54,12 +56,12 @@ export function initCarousel() {
       moved = true;
       let v = dx;
       if ((v > 0 && !art._p) || (v < 0 && !art._n)) v *= 0.3;   // упругий край
-      setX(v);
+      slideX=v;if(!slideRaf)slideRaf=requestAnimationFrame(()=>{slideRaf=0;setX(slideX);});
     }
   });
   const end = () => {
     if (!down) return;
-    down = false;
+    down=false;if(slideRaf){cancelAnimationFrame(slideRaf);slideRaf=0;}
     if (lock !== 'x') return;
     const w = art.clientWidth || 300;
     const v = Math.abs(dx) / Math.max(1, Date.now() - t0);
@@ -84,3 +86,4 @@ export function initCarousel() {
     else if (e.key === 'ArrowLeft') player.prev();
   });
 }
+

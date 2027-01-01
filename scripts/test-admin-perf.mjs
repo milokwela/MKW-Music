@@ -32,13 +32,13 @@ test('statistics weight frame duration by sample count and flag insufficient dat
  assert.match(deviceFindings({...m,pr:1})[0],/Мало замеров/);
  assert.match(classifyError('TypeError: classList'),/Интерфейс/);
 });
-test('speed variant can offer different artist but rejects unrelated titles',()=>{
+test('speed variant rejects unrelated performers and titles',()=>{
  const v=originalVersion('Synthetic Song (SUPER SPED UP)');
  const list=originalCandidates([
  {trackName:'Synthetic Song',artistName:'Original',duration:200,syncedLyrics:'test'},
  {trackName:'Synthetic Song',artistName:'Remixer',duration:180,syncedLyrics:'test'},
  {trackName:'Other',artistName:'Remixer',duration:180,syncedLyrics:'test'}],v,100,{artist:'Remixer'});
- assert.equal(list.length,2);assert.equal(list[0].sameArtist,true);assert.equal(list[1].sameArtist,false);
+ assert.equal(list.length,1);assert.equal(list[0].sameArtist,true);
  assert.equal(versionFactor({slow:true},200,100),2);
 });
 import {createListeningMeter} from '../src/js/activity-period.js';

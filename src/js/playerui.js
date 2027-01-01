@@ -13,7 +13,7 @@ import { inBg } from './quality.js';
 
 const { queue, st } = player;
 let seeking = false;
-let lastTrackId = null;
+let lastTrackId=null, lastStreamLabel='';
 
 // Затемнение с лёгким размытием под плеером: следует за пальцем, пока плеер тянут, и плавно гаснет, когда он открыт или убран.
 let scrim = null;
@@ -218,19 +218,20 @@ function renderState() {
   setIcon($('#mini-toggle svg'), playIcon);
   setIcon($('#fp-toggle svg'), playIcon);
   const badge = $('#fp-badge');
-  badge.textContent = queue.current?.wave ? 'MKW Волна' : st.mode === 'yt' ? 'MKW' : st.mode === 'preview' ? (st.full ? 'MKW · фон' : queue.current?.auId ? 'MKW · Audius' : 'MKW · фрагмент') : st.loading ? 'Загрузка…' : '';
+  const badgeText=queue.current?.wave ? 'MKW Волна' : st.mode === 'yt' ? 'MKW' : st.mode === 'preview' ? (st.full ? 'MKW · фон' : queue.current?.auId ? 'MKW · Audius' : 'MKW · фрагмент') : st.loading?'Загрузка…':'';if(badge.textContent!==badgeText)badge.textContent=badgeText;
   badge.classList.toggle('yt', st.mode === 'yt' || st.full);
   // откуда звук в фоне + «не та песня»
   let src = $('#fp-src');
   if (!src) { src = h('div', { id: 'fp-src', class: 'fp-src', hidden: '' }); $('#fp-note').after(src); }
   const info = player.currentStreamInfo();
   if (info) {
+    const sig=[info.src,info.label].join('|');
     const names = { youtube: 'YouTube', soundcloud: 'SoundCloud', audius: 'Audius', cobalt: 'YouTube', mirror: 'YouTube' };
     src.hidden = false;
-    src.replaceChildren(h('span', { text: `Фон: ${names[info.src] || 'YouTube'}${info.label && info.src !== 'youtube' && info.src !== 'mirror' && info.src !== 'cobalt' ? ` · ${info.label}` : ''}` }),
-      h('button', { type: 'button', class: 'fp-wrong', onclick: () => { if (player.wrongVersion()) toast('Ищу правильную версию…'); } }, 'Не та песня?'));
-  } else src.hidden = true;
-  $('#fp-note').textContent = st.message || (st.mode === 'preview' && !st.full && !youtubeEnabled() ? 'Полные треки появятся после подключения YouTube-ключа' : '');
+    if(sig!==lastStreamLabel||!src.childElementCount){lastStreamLabel=sig;src.replaceChildren(h('span', { text: `Фон: ${names[info.src] || 'YouTube'}${info.label && info.src !== 'youtube' && info.src !== 'mirror' && info.src !== 'cobalt' ? ` · ${info.label}` : ''}` }),
+      h('button', { type: 'button', class: 'fp-wrong', onclick: () => { if (player.wrongVersion()) toast('Ищу правильную версию…'); } }, 'Не та песня?'));}
+  } else {src.hidden=true;lastStreamLabel='';}
+  setText($('#fp-note'),st.message || (st.mode === 'preview' && !st.full && !youtubeEnabled() ? 'Полные треки появятся после подключения YouTube-ключа' : ''));
   $('#fp-shuffle').classList.toggle('on', queue.shuffle);
   $('#fp-repeat').classList.toggle('on', queue.repeat !== 'off');
   setIcon($('#fp-repeat svg'), queue.repeat === 'one' ? 'repeat-one' : 'repeat');
@@ -349,3 +350,4 @@ export function resetPlayerUI() {
   closeFull();
   lastTrackId = null;
 }
+

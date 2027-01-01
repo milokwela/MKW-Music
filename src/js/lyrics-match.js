@@ -6,12 +6,13 @@ export const variant = s => /\b(?:slow(?:ed)?|sped|speed|nightcore|daycore|remix
 function artists(s) {
   return String(s||'').split(/,|&|\s+feat\.?\s+|\s+ft\.?\s+|\s+x\s+|\s+with\s+/i).map(lyricNorm).filter(Boolean);
 }
-export function lyricMatch(candidate, track, actualDuration) {
+export function lyricMatch(candidate, track, actualDuration, {identityOnly=false}={}) {
   const title=lyricTitle(candidate.trackName||candidate.name||candidate.title);
   const want=lyricTitle(track.title);
   const foundArtists=artists(candidate.artistName||candidate.artist);
   const expected=artists(track.artist);
   if (!lyricNorm(title)||lyricNorm(title)!==lyricNorm(want)||!expected.length||!foundArtists.includes(expected[0])) return -1;
+  if(identityOnly)return 1;
   const d=Number(candidate.duration||candidate.dur)||0, dur=Number(actualDuration)||0;
   if(dur>0&&d>0&&Math.abs(d-dur)>Math.max(3, dur*.025)) return -1;
   // A recording variant must have a duration confirmation; metadata alone isn't enough.
@@ -43,7 +44,7 @@ export function originalCandidates(rows, version, actualDuration, track) {
   const seen=new Set();
   return rows.filter(r=>r && (r.syncedLyrics||r.plainLyrics||r.wordSynced||r.synced||r.plain))
     .filter(r=>lyricNorm(lyricTitle(r.trackName||r.title||r.name))===lyricNorm(version.title)
-      && Boolean(r.artistName||r.artist))
+      && lyricMatch(r,{title:version.title,artist:track.artist},0,{identityOnly:true})>=0)
     .map(r=>({...r, sameArtist:lyricMatch(r,{title:version.title,artist:track.artist},0)>=0,
       factor:versionFactor(version,actualDuration,Number(r.duration||r.dur))}))
     .sort((a,b)=>Number(b.sameArtist)-Number(a.sameArtist)||Number(Boolean(b.factor&&b.syncedLyrics))-Number(Boolean(a.factor&&a.syncedLyrics)))

@@ -3,6 +3,7 @@
 import { $, h, icon, openSheet, isSheetOpen, toast } from './ui.js';
 import { showOutPanel, hideOutPanel } from './player2.js';
 import { mi } from './icons2.js';
+import * as player from './player.js';
 
 const KIND = { bt: 'Bluetooth', wired: 'Проводные наушники', phone: 'Динамик телефона' };
 export const hasOutput = () => Boolean(window.MKWNative);
@@ -103,7 +104,7 @@ export function openOutput() {
     if (!s.has) { act.hidden = true; note.hidden = false; note.textContent = 'В этом телефоне нет Bluetooth.'; }
     else if (s.supported && !s.perm) { act.hidden = false; act.replaceChildren(mi('bluetooth'), h('span', { text: 'Разрешить и найти устройства' })); actFn = () => n.btScan(); note.hidden = false; note.textContent = 'Android спросит разрешение «Устройства поблизости». Оно нужно только для поиска, подключения и показа заряда. Геолокация не используется.'; }
     else if (s.on === false) { act.hidden = false; act.replaceChildren(mi('bluetooth'), h('span', { text: 'Включить Bluetooth' })); actFn = () => (n.btEnable ? n.btEnable() : n.bluetooth()); note.hidden = false; note.textContent = 'Bluetooth выключен. Нажмите — телефон спросит и включит его.'; autoScan = false; }
-    else { act.hidden = true; note.hidden = true; if (!autoScan && s.supported) { autoScan = true; n.btScan(); } }
+    else { act.hidden = true; note.hidden = true; if(!autoScan&&s.supported){autoScan=true;if(!player.st.playing&&!player.st.loading&&lastAudio.kind&&lastAudio.kind!=='bt')n.btScan();} }
     const devs = (s.devices || []).filter((d) => d.n);
     const conn = devs.find((d) => d.connected);
     connRssi = conn && typeof conn.rssi === 'number' ? conn.rssi : null; paintSide();
@@ -154,7 +155,8 @@ export function openOutput() {
   const t = setInterval(() => {
     if (!alive()) { stop(); return; }
     n.audio();
-    if (canBt && (k++ % 2 === 1)) n.btState();
-  }, 1500);
+    if(canBt&&(k++%2===1)&&!player.st.loading)n.btState();
+  }, 3000);
   closeCur = stop;
 }
+

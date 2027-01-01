@@ -183,3 +183,22 @@ html.touch-dev.q2 #bottom-nav::before,html.touch-dev.q2 #mini-player::before{bac
 .st-device .bad{color:#ff869e}
 .st-errors .rp-text{font-size:13px;overflow-wrap:anywhere}
 .rp-workflow .review-state{width:100%;font-size:13px}
+
+/* Player panels use transform and opacity only; no animation of layout widths. */
+#full-player.fp2 #fp-stage > :is(#fp-lyrics,#fp-q2,#fp-out2){
+  transform:translate3d(0,8px,0);transition:opacity .22s ease,transform .28s cubic-bezier(.2,.75,.2,1),visibility 0s linear .28s!important;
+  transition-delay:0s,0s,.28s!important;
+}
+#full-player.fp2:is(.lyrics-on,.queue-on,.out-on) #fp-stage > :is(#fp-lyrics,#fp-q2,#fp-out2){animation:none!important}
+#full-player.fp2.lyrics-on #fp-stage > #fp-lyrics,#full-player.fp2.queue-on #fp-stage > #fp-q2,#full-player.fp2.out-on #fp-stage > #fp-out2{
+  transform:translate3d(0,0,0);transition-delay:0s!important;
+}
+#full-player.fp2 #fp-mini-art{transition:none!important}
+#full-player.fp2 #fp-q2 .p2q-row{transition:background-color .18s}
+#full-player.fp2 #fp-q2 .p2q-row.cur{background:rgba(255,255,255,.075)}
+#full-player #fp-lyrics .ly-estimate{font-size:11px;opacity:.72;text-align:left;padding:0 4px 12px;line-height:1.4}
+#full-player #fp-lyrics .ly-beta-offer,#full-player #fp-lyrics .ly-link-btn{font-size:13px;margin:6px 0 14px}
+#full-player #fp-lyrics .ly-original-picker input{border:1px solid #ffffff24;border-radius:14px;background:#ffffff12;color:#fff;font:inherit;padding:12px;min-width:0}
+#full-player #fp-lyrics .ly-link-result{display:grid;gap:8px;line-height:1.45}
+#full-player #fp-lyrics .ly-link-sample{white-space:pre-line;font-size:14px}
+@media(prefers-reduced-motion:reduce){#full-player.fp2 #fp-stage > :is(#fp-lyrics,#fp-q2,#fp-out2){transition:none!important}}

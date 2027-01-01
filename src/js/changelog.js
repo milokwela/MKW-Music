@@ -1,5 +1,5 @@
 // История версий. Новые записи добавляйте сверху.
-export const VERSION = '0.57.4';
+export const VERSION = '0.57.5';
 export const STAGE = 'beta';
 
 export const CHANGELOG = [

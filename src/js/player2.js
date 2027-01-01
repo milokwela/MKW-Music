@@ -13,7 +13,7 @@ export const player2On = () => { try { return localStorage.getItem(KEY) !== '1';
 
 const RATES = [1, 1.25, 1.5, 2, 0.75];
 const rateText = (r) => `${String(r).replace('.', ',')}x`;
-let cvs = null, ctx = null, raf = 0, amp = 0, phase = 0, last = 0, dragging = false;
+let cvs=null,ctx=null,raf=0,amp=0,phase=0,last=0,lastDraw=0,dragging=false;
 
 // Размер полосы запоминаем и обновляем только при её изменении: раньше он спрашивался у страницы на каждом кадре,
 // и страница 60 раз в секунду пересчитывала раскладку всего плеера.
@@ -33,7 +33,7 @@ function draw() {
   const w = cw, hh = chh, mid = hh / 2;
   if (!w) return;
   const seek = $('#fp-seek');
-  const frac = dragging && seek ? Number(seek.value) / 1000 : (st.duration > 0 ? Math.min(1, st.time / st.duration) : 0);
+  const frac = dragging && seek ? Number(seek.value) / 1000 : (st.duration>0?Math.min(1,player.getLyricsTime()/st.duration):0);
   const x = 3 + frac * (w - 6);
   ctx.clearRect(0, 0, w, hh);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 3;
@@ -54,21 +54,24 @@ function draw() {
   ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 2); else ctx.rect(bx, by, bw, bh); ctx.fill();
 }
 const visible = () => player2On() && !inBg() && $('#full-player').classList.contains('open');
-// Волна рисуется 30 раз в секунду (на лёгком уровне графики — 20): глазу этого хватает, а работы вдвое-вчетверо меньше, чем на экране 120 Гц
-function tick(t) {
-  raf = 0;
-  if (!visible()) return;
-  if (fpEl().classList.contains('dragging')) { raf = -1; setTimeout(() => { raf = requestAnimationFrame(tick); }, 120); return; } // тянут шторку — не рисуем
-  const dt = Math.min(0.08, (t - last) / 1000 || 0.016); last = t;
-  const target = st.playing ? 1 : 0;
-  amp += (target - amp) * Math.min(1, dt * 6);
-  if (st.playing) phase += dt * 4.2;
-  draw();
-  // следующий кадр — через таймер: между кадрами страница спит, а не просыпается на каждое обновление экрана
-  if (st.playing || Math.abs(target - amp) > 0.01) { raf = -1; setTimeout(() => { raf = requestAnimationFrame(tick); }, quality() <= 1 ? 42 : 25); }
+// Composite at the display cadence, with a lower paint budget for weak devices.
+// The progress itself is read from the media clock, not the old 500 ms UI tick.
+function tick(t){
+  raf=0;if(!visible())return;
+  if(fpEl().classList.contains('dragging'))return;
+  const interval=quality()<=1?33:16;
+  if(t-lastDraw>=interval-2){
+    const dt=Math.min(.08,(t-last)/1000||.016);last=t;lastDraw=t;
+    const target=st.playing&&!st.loading?1:0;
+    amp+=(target-amp)*Math.min(1,dt*8);
+    if(target)phase=(phase+dt*4.2)%(Math.PI*2);
+    draw();
+  }
+  if(st.playing||amp>.01)raf=requestAnimationFrame(tick);
 }
-function kick() { if (!raf && visible()) { last = performance.now(); raf = requestAnimationFrame(tick); } }
-
+function kick(){
+  if(!raf&&visible()){last=performance.now();lastDraw=0;raf=requestAnimationFrame(tick);}
+}
 function paintTrack() {
   const t = queue.current, m = $('#fp-mini-art');
   if (m) m.style.backgroundImage = t && safeUrl(t.artwork) ? `url("${safeUrl(t.artwork)}")` : 'none';
@@ -77,7 +80,7 @@ function paintRate() { const b = $('#fp-speed'); if (b) { b.textContent = rateTe
 
 // ---------- «сцена» (телефон и компьютер): обложка, текст и очередь живут в одном месте, название и кнопки не двигаются ----------
 let qDirty = true;
-let stage = null, qBox = null, qFind = null, oBox = null, anim = null, collapsed = false;
+let stage=null,qBox=null,qFind=null,oBox=null,anim=null,collapsed=false,stageRaf=0,stageMode='';
 const calmUI = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fpEl = () => $('#full-player');
 const panelOpen = () => { const fp = fpEl(); return fp.classList.contains('lyrics-on') || fp.classList.contains('queue-on') || fp.classList.contains('out-on'); };
@@ -111,42 +114,58 @@ function miniTarget() {
 // обложка двигается сама (без копий): от текущего положения к цели. Можно нажимать сколько угодно — каждый раз продолжает с того места, где была
 function moveArt(toMini, instant) {
   const art = $('#fp-art'); if (!art || !stage) return;
-  const cur = getComputedStyle(art).transform, rad = getComputedStyle(art).borderRadius;
+  const cur=getComputedStyle(art).transform;
+  const txt=$('#full-player .fp-meta .txt'),before=txt?.getBoundingClientRect().left;
   const t = miniTarget();
   const end = toMini ? `translate(${t.x}px, ${t.y}px) scale(${t.s})` : 'translate(0px, 0px) scale(1)';
   const endRad = toMini ? `${12 / t.s}px` : '28px';
   if (anim) anim.cancel();
-  void rad;
   // анимируем только transform — его ведёт видеокарта, без перерисовки картинки на каждом кадре
   // (раньше вместе с ним менялось скругление, и обложка перерисовывалась 60–120 раз в секунду)
   art.style.borderRadius = toMini ? art.style.borderRadius || '28px' : '28px';
   anim = art.animate([{ transform: cur === 'none' ? 'translate(0px, 0px) scale(1)' : cur }, { transform: end }],
-    { duration: instant || calmUI() ? 0 : 420, easing: 'cubic-bezier(.22,.8,.18,1)', fill: 'forwards' });
+    { duration:instant||calmUI()?0:320,easing:'cubic-bezier(.2,.75,.2,1)', fill: 'forwards' });
   const a = anim;
-  a.onfinish = () => { if (anim === a) art.style.borderRadius = endRad; };
+  a.onfinish=()=>{if(anim===a){art.style.transform=end;art.style.borderRadius=endRad;a.cancel();anim=null;}};
   fpEl().classList.toggle('art-mini', toMini);
+  if(txt&&Number.isFinite(before)){
+    txt.getAnimations?.().forEach(a=>{if(a.id==='mkw-meta-slide')a.cancel();});
+    const dx=before-txt.getBoundingClientRect().left;
+    if(Math.abs(dx)>1&&!instant&&!calmUI()){const move=txt.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:320,easing:'cubic-bezier(.2,.75,.2,1)'});move.id='mkw-meta-slide';}
+  }
 }
 function syncStage(instant) {
   if (!stage) return;
   const want = panelOpen();
-  if (want !== collapsed || instant) { collapsed = want; moveArt(want, instant); }
+  if(want!==collapsed||instant){collapsed=want;moveArt(want,instant||!fpEl().classList.contains('open'));}
 }
 
 // ---------- очередь прямо в плеере (как в видео) ----------
+let queueSignature='',queueRenderedIndex=-1;
 function drawQueue() {
   if (!qBox) return;
   const q = (qFind && qFind.value || '').trim().toLowerCase();
   const list = qBox.querySelector('.p2q-list');
-  const rows = [];
+  const signature=JSON.stringify([q,queue.items.map(t=>[t.id,t.title,t.artist,t.artwork])]);
+  if(signature===queueSignature){
+    if(queueRenderedIndex!==queue.index){
+      for(const row of list.querySelectorAll('.p2q-row.cur')){row.classList.remove('cur');row.querySelector('.p2q-art')?.replaceChildren();}
+      const next=list.querySelector('[data-q-index="'+queue.index+'"]');next?.classList.add('cur');next?.querySelector('.p2q-art')?.replaceChildren(mi('note'));
+      queueRenderedIndex=queue.index;
+    }
+    return;
+  }
+  const oldScroll=list.scrollTop,hadRows=Boolean(queueSignature);queueSignature=signature;queueRenderedIndex=queue.index;
+  const rows=[];
   queue.items.forEach((t, i) => {
     if (q && !`${t.title} ${t.artist}`.toLowerCase().includes(q)) return;
-    rows.push(h('div', { class: `p2q-row${i === queue.index ? ' cur' : ''}`, role: 'button', tabindex: '0', onclick: () => player.jumpTo(i) },
+    rows.push(h('div', { class: `p2q-row${i === queue.index ? ' cur' : ''}`, role:'button',tabindex:'0','data-q-index':String(i),onclick:()=>player.jumpTo(i) },
       h('span', { class: 'p2q-art', style: safeUrl(t.artwork) ? `background-image:url("${safeUrl(t.artwork)}")` : '' }, i === queue.index ? mi('note') : null),
       h('span', { class: 'p2q-txt' }, h('b', { text: t.title }), h('small', { text: t.artist })),
       h('button', { type: 'button', class: 'icon-btn p2q-x', 'aria-label': 'Убрать из очереди', onclick: (e) => { e.stopPropagation(); player.removeFromQueue(i); } }, icon('close'))));
   });
   list.replaceChildren(...(rows.length ? rows : [h('p', { class: 'p2q-empty', text: q ? 'Ничего не нашлось' : 'Очередь пуста' })]));
-  if (!q) { const c = list.querySelector('.cur'); if (c) requestAnimationFrame(() => { list.scrollTop = Math.max(0, c.offsetTop - list.clientHeight / 2 + c.offsetHeight / 2); }); }
+  if(!q){if(hadRows)list.scrollTop=oldScroll;else{const c=list.querySelector('.cur');if(c)requestAnimationFrame(()=>{list.scrollTop=Math.max(0,c.offsetTop-list.clientHeight/2+c.offsetHeight/2);});}}
 }
 function toggleQueue() {
   const fp = fpEl();
@@ -196,8 +215,8 @@ function paintPlays() {
 // шапка: «MKW» (или «MKW Волна», если играет волна) и номер трека в очереди
 function paintHead() {
   const hb = $('#fp2-head b'); if (hb) { const wave = Boolean(queue.current && queue.current.wave); hb.textContent = wave ? 'MKW Волна' : 'MKW'; hb.classList.toggle('wave', wave); }
-  const n = $('#fp2-head .p2-n'); if (!n) return;
-  n.textContent = queue.length ? `Трек ${queue.index + 1} из ${queue.length}` : '';
+  const n=$('#fp2-head .p2-n');if(!n)return;
+  const label=queue.length?`Трек ${queue.index+1} из ${queue.length}`:'';if(n.textContent!==label)n.textContent=label;
   const q = $('#fp2-head .p2-q'); if (q) q.textContent = queue.length ? `Очередь · ${queue.length} ${plural(queue.length, 'трек', 'трека', 'треков')}` : 'Очередь';
 }
 
@@ -248,7 +267,8 @@ export function initPlayer2() {
     const fp = fpEl();
     if (fp.classList.contains('lyrics-on') && fp.classList.contains('queue-on')) { fp.classList.remove('queue-on'); $('#fp-queue').classList.remove('on'); }
     if (!fp.classList.contains('open') && fp.classList.contains('out-on')) hideOutPanel();
-    if (useStage()) syncStage(false);
+    const mode=[fp.classList.contains('open'),panelOpen(),fp.classList.contains('dragging')].join('|');
+    if(useStage()&&mode!==stageMode){stageMode=mode;if(!stageRaf)stageRaf=requestAnimationFrame(()=>{stageRaf=0;syncStage(false);kick();});}
   }).observe(fpEl(), { attributes: true, attributeFilter: ['class'] });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { mountStage(useStage()); syncStage(true); }, 120); });
@@ -274,9 +294,10 @@ export function initPlayer2() {
     else coverT = setTimeout(() => document.documentElement.classList.remove('fp-cover'), 450); // после того как плеер уехал
   }).observe(fpEl(), { attributes: true, attributeFilter: ['class'] });
   // открытие плеера и возвращение на вкладку — перерисовать и запустить волну
-  new MutationObserver(() => { if (player2On()) { draw(); kick(); } }).observe($('#full-player'), { attributes: true, attributeFilter: ['class'] });
+
   document.addEventListener('visibilitychange', kick);
   window.addEventListener('mkw-vis', kick);
   window.addEventListener('resize', () => { measure(); if (player2On()) draw(); });
   paintTrack(); applyPlayer2();
 }
+

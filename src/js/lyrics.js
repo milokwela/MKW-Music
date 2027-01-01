@@ -5,22 +5,28 @@ import * as player from './player.js';
 import { inBg } from './quality.js';
 import { RECOGNIZE_URL } from './shazam-config.js';
 import { correction,readDraft } from "./lyrics-review.js";
-import { estimateWordTimes, scaleTimedLyrics, parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
-import { originalVersion, versionFactor, originalCandidates, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
+import { estimateWordTimes, estimatePlainLines, scaleTimedLyrics, parseNeteaseYrc, wordProgress, activeWordIndex } from './lyrics-timing.js';
+import { originalVersion, versionFactor, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
+import { rankLyrics, lyricsText, equivalentText, recordingKey } from './lyrics-resolver.js';
 import { reportIncorrectLyrics } from './feedback.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
-const cache = new Map();
+const cache=new Map();
+const LOCAL_LINKS='mkw.lyrics.original.v1';
+function localLinks(){try{return JSON.parse(localStorage.getItem(LOCAL_LINKS)||'{}')||{};}catch{return {};}}
+function saveLink(t,link){try{const all=localLinks(),key=recordingKey(t);delete all[key];if(link)all[key]=link;
+  const limited=Object.fromEntries(Object.entries(all).slice(-80));localStorage.setItem(LOCAL_LINKS,JSON.stringify(limited));}catch{}}
+
 let preT = 0;
 let open = false, lines = [], rawPlain = '', source = '', active = -2, token = 0, raf = 0, userScrollUntil = 0;
 // для какого трека текст уже собран: повторное открытие показывает готовое, без поиска и пересборки строк
 let lastTrackId='', shownFor = '', loadingFor = '', shownDuration=0;
 let followPending=false;
-let renderedNodes = [], wordNodes = [], lastProgress = new WeakMap(), reportBusy = false;
+let renderedNodes=[],wordNodes=[],lastProgress=new WeakMap(),reportBusy=false,lastWordLine=-2,lastWord=-1;
 const sent = new Set();
-let originalLines=[], adapted=false;
-const keyFor = (t, d) => t ? [t.id,t.title,t.artist,Math.round((Number(d)||0)/3)].join('|') : '';
+let originalLines=[], adapted=false, estimatedPlain=false, shownRecording='', displayedData=null, manualFor='';
+const keyFor = (t, d) => t ? [recordingKey(t),Math.round((Number(d)||0)/3)].join('|') : '';
 let mode = (() => { try { const m=localStorage.getItem(MKEY);return ['static','beta'].includes(m)?m:'sync'; } catch { return 'sync'; } })();
 
 const clean = lyricTitle;
@@ -44,44 +50,52 @@ function parseLrc(text) {
   return out.sort((a, b) => a.t - b.t);
 }
 
-async function getJson(url) {
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 9000);
+async function getJson(url, timeout=6500) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), timeout);
   try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) return null; return await r.json(); } catch { return null; } finally { clearTimeout(to); }
 }
 
-// точное совпадение (быстрый запрос): оба варианта названия спрашиваем сразу, а не по очереди
-async function lrclibGet(track, dur) {
-  const T = clean(track.title), A = firstArtist(track.artist);
-  const gets = [[T, A]];
-  const out = await Promise.all(gets.map(([t, a]) => {
-    const q = new URLSearchParams({ track_name: t, artist_name: a });
-    if (dur > 0) q.set('duration', String(Math.round(dur)));
-    return getJson(`${API}/get?${q}`);
-  }));
-  return out.filter(r=>r && score(r,track.title,track.artist,dur)>=0 && (r.syncedLyrics||r.plainLyrics)).sort((a,b)=>score(b,track.title,track.artist,dur)-score(a,track.title,track.artist,dur))[0]||null;
-}
-// поиск по названию: все варианты запроса одновременно, берём самый похожий
-async function lrclibSearch(track, dur) {
-  const T = clean(track.title), A = firstArtist(track.artist);
-  const tries = [{ track_name: T, artist_name: A }, { q: `${A} ${T}` }, { q: `${translit(A)} ${translit(T)}` }];
-  const seen = new Set();
-  const lists = await Promise.all(tries.filter((p) => { const k = JSON.stringify(p); if (seen.has(k)) return false; seen.add(k); return true; }).map((p) => getJson(`${API}/search?${new URLSearchParams(p)}`)));
-  let best = null, bs = -1;
-  for (const list of lists) {
-    if (!Array.isArray(list)) continue;
-    for (const x of list) { if (!x.syncedLyrics && !x.plainLyrics) continue; const sc = score(x, track.title, track.artist, dur); if (sc > bs) { bs = sc; best = x; } }
+// Query exact timed results and identity-only results independently. A duration
+// mismatch cannot turn correctly identified lyrics into a false "not found".
+async function lrclibRows(track,dur) {
+  const T=clean(track.title), A=firstArtist(track.artist);
+  const exact=new URLSearchParams({track_name:T,artist_name:A});
+  const timed=new URLSearchParams(exact);
+  if(dur>0)timed.set('duration',String(Math.round(dur)));
+  const search=new URLSearchParams({track_name:T,artist_name:A});
+  const requests=[getJson(API+'/get?'+timed),getJson(API+'/search?'+search)];
+  if(dur>0)requests.push(getJson(API+'/get?'+exact));
+  const values=await Promise.all(requests);
+  const rows=values.flatMap(x=>Array.isArray(x)?x:x?[x]:[]);
+  // Fuzzy search is only a discovery query; returned identity is always checked.
+  if(!rankLyrics(rows,track,dur).length){
+    const r=await getJson(API+'/search?'+new URLSearchParams({q:A+' '+T}),4000);
+    if(Array.isArray(r))rows.push(...r);
   }
-  return best;
+  return rows.map(r=>({...r,source:'LRCLIB'}));
 }
-
-// Запасные источники через ваш Cloudflare Worker (NetEase с таймингами, Genius без таймингов)
-async function viaWorker(track, dur) {
-  if (!RECOGNIZE_URL) return null;
-  const q = new URLSearchParams({ artist: firstArtist(track.artist), title: clean(track.title) });
-  if (dur > 0) q.set('dur', String(Math.round(dur)));
-  return getJson(`${RECOGNIZE_URL.replace(/\/$/, '')}/lyrics?${q}`);
+async function viaWorker(track,dur){
+  if(!RECOGNIZE_URL)return [];
+  const q=new URLSearchParams({artist:firstArtist(track.artist),title:clean(track.title)});
+  if(dur>0)q.set('dur',String(Math.round(dur)));
+  const result=await getJson(RECOGNIZE_URL.replace(/\/$/,'')+'/lyrics?'+q);
+  return Array.isArray(result?.candidates)?result.candidates:result?[result]:[];
 }
-
+// lyrics.ovh exposes an artist/title endpoint but omits identity in the answer.
+// Verify the artist/title in its catalog first. This source can only provide text.
+async function viaOvh(track){
+  const title=clean(track.title),artist=firstArtist(track.artist);
+  if(!title||!artist)return null;
+  const base='https://api.lyrics.ovh';
+  const index=await getJson(base+'/suggest/'+encodeURIComponent(artist+' '+title),4000);
+  const hit=(Array.isArray(index?.data)?index.data:[]).find(r=>lyricMatch(
+    {title:r.title,artist:r.artist?.name},track,0,{identityOnly:true})>=0);
+  if(!hit)return null;
+  const data=await getJson(base+'/v1/'+encodeURIComponent(hit.artist.name)+'/'+encodeURIComponent(hit.title),4500);
+  return typeof data?.lyrics==='string'&&data.lyrics.trim().length>10?{
+    trackName:hit.title,artistName:hit.artist.name,plain:data.lyrics.replace(/^Paroles de la chanson[^\n]*\n/i,''),source:'lyrics.ovh'
+  }:null;
+}
 // один поиск на трек: повторные вызовы (предзагрузка + открытие текста) ждут тот же ответ
 const inflight = new Map();
 function load(track, dur) {
@@ -94,98 +108,83 @@ function load(track, dur) {
   return p;
 }
 async function resolveLyrics(track,dur){
-  const override=Promise.race([readDraft(track.id).catch(()=>null).then(v=>v||correction(track.id)),new Promise(r=>setTimeout(()=>r(null),2500))]);
-  const exact=loadNow(track,dur).catch(()=>null);
+  const override=Promise.race([readDraft(track.id).catch(()=>null).then(v=>v||correction(track.id)),new Promise(r=>setTimeout(()=>r(null),1800))]);
   const v=originalVersion(track.title);
-  const originalP=v&&dur>0?loadNow({...track,title:v.title},0).catch(()=>null):null;
-  const fix=await override;
-  let data=null;
+  const exact=loadNow(track,dur).catch(()=>null);
+  const baseTrack=v?{...track,title:v.title}:null;
+  // Original matching is artist-bound, including all fallback sources.
+  const base=baseTrack?loadNow(baseTrack,0).catch(()=>null):null;
+  const fix=(await override)||localLinks()[recordingKey(track)];
   if(fix?.title&&fix.artist){
     const chosen=await loadNow({title:fix.title,artist:fix.artist},fix.base||0);
     if(chosen){
-      const factor=fix.base&&dur?dur/fix.base:1;
-      const shift=Number(fix.shift)||0;
-      const synced=scaleTimedLyrics(chosen.synced||[],factor).map(l=>({...l,t:Math.max(0,l.t+shift),words:l.words?.map(w=>({...w,t:Math.max(0,w.t+shift)}))}));
-      data={...chosen,synced,dur,src:'Привязка MKW',adapted:factor!==1};
+      const factor=fix.base&&dur?dur/fix.base:1,shift=Number(fix.shift)||0;
+      const synced=scaleTimedLyrics(fix.base?chosen.synced||[]:[],factor).map(l=>({...l,t:Math.max(0,l.t+shift),words:l.words?.map(w=>({...w,t:Math.max(0,w.t+shift)}))}));
+      return remember(track,dur,{...chosen,synced,dur,src:'Привязка MKW',adapted:factor!==1});
     }
   }
-  if(!data)data=await exact;
-  if(!data?.synced?.length&&v&&dur>0&&!data?.instrumental){
-    // Run original-artist queries alongside a title query. Never silently attach another artist's text.
-    const original=await originalP;
+  let data=await exact;
+  if(v&&!data?.synced?.length&&!data?.instrumental){
+    const original=await base;
     if(original){
       const k=versionFactor(v,dur,original.dur);
-      if(k&&original.synced?.length)data={...original,synced:scaleTimedLyrics(original.synced,k),src:'Умный текст β · оригинал',adapted:true,dur};
-      else if(!data&&(original.plain||original.synced?.length))data={plain:original.plain||original.synced.map(l=>l.text).join('\n'),src:'Оригинал · без точных меток'};
-    }
-    if(!data){
-      const hits=await getJson(API+'/search?'+new URLSearchParams({track_name:v.title}));
-      const choices=originalCandidates(Array.isArray(hits)?hits:[],v,dur,track);
-      const same=choices.find(x=>x.sameArtist);
-      if(same)data=adaptCandidate(same,dur);
-      else if(choices.length)data={choices,version:v,dur};
+      // If both texts exist, do not replace a verified exact version with a
+      // different original just because the latter happens to have timestamps.
+      const same=!data?.plain||equivalentText(data.plain,original.plain);
+      if(k&&original.synced?.length&&same){
+        data={...original,synced:scaleTimedLyrics(original.synced,k),src:'Умный текст β · '+original.src,adapted:true,dur};
+      }else if(!data&&original.plain){
+        data={...original,synced:[],src:'Оригинал · '+original.src,adapted:true,dur};
+      }
     }
   }
-  if(data&&!data.choices){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
+  return remember(track,dur,data);
+}
+function remember(track,dur,data){
+  if(data){cache.set(keyFor(track,dur),{...data,cachedAt:Date.now()});if(cache.size>60)cache.delete(cache.keys().next().value);}
   return data;
 }
-async function loadNow(track, dur) {
-  const key = keyFor(track,dur);
-  let val = null;
-  // Ищем пословные тайминги NetEase параллельно с обычными текстами.
-  const wP = viaWorker(track, dur);
-  let res = await lrclibGet(track, dur);
-  const asVal = (r) => ({ synced: parseLrc(r.syncedLyrics), plain: r.plainLyrics || '', src: 'LRCLIB', dur: Number(r.duration) || 0 });
-  let plainFallback = res && res.plainLyrics ? { plain: res.plainLyrics, approx: true, src: 'LRCLIB' } : null;
-  const searchP = res && res.syncedLyrics ? null : lrclibSearch(track, dur);
-
-  // Если LRCLIB уже вернул строки, даём Worker короткое окно на более точные word-level метки.
-  // Если синхронных строк нет — ждём Worker полностью, как и раньше.
-  const worker = res && res.syncedLyrics
-    ? await Promise.race([wP, new Promise((resolve) => setTimeout(() => resolve(null), 1300))])
-    : await wP;
-  let w=worker&&lyricMatch(worker,track,dur)>=0?worker:null;
-  // Older deployed Worker responses omit recording identity. Independently corroborate
-  // the text and duration with validated LRCLIB before trusting legacy word timings.
-  if(!w&&worker?.wordSynced&&res?.syncedLyrics&&dur>0&&Number(worker.dur)>0&&Math.abs(Number(worker.dur)-dur)<=Math.max(3,dur*.025)){
-    const reference=new Set(parseLrc(res.syncedLyrics).map(l=>lyricNorm(l.text)).filter(v=>v.length>12));
-    const actual=parseNeteaseYrc(worker.wordSynced).map(l=>lyricNorm(l.text)).filter(v=>v.length>12);
-    const overlap=actual.filter(v=>reference.has(v)).length;
-    if(reference.size>=4&&actual.length>=4&&overlap/actual.length>=.8)w=worker;
+async function loadNow(track,dur){
+  const [lr,worker]=await Promise.all([lrclibRows(track,dur),viaWorker(track,dur)]);
+  const rows=[...lr,...worker];
+  let ranked=rankLyrics(rows,track,dur);
+  if(dur>0&&!ranked.some(r=>r.exact>=0&&r.timed)){
+    const relaxed=await viaWorker(track,0);rows.push(...relaxed);ranked=rankLyrics(rows,track,dur);
   }
-
-  if (w && w.wordSynced) {
-    const wordLines = parseNeteaseYrc(w.wordSynced);
-    if (wordLines.length) {
-      val = {
-        synced: wordLines,
-        plain: w.plain || wordLines.map((line) => line.text).join('\n'),
-        src: 'NetEase · по словам',
-        dur: Number(w.dur) || 0
-      };
+  // Old deployed worker may omit duration/identity. Never trust unlabelled
+  // lyrics solely because the request returned a successful HTTP response.
+  const ref=ranked.find(r=>r.exact>=0&&r.timed);
+  if(ref){
+    for(const w of worker){
+      if(!w?.wordSynced||ranked.some(r=>r.wordSynced===w.wordSynced))continue;
+      const d=Number(w.dur)||0;
+      if(d&&dur&&Math.abs(d-dur)<=Math.max(3,dur*.025)
+        &&equivalentText(lyricsText(ref,parseLrc,parseNeteaseYrc),lyricsText(w,parseLrc,parseNeteaseYrc))){
+        ranked.unshift({...w,exact:9,timed:true,rank:110,source:'NetEase'});
+      }
     }
   }
-  if (!val && res && res.syncedLyrics) val = asVal(res);
-  if (!val && w && w.synced) val = { synced: parseLrc(w.synced), plain: w.plain || '', src: w.source || 'MKW', dur: Number(w.dur) || 0 };
-  if (!val && searchP) {
-    res = await searchP;
-    if (res && res.syncedLyrics) val = asVal(res);
-    else if (res && res.plainLyrics && !plainFallback) plainFallback = { plain: res.plainLyrics, approx: true, src: 'LRCLIB' };
-    if (!val && w && w.plain && !plainFallback) plainFallback = { plain: w.plain, approx: true, src: w.source || 'MKW' };
+  // If no identified result exists, try a different text catalog. This fallback
+  // is intentionally late so background prefetch never fans out unnecessarily.
+  if(!ranked.length){
+    const ovh=await viaOvh(track);
+    if(ovh)ranked=rankLyrics([ovh],track,dur);
   }
-  if (!val) val = plainFallback;
-  if (!val && isInstrumental(track)) val = { instrumental: true };
-  if (val && val.synced && !val.synced.some((line) => line.text.trim())) val = plainFallback;
-
-
-  return val;
+  for(const r of ranked){
+    const plain=lyricsText(r,parseLrc,parseNeteaseYrc);
+    let synced=r.exact>=0?(parseNeteaseYrc(r.wordSynced)||[]):[];
+    if(r.exact>=0&&!synced.length)synced=parseLrc(r.syncedLyrics||r.synced);
+    if(!synced.some(l=>l.text.trim()))synced=[];
+    if(!plain&&!synced.length)continue;
+    return {synced,plain,src:r.source||'MKW',dur:Number(r.duration||r.dur)||0};
+  }
+  return isInstrumental(track)?{instrumental:true}:null;
 }
-
 const box = () => $('#fp-lyrics .ly-scroll');
 const tools = () => $('#fp-lyrics .ly-tools');
 
 function message(txt) {
-  originalLines=[]; lines = []; rawPlain = ''; active = -2; renderedNodes=[]; wordNodes=[];
+  originalLines=[]; lines = []; rawPlain = ''; active = -2; renderedNodes=[];wordNodes=[];lastWordLine=-2;lastWord=-1;estimatedPlain=false;displayedData=null;
   box().replaceChildren(h('div', { class: 'ly-msg', text: txt }));
   tools().hidden = true;
 }
@@ -213,13 +212,16 @@ function paintTools() {
 }
 
 function renderBody() {
-  lines=mode==='beta'?estimateWordTimes(originalLines,player.st.duration,.66):originalLines;
-  const approximate=adapted||lines.some(l=>l.wordTiming==='estimated');
-  for(const b of tools().querySelectorAll('[data-m]'))b.hidden=!lines.length&&b.dataset.m!=='static';
+  const canEstimate=Boolean(rawPlain&&(player.st.full||player.st.mode==='yt')&&player.st.duration>=8);
+  estimatedPlain=mode==='beta'&&!originalLines.length&&canEstimate;
+  const base=estimatedPlain?estimatePlainLines(rawPlain,player.st.duration,{intro:Math.min(3,player.st.duration*.035),outro:Math.min(3,player.st.duration*.025)}):originalLines;
+  lines=mode==='beta'?estimateWordTimes(base,player.st.duration,.66):base;
+  const approximate=estimatedPlain||adapted||lines.some(l=>l.wordTiming==='estimated');
+  for(const b of tools().querySelectorAll('[data-m]'))b.hidden=b.dataset.m==='sync'?!originalLines.length:b.dataset.m==='beta'?!originalLines.length&&!canEstimate:false;
   tools().querySelector('[data-m="beta"]').textContent='Караоке β';
   tools().querySelector('[data-m="sync"]').textContent=adapted?'Строки ≈':'Строки';
-  tools().querySelector('[data-m="beta"]').title=approximate?'Время слов приблизительное':'По меткам слов';
-  const sc = box(); active = -2; renderedNodes=[]; wordNodes=[]; lastProgress=new WeakMap();
+  tools().querySelector('[data-m="beta"]').title=approximate||!originalLines.length?'Приблизительное время; без распознавания вокала':'По меткам слов';
+  const sc = box(); active = -2; renderedNodes=[]; wordNodes=[]; lastProgress=new WeakMap();lastWordLine=-2;lastWord=-1;
   const preview = player.st.mode === 'preview' && !player.st.full;
   if (mode === 'static' || !lines.length || preview) {
     const txt = rawPlain || lines.map((l) => l.text).join('\n');
@@ -227,6 +229,7 @@ function renderBody() {
     sc.replaceChildren(
       ...(preview && lines.length ? [h('div', { class: 'ly-msg small', text: 'Сейчас играет 30-секундный фрагмент, поэтому текст показан целиком' })] : []),
       ...txt.split('\n').map((t) => h('div', { class: 'ly-line static', text: t || ' ' })));
+    if(canEstimate&&!originalLines.length)sc.prepend(h('button',{class:'btn tonal ly-beta-offer',text:'Попробовать умный текст β',onclick:()=>setMode('beta')}));
     sc.scrollTop = 0;
   } else {
     $('#fp-lyrics').classList.remove('ly-static');
@@ -243,53 +246,73 @@ function renderBody() {
       return node;
     }));
     if (!lines.some(l=>l.words?.length)) sc.appendChild(h('div',{class:'ly-msg small',text:'Синхронизация по строкам'}));
-    if (approximate&&mode==='beta') sc.appendChild(h('div',{class:'ly-src',text:'Время подсветки приблизительное'}));
+    if (approximate&&mode==='beta') sc.prepend(h('div',{class:'ly-estimate',text:estimatedPlain?'Умный текст β · примерное время без меток вокала':'Караоке β · время адаптировано'}));
     if (source) sc.appendChild(h('div', { class: 'ly-src', text: `Текст: ${source}` }));
   }
+  if(originalVersion(player.queue.current?.title||''))sc.append(h('button',{class:'btn tonal ly-link-btn',text:'Указать или сменить оригинал',onclick:manualOriginal}));
   paintTools();
   paintReport();
   $('#fp-lyrics').classList.toggle('ly-synced', mode !== 'static' && lines.length > 0 && !preview);
 }
 
-function adaptCandidate(candidate,dur){
-  const synced=candidate.factor&&candidate.syncedLyrics?scaleTimedLyrics(parseLrc(candidate.syncedLyrics),candidate.factor):[];
-  return {synced,plain:candidate.plainLyrics||parseLrc(candidate.syncedLyrics).map(l=>l.text).join('\n'),src:'Умный текст β · '+(candidate.artistName||candidate.artist),adapted:!!synced.length,dur};
+function manualOriginal(){
+  const t=player.queue.current;if(!t)return;
+  const currentKey=recordingKey(t),duration=player.st.duration;
+  const hold=++token;loadingFor='';manualFor=currentKey;
+  const title=h('input',{type:'text',value:originalVersion(t.title)?.title||t.title,placeholder:'Название оригинала','aria-label':'Название оригинала'});
+  const artist=h('input',{type:'text',value:t.artist,placeholder:'Исполнитель оригинала','aria-label':'Исполнитель оригинала'});
+  const result=h('div',{class:'ly-link-result'});
+  const search=h('button',{class:'btn tonal',text:'Найти оригинал',onclick:async()=>{
+    const titleValue=title.value.trim(),artistValue=artist.value.trim();
+    if(!titleValue||!artistValue)return;
+    search.disabled=true;result.textContent='Ищу точную запись…';
+    const found=await loadNow({title:titleValue,artist:artistValue},0).catch(()=>null);
+    if(hold!==token||currentKey!==recordingKey(player.queue.current))return;
+    search.disabled=false;result.replaceChildren();
+    if(!found?.plain){result.textContent='Точный текст не найден';return;}
+    result.append(h('strong',{text:titleValue+' · '+artistValue}),h('p',{text:'Проверьте текст перед привязкой. '+found.src}),
+      h('p',{class:'ly-link-sample',text:found.plain.split('\n').filter(Boolean).slice(0,4).join('\n')}),
+      h('button',{class:'btn tonal',text:'Это оригинал — запомнить',onclick:()=>{
+        if(hold!==token||currentKey!==recordingKey(player.queue.current))return;
+        saveLink(t,{title:titleValue,artist:artistValue,base:found.dur||0});
+        cache.delete(keyFor(t,duration));manualFor='';shownFor='';shownRecording='';++token;refresh();
+      }}));
+  }});
+  message('Указать оригинал');
+  box().append(h('div',{class:'ly-original-picker'},h('p',{text:'Если ремикс выпущен под другим именем, укажите известного исполнителя. Случайные совпадения больше не предлагаются.'}),title,artist,search,result,
+    h('button',{class:'btn tonal',text:'Назад',onclick:()=>{manualFor='';++token;shownFor='';shownRecording='';refresh();}}),
+    localLinks()[currentKey]?h('button',{class:'btn tonal',text:'Сбросить мою привязку',onclick:()=>{saveLink(t,null);cache.delete(keyFor(t,duration));manualFor='';++token;shownFor='';shownRecording='';refresh();}}):null));
 }
 function render(data) {
-  if(data?.choices){
-    message('Умный текст β');
-    const t=player.queue.current, key=keyFor(t,player.st.duration);
-    box().append(h('div',{class:'ly-original-picker'},
-      h('p',{text:'Выберите исполнителя оригинала. Подсветка будет адаптирована к скорости записи.'}),
-      ...data.choices.map(c=>h('button',{type:'button',class:'btn tonal block',text:(c.artistName||c.artist)+' · '+(c.factor?'синхронизация β':'только текст'),onclick:()=>{
-        if(keyFor(player.queue.current,player.st.duration)!==key)return;
-        const chosen=adaptCandidate(c,player.st.duration);
-        cache.set(key,{...chosen,cachedAt:Date.now()});mode='beta';render(chosen);if(!raf)raf=requestAnimationFrame(frame);
-      }}))));
-    return;
-  }
-  if (!data) { message(originalVersion(player.queue.current?.title||'')?'Умный текст β · оригинал пока не найден':'Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';refresh();}})); return; }
+  displayedData=data;
+  if (!data) { message(originalVersion(player.queue.current?.title||'')?'Умный текст β · оригинал пока не найден':'Не удалось найти текст этой записи');box().append(h('button',{class:'btn tonal',text:'Повторить поиск',onclick:()=>{shownFor='';shownRecording='';cache.delete(keyFor(player.queue.current,player.st.duration));refresh();}}),h('button',{class:'btn tonal',text:'Указать оригинал',onclick:manualOriginal}));return; }
   if (data.instrumental) { message('Похоже, это инструментал: слов нет ♪'); return; }
   lines = data.synced || []; rawPlain = data.plain || ''; source = data.src || '';
   // If actual duration differs, don't stretch timestamps blindly; display text only.
   const D = Number(player.st.duration)||0;
-  if (data.dur && D && Math.abs(D-data.dur)>Math.max(3,D*.025)) {
+  if (lines.length&&data.dur && D && Math.abs(D-data.dur)>Math.max(3,D*.025)) {
     rawPlain=rawPlain||lines.map(l=>l.text).join('\n');lines=[];
   }
-  originalLines=lines;adapted=!!data.adapted;if(adapted&&mode==='sync')mode='beta';renderBody();
+  originalLines=lines;adapted=!!data.adapted;if(adapted&&lines.length&&mode==='sync')mode='beta';renderBody();
 }
 async function refresh() {
   const t=player.queue.current;
-  if(!open)return;
+  if(!open||manualFor&&manualFor===recordingKey(t))return;
   if(!t){message('Включите песню, чтобы увидеть текст');shownFor='';loadingFor='';return;}
   if(player.st.loading&&!player.st.playing)return;
-  const key=keyFor(t,player.st.duration);
-  if(shownFor===key||loadingFor===key)return;
-  if(shownFor&&Math.abs(shownDuration-(player.st.duration||0))<3)return;
-  const my=++token; loadingFor=key; message(originalVersion(t.title)?'Умный текст β · ищу оригинал и точные метки…':'Ищу точный текст…');
-  const data=await load(t,player.st.duration);
-  if(my!==token||keyFor(player.queue.current,player.st.duration)!==key){if(my===token)loadingFor='';return;}
-  loadingFor=''; shownFor=key;shownDuration=player.st.duration||0;render(data);if(!raf)raf=requestAnimationFrame(frame);
+  const duration=player.st.duration||0;
+  const identity=recordingKey(t)+'|'+player.st.vid;
+  const key=keyFor(t,duration);
+  if(loadingFor===key)return;
+  if(shownRecording===identity&&shownFor&&Math.abs(shownDuration-duration)<3)return;
+  if(shownFor===key&&shownRecording===identity)return;
+  const my=++token;loadingFor=key;
+  if(shownRecording!==identity||!displayedData)message(originalVersion(t.title)?'Умный текст β · ищу текст…':'Ищу точный текст…');
+  const data=await load(t,duration);
+  if(my!==token||recordingKey(player.queue.current)+'|'+player.st.vid!==identity){if(my===token)loadingFor='';return;}
+  loadingFor='';shownFor=key;shownRecording=identity;shownDuration=duration;
+  if(data||!displayedData)render(data);
+  if(!raf)raf=requestAnimationFrame(frame);
 }
 function paintReport(){
   const b=$('#fp-lyrics .ly-report');
@@ -308,35 +331,42 @@ async function reportWrong(){
   reportBusy=true;paintReport();
   try{
     await reportIncorrectLyrics(track,source,player.st.duration,player.getLyricsTime());
-    sent.add(track.id);
+    sent.add(track.id);cache.delete(keyFor(track,player.st.duration));
     toast('Спасибо! Текст отправлен на проверку');
   }catch(e){toast(e?.userText||'Не удалось отправить. Попробуйте позже');}
   finally{reportBusy=false;paintReport();}
 }
-function setLine(i){
-  renderedNodes.forEach((n,k)=>{
-    n.classList.toggle('past',k<i); n.classList.toggle('now',k===i); n.classList.toggle('next',k===i+1);
-  });
+function setLine(i,previous){
+  // During ordinary forward playback only three neighbouring rows change.
+  // Rebuild classifications only after a real seek or opening the panel.
+  const indices=previous>=-1&&Math.abs(i-previous)<=1?[previous-1,previous,previous+1,i,i+1]:renderedNodes.map((_,k)=>k);
+  for(const k of new Set(indices)){const n=renderedNodes[k];if(!n)continue;
+    n.classList.toggle('past',k<i);n.classList.toggle('now',k===i);n.classList.toggle('next',k===i+1);}
 }
 function paintWords(i,t){
   if(i<0||mode!=='beta')return;
-  const words=lines[i]?.words||[], nodes=wordNodes[i]||[];
-  // Only the current line is touched. Update each word only when the progress changed.
-  for(let k=0;k<words.length;k++){
-    const p=Math.round(wordProgress(words[k],t)*1000)/10, node=nodes[k];
-    if(node&&lastProgress.get(node)!==p){node.style.setProperty('--word-progress',p+'%');lastProgress.set(node,p);}
+  const words=lines[i]?.words||[],nodes=wordNodes[i]||[];
+  if(!words.length)return;
+  const w=activeWordIndex(words,t);
+  const update=(k,p)=>{const n=nodes[k];if(n&&lastProgress.get(n)!==p){n.style.setProperty('--word-progress',p+'%');lastProgress.set(n,p);}};
+  if(i!==lastWordLine||w<lastWord||w>lastWord+1){
+    for(let k=0;k<words.length;k++)update(k,k<w?100:k>w?0:Math.round(wordProgress(words[k],t)*1000)/10);
+  }else{
+    if(w!==lastWord&&lastWord>=0)update(lastWord,100);
+    if(w>=0)update(w,Math.round(wordProgress(words[w],t)*1000)/10);
   }
+  lastWordLine=i;lastWord=w;
 }
 function frame(){
   raf=0;
-  if(!open||inBg())return;
+  if(!open||inBg()||!$('#full-player').classList.contains('open'))return;
   const synced=lines.length&&mode!=='static'&&$('#fp-lyrics').classList.contains('ly-synced');
   if(synced && !$('#full-player').classList.contains('dragging')){
     const t=player.getLyricsTime(), sc=box();
     const i=activeWordIndex(lines,t);
     if(i!==active||(followPending&&Date.now()>userScrollUntil)){
       const first=active===-2;
-      if(i!==active){active=i;setLine(i);}
+      if(i!==active){const previous=active;active=i;setLine(i,previous);}
       followPending=Date.now()<=userScrollUntil;
       const el=renderedNodes[Math.max(i,0)];
       if(el&&Date.now()>userScrollUntil){
@@ -360,7 +390,7 @@ function setOpen(v) {
     const art = t && safeUrl(t.artwork) ? `url("${safeUrl(t.artwork)}")` : 'none';
     if ($('#fp-lyrics').style.getPropertyValue('--ly-art') !== art) $('#fp-lyrics').style.setProperty('--ly-art', art);
     refresh(); if (!raf) raf = requestAnimationFrame(frame);
-  } else { token += 1; loadingFor=''; cancelAnimationFrame(raf); raf = 0; }
+  } else { if(manualFor){manualFor='';shownFor='';} token += 1; loadingFor=''; cancelAnimationFrame(raf); raf = 0; }
 }
 
 function setMode(m) {
@@ -377,6 +407,7 @@ export function initLyrics() {
     h('button', { type: 'button', 'data-m': 'static', onclick: () => setMode('static') }, 'Текстом'),
     h('button',{type:'button',class:'ly-report',onclick:reportWrong,text:'Не тот текст?','aria-label':'Сообщить, что текст песни неправильный'}));
   root.prepend(tl);
+  new MutationObserver(()=>{if(open&&$('#full-player').classList.contains('open')&&!raf){refresh();raf=requestAnimationFrame(frame);}}).observe($('#full-player'),{attributes:true,attributeFilter:['class']});
   window.addEventListener('mkw-lyric-fix',()=>{cache.clear();shownFor='';loadingFor='';++token;if(open)refresh();});
   const sc = box();
   for (const ev of ['wheel', 'touchmove', 'pointerdown']) sc.addEventListener(ev, () => { userScrollUntil = Date.now() + 3500; }, { passive: true });
@@ -386,7 +417,7 @@ export function initLyrics() {
     const t=player.queue.current;
     if(ev==='track'){
       clearTimeout(preT);
-      if(t?.id!==lastTrackId){delete tl.querySelector('.ly-report').dataset.confirm;lastTrackId=t?.id||'';shownFor='';loadingFor='';++token;if(open)message('Текст появится после запуска песни…');}
+      if(t?.id!==lastTrackId){delete tl.querySelector('.ly-report').dataset.confirm;lastTrackId=t?.id||'';manualFor='';shownFor='';shownRecording='';loadingFor='';userScrollUntil=0;++token;if(open)message('Текст появится после запуска песни…');}
       if(t&&open){
         const art=safeUrl(t.artwork)?`url("${safeUrl(t.artwork)}")`:'none';
         root.style.setProperty('--ly-art',art);
@@ -397,9 +428,9 @@ export function initLyrics() {
     if((ev==='state'||ev==='time')&&t&&player.st.playing&&!player.st.loading){
       if(open){refresh();if(!raf)raf=requestAnimationFrame(frame);}
       else if(ev==='state'){
-        clearTimeout(preT);preT=setTimeout(()=>{if(player.queue.current===t&&player.st.playing&&!player.st.loading&&!inBg())load(t,player.st.duration).catch(()=>{});},4500);
+        clearTimeout(preT);preT=setTimeout(()=>{if(player.queue.current===t&&player.st.playing&&!player.st.loading&&!player.isPreparingMedia()&&!inBg())load(t,player.st.duration).catch(()=>{});},12000);
       }
     }
-    if(open&&(ev==='state'||ev==='time'||ev==='rate')&&!raf)raf=requestAnimationFrame(frame);
+    if(open&&(ev==='state'||ev==='time'||ev==='rate')&&!raf&&$('#full-player').classList.contains('open'))raf=requestAnimationFrame(frame);
   });
 }

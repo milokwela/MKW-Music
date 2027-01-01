@@ -103,7 +103,7 @@ export function estimateWordTimes(lines, trackDuration, maxSecondsPerWord = 0.46
     const duration = Number(trackDuration) || 0;
     const end = next > start ? next : duration > start ? duration : start + textWords.length * maxSecondsPerWord;
     const available = Math.max(0.08, end - start);
-    const target = Math.min(available, textWords.length * maxSecondsPerWord);
+    const target=line.wordTiming==='estimated'&&Number(line.d)>0?Math.min(available,Number(line.d)):Math.min(available,textWords.length*maxSecondsPerWord);
     const weights = textWords.map((word) => Math.max(1, Array.from(word.replace(/[^\p{L}\p{N}]/gu, '')).length));
     const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
     let cursor = start;
@@ -115,4 +115,21 @@ export function estimateWordTimes(lines, trackDuration, maxSecondsPerWord = 0.46
     });
     return { ...line, words, wordTiming: 'estimated' };
   });
+}
+
+
+// A plain-text beta timeline is an honest estimate, not vocal recognition.
+// Preserve repetitions and line order, exclude section labels, and distribute
+// the available singing time by approximate syllable count instead of line count.
+export function estimatePlainLines(text,duration,{intro=0,outro=0}={}) {
+  const d=Number(duration);
+  if(!Number.isFinite(d)||d<8)return [];
+  const rows=String(text||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!/^\[[^\]]+\]$/.test(s));
+  if(rows.length<2)return [];
+  const start=Math.max(0,Math.min(d*.15,Number(intro)||0));
+  const end=Math.max(start+1,d-Math.min(d*.15,Math.max(0,Number(outro)||0)));
+  const weights=rows.map(s=>Math.max(2,(s.match(/[aeiouyаеёиоуыэюя]+/gi)||[]).length,s.split(/\s+/).length*1.2));
+  const total=weights.reduce((a,b)=>a+b,0);
+  let at=start;
+  return rows.map((text,i)=>{const span=(end-start)*weights[i]/total;const line={t:at,d:span,text,wordTiming:'estimated'};at+=span;return line;});
 }
