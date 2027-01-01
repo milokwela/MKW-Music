@@ -1,5 +1,5 @@
 # Автоматическая сборка Android-приложения MKW Music (beta) — APK кладётся в релиз «android-beta».
-# Запускается сама, когда меняется папка android/ (или этот файл) в main, и вручную:
+# Запускается сама при изменениях Android-оболочки, либо вручную (в том числе после изменения этого workflow):
 #   Actions → Android APK → Run workflow.
 # Приложение — оболочка вокруг https://mkwmusic.ru: интерфейс обновляется вместе с сайтом, а APK
 # пересобирается только при изменениях самой оболочки. Версия приложения — в android/version.txt.
@@ -15,7 +15,7 @@ name: Android APK
 on:
   push:
     branches: [main, 'apk/**', 'android/**']
-    paths: ['android/**', 'src/**', 'scripts/build.sh', '.github/workflows/android.yml']
+    paths: ['android/**']
   workflow_dispatch:
 
 permissions:
