@@ -433,3 +433,55 @@ export function initLyrics() {
     if(open&&(ev==='state'||ev==='time'||ev==='rate')&&!raf&&$('#full-player').classList.contains('open'))raf=requestAnimationFrame(frame);
   });
 }
+
+
+// Miniature lyrics in the profile drawer. Consume only the main lyrics engine's
+// already-resolved cache, so opening the menu never initiates a second lookup.
+export function drawerLyricsSnapshot() {
+  const track=player.queue.current;
+  if(!track||!player.st.full||!player.st.playing||player.st.loading||isInstrumental(track))return null;
+  const identity=recordingKey(track),duration=durationFor(track,player.st.duration),k=keyFor(track,duration);
+  const data=shownRecording===identity&&displayedData?displayedData:cache.get(k);
+  if(!data||data.instrumental||!Array.isArray(data.synced)||!data.synced.length)return null;
+  if(data.dur&&duration&&Math.abs(duration-data.dur)>Math.max(3,duration*.025))return null;
+  const time=player.getLyricsTime(),rows=data.synced,i=activeWordIndex(rows,time);
+  // No invented words during an instrumental introduction; wait for its first timed line.
+  if(i<0||!rows[i]?.text?.trim())return null;
+  const row=rows[i],words=Array.isArray(row.words)?row.words:null;
+  return {key:identity+'|'+i+'|'+row.text+'|'+(words?.length||0),index:i,text:row.text,next:rows[i+1]?.text||'',words,time,approximate:Boolean(data.adapted||row.wordTiming==='estimated'),track};
+}
+
+export function mountDrawerLyrics(host){
+  let key='',nodes=[],timer=0,stopped=false,caption=null;
+  function paint(){
+    if(stopped||!host.isConnected)return;
+    const snap=drawerLyricsSnapshot();
+    if(!snap){if(!host.hidden){host.hidden=true;host.replaceChildren();key='';nodes=[];}return;}
+    host.hidden=false;
+    if(key!==snap.key){
+      key=snap.key;nodes=[];
+      const line=h('div',{class:'drawer-lyric-line'});
+      if(snap.words?.length){
+        snap.words.forEach((word,index)=>{
+          const w=h('span',{class:'drawer-lyric-word',text:String(word.text||'').trim()});nodes.push(w);line.append(w);
+          if(snap.words[index+1]&&wordSeparator(word.text,snap.words[index+1].text))line.append(document.createTextNode(' '));
+        });
+      }else line.textContent=snap.text;
+      const name=h('span',{class:'drawer-lyric-name',text:snap.track.title||''});
+      caption=h('span',{class:'drawer-lyric-caption',text:snap.approximate?'Тайминг ≈':snap.words?.length?'По словам':'По строкам'});
+      const header=h('div',{class:'drawer-lyric-head'},h('i',{'aria-hidden':'true'},'♪'),name,caption);
+      const next=h('div',{class:'drawer-lyric-next',text:snap.next});
+      host.replaceChildren(header,h('div',{class:'drawer-lyric-stage'},line,next));
+    }
+    for(let i=0;i<nodes.length;i++){
+      const progress=Math.round(wordProgress(snap.words[i],snap.time)*100);
+      if(nodes[i].dataset.progress!==String(progress)){nodes[i].dataset.progress=String(progress);nodes[i].style.setProperty('--mini-word',progress+'%');}
+    }
+  }
+  function tick(){if(!document.hidden)paint();}
+  host.hidden=true;
+  const unsub=player.onPlayer(ev=>{if(ev==='track'||ev==='state'||ev==='rate')tick();});
+  timer=setInterval(tick,120);
+  tick();
+  return ()=>{stopped=true;clearInterval(timer);unsub();host.hidden=true;host.replaceChildren();};
+}

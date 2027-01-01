@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const css=await readFile(new URL('../app.css', import.meta.url),'utf8')+'\n'+await readFile(new URL('../src/css/profile-modern.css',import.meta.url),'utf8');
+const css=await readFile(new URL('../app.css', import.meta.url),'utf8')+'\n'+await readFile(new URL('../src/css/profile-modern.css',import.meta.url),'utf8')+'\n'+await readFile(new URL('../src/css/profile-atmosphere.css',import.meta.url),'utf8');
 const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:['--no-sandbox']}:{channel:'chrome'});
 const btn=(cls,label)=>'<button class="'+cls+'">'+label+'</button>';
 const hero='<div class="phero mkw-profile-modern" data-frame="glow" data-shape="circle" data-effect="crosses" style="--banner:linear-gradient(130deg,#654d63,#17171a)"><div class="phero-banner"></div><div class="phero-row"><div class="av-wrap"><button class="hero-avatar" style="background:#a97291"></button><button class="av-pen">✎</button></div><div class="phero-btns">'+btn('btn tonal phero-edit','◎')+btn('btn tonal phero-edit phero-edit-main','Изменить')+btn('btn tonal phero-edit phero-more','⋮')+'</div></div><div class="phero-info"><div class="hero-nick">milokwel</div><div class="nick-marks"><span>Разработчик MKW</span><span>MKW #1</span></div><p class="hero-bio">Музыкальная витрина</p><p class="hero-since">С нами 66 дней</p></div></div>';
@@ -22,16 +22,21 @@ try{
       const r=s=>document.querySelector(s).getBoundingClientRect();
       return {viewport:innerWidth,scroll:document.documentElement.scrollWidth,hero:r('.mkw-profile-modern').width,buttons:r('.phero-btns').right,
         card:r('.mkw-profile-modern').right,stats:getComputedStyle(document.querySelector('.stats-grid')).gridTemplateColumns,hidden:getComputedStyle(document.querySelector('.fav-extra')).display,
-        frame:document.querySelector('.mkw-profile-modern').dataset.frame};
+        frame:document.querySelector('.mkw-profile-modern').dataset.frame,radius:parseFloat(getComputedStyle(document.querySelector('.mkw-profile-modern')).borderTopLeftRadius)};
     });
     assert.ok(sizes.scroll<=width+1,JSON.stringify(sizes));
     assert.ok(sizes.buttons<=sizes.card+1,JSON.stringify(sizes));
-    assert.equal(sizes.stats.split(' ').length,2,JSON.stringify(sizes));assert.equal(sizes.hidden,'none');assert.equal(sizes.frame,'glow');
+    assert.equal(sizes.stats.split(' ').length,2,JSON.stringify(sizes));assert.equal(sizes.hidden,'none');assert.equal(sizes.frame,'glow');assert.ok(sizes.radius>=32,JSON.stringify(sizes));
     await p.locator('.fav-extra').evaluate(el=>el.dataset.collapsed='false');
     assert.notEqual(await p.locator('.fav-extra').evaluate(el=>getComputedStyle(el).display),'none');
     await p.locator('#sheet').evaluate(el=>{el.classList.add('open');el.scrollTop=el.scrollHeight;});
     await p.waitForTimeout(350);
     const save=await p.locator('.pe-save .btn').last().boundingBox();assert.ok(save&&save.x>=0&&save.x+save.width<=width+1&&save.y+save.height<=741,JSON.stringify(save));
+    const row=(i)=>'<button class="lb-row '+(i<=3?'top'+i:'')+'"><span class="lb-rank">'+i+'</span><span class="lb-av"></span><div class="lb-body"><div class="lb-nick"><span>Listener '+i+'</span></div><div class="lb-status">Fixture</div></div><div class="lb-time"><b>18</b><small>часов 56 мин</small></div><span class="chev">›</span></button>';
+    await p.setContent('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="view-profile"><div class="lb-list"><div class="lb-podium">'+row(1)+row(2)+row(3)+'</div><div class="lb-remaining">'+row(4)+row(5)+'</div></div><nav class="settings-jump">'+btn('settings-jump-chip','Внешний вид').repeat(8)+'</nav><section class="set-group"><h3 class="set-gt">Устройство</h3><div class="set-card"><div class="set-row"><span class="set-ic">♪</span><div><b>Настройка</b><small>Описание</small></div></div></div></section><div class="recognize-space"><button class="recognize-mic"><div class="recognize-orbit" data-mode="idle"><span class="recognize-planet">♪</span><i class="recognize-ring"></i></div><b>Послушать микрофоном</b></button><button class="recognize-upload">Выбрать файл</button></div><div class="drawer-lyrics-card"><div class="drawer-lyric-line">Синтетическая строка для проверки длинного текста</div></div></div>');
+    await p.addStyleTag({content:css});
+    const layout=await p.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {w:document.documentElement.scrollWidth,top:r('.top1').width,second:r('.top2').width,space:r('.recognize-space').width,planet:r('.recognize-planet').width,drawer:r('.drawer-lyrics-card').width};});
+    assert.ok(layout.w<=width+1&&layout.top>layout.second*1.7&&layout.planet>50&&layout.space<=width&&layout.drawer<=width,JSON.stringify(layout));
     console.log('Profile layout:',width,'px; compact stats, buttons, favorites, save ✓');
   }
   await c.close();

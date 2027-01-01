@@ -219,7 +219,7 @@ export async function flushListened() {
 
 // ---- история ----
 let lastLogged = { id: '', at: 0 };
-export async function logPlay(track) {
+export async function logPlay(track, rank = true) {
   if (!state.uid) return;
   const t = pickTrack(track);
   const now = Date.now();
@@ -230,7 +230,7 @@ export async function logPlay(track) {
     await addDoc(collection(db, 'users', uid, 'history'), { ...t, playedAt: now });
     if(state.uid!==uid)return;
     setDoc(doc(db, 'users', uid), { plays: increment(1) }, { merge: true }).catch(() => {});
-    countPlay(t);
+    countPlay(t, rank);
   } catch (e) { console.warn('История не записана', e); }
 }
 

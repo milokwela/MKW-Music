@@ -109,7 +109,7 @@ function markActivityPlay() {
     const track = queue.current;
     // Persist an actual video match in this user's existing play-history field.
     // A fallback audio source may be a different recording, so never infer an ID from it.
-    logPlay(st.mode === 'yt' && /^[\w-]{11}$/.test(st.vid) ? {...track,ytId:st.vid} : track);
+    logPlay(st.mode === 'yt' && /^[\w-]{11}$/.test(st.vid) ? {...track,ytId:st.vid} : track, !/^(device|off):/.test(st.vid || ''));
   }
 }
 function setDeadline(id) {

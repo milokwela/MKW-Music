@@ -2,7 +2,7 @@ name: Verify social Firestore rules
 on:
   push:
     branches: [main, 'fix/playback-*']
-    paths: ['firestore.rules', 'src/firestore.rules', 'scripts/check-social-rules.mjs', '.github/workflows/verify-social-rules.yml']
+    paths: ['firestore.rules', 'src/firestore.rules', 'scripts/check-social-rules.mjs', 'scripts/check-weekly-rank-rules.mjs', '.github/workflows/verify-social-rules.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,7 @@ jobs:
           npm install --prefix "$DIR" --no-audit --no-fund firebase@10.14.1 @firebase/rules-unit-testing@3.0.4 firebase-tools@13.35.1
           cp firestore.rules "$DIR/"
           cp scripts/check-social-rules.mjs "$DIR/check.mjs"
+          cp scripts/check-weekly-rank-rules.mjs "$DIR/check-rank.mjs"
           echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > "$DIR/firebase.json"
           cd "$DIR"
-          ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-mkw-social 'node check.mjs'
+          ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-mkw-social 'node check.mjs && node check-rank.mjs'

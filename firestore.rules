@@ -164,6 +164,98 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+    // Automatic 14-day chart. The partition ID is a UTC millisecond timestamp.
+    // Week one: only aggregated catalogue play counts. Week two: freeze n, count votes.
+    // Per-user gates and ballots are private and paired atomically with exactly one counter.
+    function rankCycle(c) {
+      return c is string && c.matches('[0-9]{13}')
+        && int(c) >= 1798390800000 && (int(c) - 1798390800000) % 1209600000 == 0;
+    }
+    function rankCollect(c) {
+      return rankCycle(c) && request.time >= timestamp.value(int(c))
+        && request.time < timestamp.value(int(c)) + duration.value(7, 'd');
+    }
+    function rankVote(c) {
+      return rankCycle(c) && request.time >= timestamp.value(int(c)) + duration.value(7, 'd')
+        && request.time < timestamp.value(int(c)) + duration.value(14, 'd');
+    }
+    function rankId(id) {
+      return id is string && id.matches('([0-9]{1,20}|dz[0-9]{1,20}|yt_[A-Za-z0-9_-]{11})');
+    }
+    function validRankTrack(d,id) {
+      return rankId(id) && d.keys().hasOnly(['id','title','artist','n','votes'])
+        && d.id == id && d.title is string && d.title.size() > 0 && d.title.size() <= 120
+        && d.artist is string && d.artist.size() > 0 && d.artist.size() <= 100
+        && d.n is int && d.n > 0 && d.n <= 10000000
+        && d.votes is int && d.votes >= 0 && d.votes <= 10000000;
+    }
+    function validRankGate(d) {
+      return d.keys().hasOnly(['cycle','track','at']) && rankCollect(d.cycle)
+        && rankId(d.track) && d.at == request.time;
+    }
+    function gatePath(uid) {
+      return /databases/$(database)/documents/weeklyPlayGates/$(uid);
+    }
+    function rankPath(c,id) {
+      return /databases/$(database)/documents/weeklyRank/$(c)/tracks/$(id);
+    }
+    function rankBallotPath(c,uid) {
+      return /databases/$(database)/documents/weeklyRank/$(c)/ballots/$(uid);
+    }
+    function gateCooldown(uid) {
+      return !exists(gatePath(uid)) || request.time >= get(gatePath(uid)).data.at + duration.value(30,'s');
+    }
+    function gateMatches(c,id) {
+      let g = getAfter(gatePath(request.auth.uid)).data;
+      return gateCooldown(request.auth.uid) && validRankGate(g) && g.cycle == c && g.track == id;
+    }
+    function gateCounted(d) {
+      let p = rankPath(d.cycle,d.track);
+      let next = getAfter(p).data;
+      return validRankTrack(next,d.track)
+        && ((!exists(p) && next.n == 1 && next.votes == 0)
+          || (exists(p) && next.diff(get(p).data).affectedKeys().hasOnly(['n']) && next.n == get(p).data.n + 1));
+    }
+    function validRankBallot(d,c) {
+      return rankVote(c) && d.keys().hasOnly(['track','at']) && rankId(d.track) && d.at == request.time;
+    }
+    function ballotMatches(c,id) {
+      let p = rankBallotPath(c,request.auth.uid);
+      return !exists(p) && existsAfter(p)
+        && validRankBallot(getAfter(p).data,c) && getAfter(p).data.track == id;
+    }
+    function rankVoteCounted(d,c) {
+      let p = rankPath(c,d.track);
+      return exists(p) && validRankTrack(getAfter(p).data,d.track)
+        && getAfter(p).data.diff(get(p).data).affectedKeys().hasOnly(['votes'])
+        && getAfter(p).data.votes == get(p).data.votes + 1;
+    }
+    match /weeklyPlayGates/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
+      allow create,update: if request.auth != null && request.auth.uid == uid
+        && validRankGate(request.resource.data) && gateCooldown(uid) && gateCounted(request.resource.data);
+      allow delete: if false;
+    }
+    match /weeklyRank/{cycle}/tracks/{id} {
+      allow get: if request.auth != null && rankCycle(cycle);
+      allow list: if request.auth != null && rankCycle(cycle) && request.query.limit <= 5;
+      allow create: if request.auth != null && rankCollect(cycle) && validRankTrack(request.resource.data,id)
+        && request.resource.data.n == 1 && request.resource.data.votes == 0 && gateMatches(cycle,id);
+      allow update: if request.auth != null && validRankTrack(request.resource.data,id)
+        && ((rankCollect(cycle) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+              && request.resource.data.n == resource.data.n + 1 && gateMatches(cycle,id))
+          || (rankVote(cycle) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+              && request.resource.data.votes == resource.data.votes + 1 && ballotMatches(cycle,id)));
+      allow delete: if false;
+    }
+    match /weeklyRank/{cycle}/ballots/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid && rankCycle(cycle);
+      allow list: if false;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && validRankBallot(request.resource.data,cycle) && rankVoteCounted(request.resource.data,cycle);
+      allow update,delete: if false;
+    }
     // чат двух друзей: id = uidA_uidB (по алфавиту)
     // в read хранятся: прочитано (uid), огонёк (g_*, gs…), очистка (x_<uid>, xa) и блокировка (b_<uid>)
     function rd(d) { return d.get('read', {}); }

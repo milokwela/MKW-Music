@@ -1,5 +1,6 @@
 import { openMatch } from './match.js';
 import { openConnect } from './connect.js';
+import { mountDrawerLyrics } from './lyrics.js';
 // Экран «Профиль»: карточка с баннером, витрина (любимые исполнители и треки), вкладки Обзор / Слушатели / Настройки / О MKW.
 import { seenOnline, realSeen } from './clock.js';
 import { nickEmo, richText, plainRich, emojiPicker, catSrc } from './stickers.js';
@@ -799,16 +800,18 @@ async function loadBoard(force) {
   if (!force && Date.now() - boardLoaded < 60000) return;
   boardLoaded = Date.now();
   refs.boardList.replaceChildren(...[0, 1, 2, 3].map(() => h('div', { class: 'lb-row sk' })));
+  const requestedList=refs.boardList,requestedUid=myUid();
   const list = await topListeners(50);
+  if(refs.boardList!==requestedList||myUid()!==requestedUid)return;
   if (!list) { refs.boardList.replaceChildren(h('p', { class: 'profile-note center', text: 'Рейтинг пока недоступен. Админу нужно обновить правила Firestore (файл firestore.rules).' })); return; }
   const me = myUid();
   myRank = 0;
   list.forEach((u, i) => { if (u.uid === me) myRank = i + 1; });
   if (!list.length) { refs.boardList.replaceChildren(h('p', { class: 'profile-note center', text: 'Пока никого нет. Вы будете первым!' })); return; }
-  refs.boardList.replaceChildren(...list.map((u, i) => {
+  const rows=list.map((u, i) => {
     const t = formatListened(Number(u.sec) || 0);
     return h('button', { type: 'button', class: `lb-row${u.uid === me ? ' me' : ''}${i < 3 ? ` top${i + 1}` : ''}${isDev(u.nick) ? ' dev' : ''}`, style: `--banner:${bannerCss(u.banner === 'img' ? 'accent' : u.banner)};animation-delay:${Math.min(i, 12) * 35}ms`, onclick: () => openUserPage(u.uid, u) },
-      h('span', { class: 'lb-rank' }, i < 3 ? mi('medal') : String(i + 1)),
+      h('span', { class: 'lb-rank', 'aria-label':'Место '+(i+1) }, String(i + 1)),
       h('span', { class: 'lb-av', 'data-frame': u.frame || 'none', 'data-shape': u.shape || 'circle' }, h('img', { src: avSrc(u.avatar), alt: '', loading: 'lazy' }), isOnline(u.seen) ? h('i', { class: 'online-dot' }) : null),
       h('div', { class: 'lb-body' },
         h('div', { class: 'lb-nick' }, h('span', { text: u.uid === me ? `${u.nick} · вы` : u.nick }), ...nickMarks(u)),
@@ -816,10 +819,12 @@ async function loadBoard(force) {
         (u.badges || []).length ? h('div', { class: 'lb-badges' }, (u.badges || []).filter((id) => ACH[id]).map((id) => mi(ACH[id].i))) : null),
       h('div', { class: 'lb-time' }, h('b', { text: String(t.value) }), h('small', { text: t.unit })),
       h('span', { class: 'chev', text: '›' }));
-  }));
+  });
+  const winners=rows.slice(0,3);
+  refs.boardList.replaceChildren(h('div',{class:'lb-podium','data-count':String(winners.length)},...winners),
+    rows.length>3?h('div',{class:'lb-remaining'},...rows.slice(3)):null);
   paintQuick();
-  if (myRank) refs.myRank.textContent = `Ваше место: ${myRank} из ${list.length}`;
-  else refs.myRank.textContent = hiddenFromBoard() ? 'Вы скрыты из рейтинга' : 'Вас пока нет в топе. Послушайте ещё!';
+  refs.myRank.replaceChildren(h('span',{class:'lb-me-label',text:'Ваше место'}),h('strong',{text:myRank?'#'+myRank:'—'}),h('small',{text:myRank?'из '+list.length: hiddenFromBoard()?'Вы скрыты из рейтинга':'Пока вне рейтинга'}));
   updateAch();
 }
 
@@ -966,8 +971,11 @@ let pmClose = null;
 function openProfileMenu() {
   if (pmClose) { pmClose(); return; }
   const req = requestIds().length, fr = friendIds().length;
+  let stopDrawerLyrics=()=>{};
+  const lyricsCard=h('div',{class:'drawer-lyrics-card',hidden:true,'aria-label':'Текущий синхронный текст'});
   const close = () => {
     if (!pmClose) return; pmClose = null;
+    stopDrawerLyrics();
     wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 320);
     const st = window.__mkwStep; if (st) st.close('pm-drawer');
   };
@@ -982,9 +990,11 @@ function openProfileMenu() {
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
       item('set', 'palette', 'Настройки', window.mkwDesktop?.isDesktop ? 'Тема, звук, остров и функции Windows' : 'Тема, звук, уведомления, приложение'),
       item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
+    lyricsCard,
     h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? `MKW Music · Windows ${desktopVersion()}` : `MKW Music · v${VERSION}` }));
   const wrap = h('div', { class: 'pmd' }, h('div', { class: 'pmd-bg', onclick: close }), panel);
   document.body.appendChild(wrap);
+  stopDrawerLyrics=mountDrawerLyrics(lyricsCard);
   // свайп вправо по шторке — закрыть (шторка едет за пальцем)
   let x0 = 0, y0 = 0, dx = 0, drag = false, dec = false;
   panel.addEventListener('touchstart', (e) => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = 0; drag = true; dec = false; }, { passive: true });
@@ -1139,7 +1149,7 @@ export function buildProfile(nick) {
   const row = (title, desc, ctrl, onclick, ic) => h('div', { class: `set-row${onclick ? ' tap' : ''}`, onclick },
     ic ? h('span', { class: 'set-ic' }, mi(ic)) : null,
     h('div', { class: 'set-txt' }, h('b', { text: title }), desc ? h('small', { text: desc }) : null), ctrl);
-  const group = (title, ...kids) => h('div', { class: 'set-group' }, h('div', { class: 'set-gt', text: title }), h('div', { class: 'set-card' }, ...kids));
+  const group = (title, ...kids) => h('section', { class: 'set-group', 'data-setting-group':title }, h('h3', { class: 'set-gt', text: title }), h('div', { class: 'set-card' }, ...kids));
   const chev = () => h('span', { class: 'chev', text: '›' });
 
   refs.hero = h('div', { class: 'phero mkw-profile-modern' },
@@ -1192,7 +1202,7 @@ export function buildProfile(nick) {
       refs.frReq = h('div', { class: 'fr-req' }),
       refs.frList = h('div', { class: 'lb-list fr-list' })),
     h('div', { class: 'ppane', 'data-pane': 'board', hidden: '' },
-      h('div', { class: 'lb-head' }, h('div', { class: 'lb-hic' }, mi('trophy')), h('div', {}, h('b', { text: 'Топ слушателей' }), h('small', { text: 'По времени прослушивания. Нажмите на человека, чтобы открыть профиль' }))),
+      h('div', { class: 'lb-head lb-intro' }, mi('trophy'), h('small', { text: 'Рейтинг по времени прослушивания' })),
       refs.myRank, refs.boardList,
       h('div', { class: 'set-card', style: 'margin-top:14px' }, row('Показывать меня в рейтинге', 'Ник, фото, баннер, статус, значки, витрина и часы видят другие слушатели', refs.board, null, 'group'))),
     h('div', { class: 'ppane', 'data-pane': 'set', hidden: '' },
@@ -1295,6 +1305,12 @@ export function buildProfile(nick) {
         h('div', { class: 'cl-h warn', text: 'Известные проблемы' }),
         h('ul', {}, KNOWN_ISSUES.map((t) => h('li', { text: t })))))));
 
+  const settings=root.querySelector('.ppane[data-pane="set"]');
+  if(settings){
+    const groups=[...settings.querySelectorAll(':scope > .set-group')];
+    const jump=h('nav',{class:'settings-jump','aria-label':'Разделы настроек'},...groups.map(g=>h('button',{class:'settings-jump-chip',type:'button',onclick:()=>{g.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}},g.dataset.settingGroup)));
+    settings.prepend(jump);
+  }
   built = true;
   if (refs.inboxN) {
     const syncInbox = async () => { const n = await unreadCount(); refs.inboxN.hidden = !n; refs.inboxN.textContent = String(n); };
