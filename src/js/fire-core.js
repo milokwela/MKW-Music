@@ -2,7 +2,7 @@
 export const groupNeed = n => Math.max(2, Math.ceil(n / 2));
 export function fireState(r={}, t, me, other, members=null) {
   const num=k=>Number(r[k])||0, fs=num('gs'), group=Array.isArray(members);
-  const a=num('g_'+me), b=num('g_'+other), done=group?num('gd'):Math.min(a,b);
+  const a=num('g_'+me), b=num('g_'+other), done=group||Object.hasOwn(r,'gd')?num('gd'):Math.min(a,b);
   const n=done>=fs&&fs?done-fs+1:0;
   if (!fs||num('gx')>=fs) return {state:'none',lost:num('gl'),lostDay:num('gld'),group};
   if (num('gdead')===fs) return {state:'lost',n:num('gl'),lost:num('gl'),lostDay:num('gld'),group};
@@ -14,7 +14,11 @@ export function firePatch(r={},t,me,other,members=null) {
   const st=fireState(r,t,me,other,members), patch={['g_'+me]:t};
   if(st.state==='lost'&&Number(r.gdead)!==Number(r.gs))
     Object.assign(patch,{gdead:Number(r.gs),gl:st.lost,gld:st.lostDay});
-  if(Array.isArray(members)&&st.state==='grey'&&members.filter(u=>u===me||Number(r['g_'+u])>=t).length>=groupNeed(members.length)) patch.gd=t;
+  // Legacy direct chats used the minimum last-message date. Preserve prior counts, then track exact shared days.
+  const group=Array.isArray(members),active=st.state==='grey'||st.state==='lit';
+  if(!group&&active&&!Object.hasOwn(r,'gd'))patch.gd=st.n?Number(r.gs)+st.n-1:0;
+  const complete=group?members.filter(u=>u===me||Number(r['g_'+u])>=t).length>=groupNeed(members.length):Boolean(other)&&Number(r['g_'+other])===t;
+  if(active&&complete&&st.state!=='lit'){patch.gd=t;if(!st.n&&Number(r.gs)<t)patch.gs=t;}
   return patch;
 }
 export function fireEvent(mem,gs,st,lvl) {

@@ -48,7 +48,7 @@ export function streakPatch(chat, me, other) { return firePatch(chat?.read||{},t
 export async function startStreak(cid, me, group) {
   const t = today();
   if (group) await setDoc(doc(db, 'chats', cid), { read: { gs: t, gx: 0, gdead: 0, gl: 0, gld: 0, gd: 0, [`g_${me}`]: t } }, { merge: true });
-  else await setDoc(doc(db, 'chats', cid), { members: cid.split('_'), read: { gs: t, gx: 0, gdead: 0, gl: 0, gld: 0, [`g_${me}`]: t } }, { merge: true });
+  else await setDoc(doc(db, 'chats', cid), { members: cid.split('_'), read: { gs: t, gx: 0, gdead: 0, gl: 0, gld: 0, gd: 0, [`g_${me}`]: t } }, { merge: true });
 }
 
 // восстановить погасший огонёк: 5 раз в месяц
@@ -65,7 +65,7 @@ async function restore(cid, chat, me, other) {
   const gs = y - keep + 1;
   const used = () => { try { localStorage.setItem(RKEY(), String(RESTORE_MAX - restoresLeft() + 1)); } catch { /* ignore */ } };
   if (chat.group) await setDoc(doc(db, 'chats', cid), { read: { gd: y, gs, gx: 0, gdead: 0, gl: 0, gld: 0 } }, { merge: true });
-  else await setDoc(doc(db, 'chats', cid), { read: { [`g_${me}`]: Math.max(Number(r[`g_${me}`]) || 0, y), [`g_${other}`]: Math.max(Number(r[`g_${other}`]) || 0, y), gs, gx: 0, gdead: 0, gl: 0, gld: 0 } }, { merge: true });
+  else await setDoc(doc(db, 'chats', cid), { read: { [`g_${me}`]: Math.max(Number(r[`g_${me}`]) || 0, y), [`g_${other}`]: Math.max(Number(r[`g_${other}`]) || 0, y), gd: y, gs, gx: 0, gdead: 0, gl: 0, gld: 0 } }, { merge: true });
   used();
   try { localStorage.setItem(`mkw.fire.anim.${cid}`, JSON.stringify({ gs, lvl: 0, started: 1, restored: 1 })); } catch { /* ignore */ }
   toast(chat.group ? `Огонёк группы восстановлен: ${keep} дн. Напишите сегодня` : `Огонёк восстановлен: ${keep} дн. Напишите друг другу сегодня`);
