@@ -186,7 +186,8 @@ if ws:
 
     # кнопка «пауза» → обработчик страницы. Два пути: медиаклавиша (гарнитура) и кнопка в шторке.
     ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.setActionHandler('pause', ()=>{window.__pausedFromNotif=true}); return true; })()""")
-    REPORT['media_dispatch_out'] = sh('shell', 'media', 'dispatch', 'pause').strip()[:300]
+    # The legacy /system/bin/media command is absent on API 34.
+    REPORT['media_dispatch_out'] = sh('shell', 'input', 'keyevent', 'KEYCODE_MEDIA_PAUSE').strip()[:300]
     time.sleep(3)
     REPORT['media_key_pause_reaches_page'] = ev('window.__pausedFromNotif')
     log('media key pause ->', REPORT['media_key_pause_reaches_page'], REPORT['media_dispatch_out'])
@@ -195,7 +196,7 @@ if ws:
     REPORT['media_session_dump'] = ms[max(0, i - 200): i + 900] if i >= 0 else 'нет сессии MKW Music в dumpsys'
 
     # то же самое нажатием на кнопку «Pause» в шторке (плеер быстрых настроек работает через MediaSession)
-    ev("""(()=>{ window.__pausedFromNotif=false; return true; })()""")
+    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.playbackState='playing'; return true; })()""")
     sh('shell', 'cmd', 'statusbar', 'expand-notifications')
     time.sleep(2)
     xml = ui()
