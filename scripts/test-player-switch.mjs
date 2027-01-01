@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
-test('Android switches A → B → C → A without reloading A and warms Wave queue',async()=>{
+test('Android switches A → B → C → A without reloading A and warms Wave queue',async t=>{
   const source=await readFile(new URL('../src/js/player.js',import.meta.url),'utf8');
   const queueSource=await readFile(new URL('../src/js/queue.js',import.meta.url),'utf8');
   const queueModule='data:text/javascript;base64,'+Buffer.from(queueSource.replace("import { shuffled } from './utils.js';","const shuffled=a=>a.slice();")).toString('base64');
@@ -166,6 +166,67 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
     assert.match(player.playbackStatus().reason,/запретил/);
     iframe.state(1);
     assert.equal(player.st.playing,false,'late player state after failure is ignored');
+    player.stop();
+    streams=true;
+    const active=()=>mediaEls.find(el=>!el.paused);
+    async function interrupt() {
+      player.playTracks([tracks[0],tracks[1]]);
+      await delay(5);
+      player.seek(42);
+      const el=active();
+      el.readyState=2;
+      // Expire only the buffering watchdog. Keep the real queue timers intact.
+      const original=globalThis.setTimeout;
+      let expire;
+      globalThis.setTimeout=(fn,ms,...args)=>{
+        if(ms===10000)expire=fn;
+        return original(fn,ms,...args);
+      };
+      try { el.dispatchEvent(new Event('waiting')); }
+      finally { globalThis.setTimeout=original; }
+      assert.equal(player.st.loading,true);
+      expire();
+      assert.equal(player.st.loading,false);
+      assert.equal(player.st.playing,false);
+      el.readyState=4;
+    }
+    await t.test('manual retry after a network stall keeps position and does not add a second play',async()=>{
+      await interrupt();
+      const n=logged.length;
+      player.toggle(); await delay(5);
+      assert.equal(active().currentTime,42);
+      assert.equal(player.st.time,42);
+      assert.equal(logged.length,n);
+      player.next(); await delay(5);
+      assert.equal(active().currentTime,0);
+      assert.equal(player.queue.current.id,'b');
+    });
+    await t.test('late ended and playing events after pause do not advance the queue or restart sound',async()=>{
+      player.playTracks(tracks); await delay(5);
+      const el=active();
+      player.pause();
+      el.paused=false;
+      el.dispatchEvent(new Event('playing'));
+      assert.equal(el.paused,true);
+      el.ended=true;
+      el.dispatchEvent(new Event('ended'));
+      el.ended=false;
+      assert.equal(player.queue.current.id,'a');
+      assert.equal(player.st.playing,false);
+    });
+    await t.test('a duration discovered after metadata cannot silently turn a full song into a preview',async()=>{
+      const bad={...tracks[2],id:'late-short'};
+      urls.set(bad.ytId,['https://example.invalid/length-unknown','https://example.invalid/replacement']);
+      player.playTracks([bad]); await delay(5);
+      const el=active();
+      el.duration=30;
+      el.dispatchEvent(new Event('durationchange'));
+      await delay(5);
+      assert.equal(el.paused,true);
+      assert.equal(active().src,'https://example.invalid/replacement');
+      assert.equal(player.st.duration,100);
+      assert.equal(player.st.full,true);
+    });
     player.stop();
   }finally{globalThis.setTimeout=timer;globalThis.setInterval=interval;}
 });

@@ -120,3 +120,23 @@ test('uses the active playback rate while recovering a stalled source', () => {
   state.now += 1000;
   assert.ok(Math.abs(clock.read() - 1.5) < 0.001);
 });
+
+test('a seek on pause or while buffering stays put even with a stale source timestamp', () => {
+  for (const loading of [false, true]) {
+    const { state, clock } = setup();
+    state.playing = loading;
+    state.loading = loading;
+    state.raw = 87;
+    clock.reset(12);
+    state.now += 350;
+    assert.equal(clock.read(), 12);
+    state.now += 600;
+    assert.equal(clock.read(), 12);
+    state.raw = 12;
+    state.now += 600;
+    assert.equal(clock.read(), 12);
+    state.playing = true; state.loading = false;
+    state.now += 500; state.raw = 12.5;
+    assert.equal(clock.read(), 12.5);
+  }
+});

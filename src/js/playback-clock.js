@@ -66,6 +66,14 @@ export function createPlaybackClock({
     const elapsed = Math.max(0, at - anchorAt);
     const projected = anchorTime + (elapsed / 1000) * rate;
 
+    // An old sample may still point to the position before a backwards seek.
+    // Do not count time spent paused or buffering towards the projection.
+    if (holdUntil && (!running || buffering)) {
+      anchor(lastReturned, at, raw);
+      if (raw !== null && Math.abs(raw - lastReturned) <= maxSourceLag) holdUntil = 0;
+      return lastReturned;
+    }
+
     // После явной перемотки коротко ждём, пока сам media source подтвердит новую позицию.
     if (at < holdUntil) {
       if (raw !== null && Math.abs(raw - projected) <= maxSourceLag) {
