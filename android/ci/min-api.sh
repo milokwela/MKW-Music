@@ -19,12 +19,13 @@ done
 sleep 8
 
 LOG=$(adb logcat -d -t 4000)
-if printf '%s\n' "$LOG" | grep -A12 -B2 'FATAL EXCEPTION' | grep -q "$PKG"; then
+# With pipefail, grep -q can cause SIGPIPE upstream and invert a successful match.
+if grep -A12 -B2 'FATAL EXCEPTION' <<<"$LOG" | grep -F "$PKG" >/dev/null; then
   echo "Android app crashed on API 24"
   printf '%s\n' "$LOG" | grep -A20 -B3 'FATAL EXCEPTION' | tail -n 80
   exit 1
 fi
-if printf '%s\n' "$LOG" | grep -q 'MKWWebViewStartup.*WebView startup failed'; then
+if grep -q 'MKWWebViewStartup.*WebView startup failed' <<<"$LOG"; then
   echo "Async WebView startup failed on API 24"
   printf '%s\n' "$LOG" | grep -A10 -B3 'MKWWebViewStartup'
   exit 1
@@ -32,11 +33,11 @@ fi
 
 adb shell uiautomator dump /sdcard/mkw-window.xml >/dev/null 2>&1 || true
 UI=$(adb shell cat /sdcard/mkw-window.xml 2>/dev/null || true)
-if printf '%s' "$UI" | grep -q 'Не удалось запустить WebView'; then
+if grep -q 'Не удалось запустить WebView' <<<"$UI"; then
   echo "WebView startup error dialog shown on API 24"
   exit 1
 fi
-if ! adb shell dumpsys activity activities | grep -q "$PKG/.AppActivity"; then
+if ! adb shell dumpsys activity activities | grep -F "$PKG/.AppActivity" >/dev/null; then
   echo "AppActivity is not active on API 24"
   printf '%s\n' "$LOG" | tail -n 120
   exit 1

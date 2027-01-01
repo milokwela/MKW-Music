@@ -50,6 +50,11 @@ def log(*a):
 
 
 # ---------- 0. есть ли у эмулятора интернет ----------
+# A freshly booted emulator may not have a default route yet.
+for _ in range(20):
+    if ' via ' in sh('shell', 'ip', 'route', 'get', '8.8.8.8'):
+        break
+    time.sleep(1)
 REPORT['net_ping_ip'] = sh('shell', 'ping', '-c', '2', '-W', '3', '8.8.8.8', timeout=30)[-300:]
 REPORT['net_ping_host'] = sh('shell', 'ping', '-c', '2', '-W', '3', 'mkwmusic.ru', timeout=30)[-300:]
 REPORT['net_dns'] = sh('shell', 'getprop', 'net.dns1').strip() + ' ' + sh('shell', 'getprop', 'net.dns2').strip()
@@ -81,19 +86,27 @@ if 'Нет соединения' in ui():
 
 # ---------- 2. страница загрузилась? ждём экран входа ----------
 pid = ''
-for _ in range(10):
-    pid = (sh('shell', 'pidof', PKG).strip().split() or [''])[0]
-    if pid:
-        break
-    time.sleep(1)
-log('pid', pid)
-sh('forward', 'tcp:9222', f'localabstract:webview_devtools_remote_{pid}')
+def app_pid():
+    return next((p for p in sh('shell','pidof',PKG).split() if p.isdigit()), '')
+
+if not app_pid():
+    # Keep evidence of an unexpected exit, even if a second launch works.
+    REPORT['process_lost'] = True
+    log('No application process after setup. Retrying AppActivity once.')
+    sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.AppActivity')
 ws = None
 try:
     import websocket
     page = None
     for _ in range(20):
         try:
+            current_pid = app_pid()
+            if not current_pid:
+                raise RuntimeError('No running app process')
+            if current_pid != pid:
+                pid = current_pid
+                log('pid', pid)
+                sh('forward', 'tcp:9222', f'localabstract:webview_devtools_remote_{pid}')
             pages = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json', timeout=10))
             page = next((p for p in pages if p.get('type') == 'page' and 'mkwmusic' in p.get('url', '')), None)
             if page:
@@ -103,7 +116,9 @@ try:
         if _ % 5 == 4 and 'Нет соединения' in ui():
             log('retry:', tap_text('Повторить'))
         time.sleep(2)
-    REPORT['page_url'] = page.get('url') if page else None
+    if not page:
+        raise RuntimeError('MKW WebView did not load, check network and app process')
+    REPORT['page_url'] = page.get('url')
     ws = websocket.create_connection(page['webSocketDebuggerUrl'], timeout=40, suppress_origin=True)
 except Exception as e:  # noqa: BLE001
     REPORT['devtools_error'] = str(e)
@@ -170,8 +185,23 @@ if ws:
     shot('06_login_error')
 
     # ---------- 4. музыка в фоне: сервис и уведомление с кнопками ----------
-    ev("""(()=>{ navigator.mediaSession.metadata = new MediaMetadata({title:'Smoke Title', artist:'Smoke Artist', artwork:[]});
-      navigator.mediaSession.playbackState='playing'; return true; })()""")
+    # The system routes headset events to a UID with active audio, not to a
+    # metadata-only session. Use private PCM silence, never a catalogue track.
+    REPORT['silent_audio_started'] = ev("""(async()=>{
+      const pcm=new ArrayBuffer(44+16000), v=new DataView(pcm);
+      const ascii=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+      const u16=(at,n)=>v.setUint16(at,n,true), u32=(at,n)=>v.setUint32(at,n,true);
+      ascii(0,'RIFF'); u32(4,pcm.byteLength-8); ascii(8,'WAVEfmt ');
+      u32(16,16); u16(20,1); u16(22,1); u32(24,8000); u32(28,16000);
+      u16(32,2); u16(34,16); ascii(36,'data'); u32(40,16000);
+      const audio=window.__testAudio=new Audio(URL.createObjectURL(new Blob([pcm],{type:'audio/wav'})));
+      audio.loop=true;
+      navigator.mediaSession.metadata = new MediaMetadata({title:'Smoke Title', artist:'Smoke Artist', artwork:[]});
+      await audio.play();
+      navigator.mediaSession.playbackState='playing';
+      return !audio.paused;
+    })()""")
+    log('silent audio:', REPORT['silent_audio_started'])
     time.sleep(5)
     svc = sh('shell', 'dumpsys', 'activity', 'services', PKG)
     REPORT['playback_service_running'] = 'PlaybackService' in svc
@@ -185,8 +215,13 @@ if ws:
     sh('shell', 'cmd', 'statusbar', 'collapse')
 
     # кнопка «пауза» → обработчик страницы. Два пути: медиаклавиша (гарнитура) и кнопка в шторке.
-    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.setActionHandler('pause', ()=>{window.__pausedFromNotif=true}); return true; })()""")
-    REPORT['media_dispatch_out'] = sh('shell', 'media', 'dispatch', 'pause').strip()[:300]
+    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.setActionHandler('pause', ()=>{
+      window.__testAudio.pause();
+      navigator.mediaSession.playbackState='paused';
+      window.__pausedFromNotif=window.__testAudio.paused;
+    }); return true; })()""")
+    # The legacy /system/bin/media command is absent on API 34.
+    REPORT['media_dispatch_out'] = sh('shell', 'input', 'keyevent', 'KEYCODE_MEDIA_PAUSE').strip()[:300]
     time.sleep(3)
     REPORT['media_key_pause_reaches_page'] = ev('window.__pausedFromNotif')
     log('media key pause ->', REPORT['media_key_pause_reaches_page'], REPORT['media_dispatch_out'])
@@ -195,7 +230,9 @@ if ws:
     REPORT['media_session_dump'] = ms[max(0, i - 200): i + 900] if i >= 0 else 'нет сессии MKW Music в dumpsys'
 
     # то же самое нажатием на кнопку «Pause» в шторке (плеер быстрых настроек работает через MediaSession)
-    ev("""(()=>{ window.__pausedFromNotif=false; return true; })()""")
+    ev("""(async()=>{ window.__pausedFromNotif=false; await window.__testAudio.play();
+      navigator.mediaSession.playbackState='playing'; return true; })()""")
+    time.sleep(1)
     sh('shell', 'cmd', 'statusbar', 'expand-notifications')
     time.sleep(2)
     xml = ui()
@@ -215,7 +252,8 @@ if ws:
     sh('shell', 'cmd', 'statusbar', 'collapse')
 
     # ---------- 4б. приложение свёрнуто, музыка «играет»: страница не должна узнать, что её не видно ----------
-    ev("""(()=>{ navigator.mediaSession.playbackState='playing'; window.__ticks=0; setInterval(()=>{window.__ticks++},250); return true; })()""")
+    ev("""(async()=>{ await window.__testAudio.play(); navigator.mediaSession.playbackState='playing';
+      window.__ticks=0; setInterval(()=>{window.__ticks++},250); return true; })()""")
     time.sleep(2)
     sh('shell', 'input', 'keyevent', 'KEYCODE_HOME')
     time.sleep(6)
@@ -235,6 +273,11 @@ if ws:
     ms2 = sh('shell', 'dumpsys', 'media_session'); j = ms2.find('MKW Music')
     REPORT['session_state_line'] = next((l.strip()[:200] for l in ms2[j:j + 1500].splitlines() if 'state=PlaybackState' in l), None)
     log('audio:', REPORT['audio_state'], '|', REPORT['system_volume'], '|', REPORT['session_state_line'])
+
+    ev("""(()=>{ const a=window.__testAudio; if (!a) return;
+      a.pause(); URL.revokeObjectURL(a.src); a.removeAttribute('src'); a.load();
+      navigator.mediaSession.playbackState='paused'; delete window.__testAudio;
+    })()""")
 
     # ---------- 4г. Bluetooth-меню: состояние без запроса разрешений (в эмуляторе Bluetooth может не быть) ----------
     REPORT['bt_state'] = ev("""new Promise(res=>{ window.addEventListener('mkw-bt', e=>res(JSON.stringify(e.detail)), {once:true}); MKWNative.btState(); setTimeout(()=>res('timeout'),5000); })""")
@@ -285,3 +328,10 @@ if ws:
 with open(f'{OUT}/report.json', 'w', encoding='utf-8') as f:
     json.dump(REPORT, f, ensure_ascii=False, indent=2)
 log(json.dumps(REPORT, ensure_ascii=False, indent=2))
+required = ('auth_screen_visible', 'silent_audio_started', 'playback_service_running', 'playback_foreground',
+            'media_notification', 'media_key_pause_reaches_page', 'shade_pause_reaches_page')
+failed = [key for key in required if REPORT.get(key) is not True]
+if REPORT.get('process_lost'):
+    failed.append('process_lost')
+if failed:
+    raise SystemExit('Missing or failed Android checks: ' + ', '.join(failed))
