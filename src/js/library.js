@@ -1,3 +1,4 @@
+import {tr} from './i18n.js';
 import { deviceTracks } from './device-files.js';
 // Экран «Библиотека»: лайки, плейлисты, история.
 import { openImport } from './import.js';
@@ -108,7 +109,7 @@ function renderPlaylistPage(box) {
     }, true)));
   box.replaceChildren(
     h('div', { class: 'pl-head' },
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Назад', onclick: () => { openPid = null; render(); } }, icon('back')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr("Назад"), onclick: () => { openPid = null; render(); } }, icon('back')),
       h('h2', { text: pl.name }),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Ещё', onclick: more }, icon('more'))),
     h('div', { class: 'section-title', text: tracksWord(pl.tracks.length) }),

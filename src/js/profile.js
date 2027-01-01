@@ -1,3 +1,4 @@
+import {tr,getLanguage,setLanguage,isEnglish} from './i18n.js';
 import {shouldCloseDrawer} from './social-core.js';
 import { openMatch } from './match.js';
 import { openConnect } from './connect.js';
@@ -250,7 +251,7 @@ function syncControls() {
 function themeCard(mode, label) {
   const card = h('button', { class: `theme-card tc-${mode}`, type: 'button', 'data-mode': mode, onclick: () => { setTheme(mode); syncControls(); } },
     h('div', { class: 'tc-prev' }, h('i'), h('i'), h('i')),
-    h('span', { text: label }));
+    h('span', { text: tr(label) }));
   return card;
 }
 
@@ -269,7 +270,7 @@ function openColorPicker() {
   const done = h('button', { class: 'btn', type: 'button', onclick: () => { if (getAccent() !== 'custom') setCustomColor(hslHex(hue)); syncControls(); closeSheet(); } }, 'Готово');
   paint(getAccent() === 'custom' && getNeutral() ? (getNeutral() === 'w' ? '#ffffff' : '#1a1a1a') : hslHex(hue));
   wrap.append(prev, h('div', { class: 'cp-lbl', text: 'Проведите пальцем по радуге' }), range, h('div', { class: 'cp-lbl', text: 'Быстрый выбор' }), q, done);
-  openSheet('Свой цвет', wrap);
+  openSheet(tr("Свой цвет"), wrap);
 }
 
 function changelogEntry(entry, open, platform) {
@@ -498,8 +499,8 @@ function paintHero() {
   refs.heroBadges.replaceChildren(...badgeChips(c.badges.filter((b) => b !== 'dev')).children);
   const has = c.favArtists.length || c.favTracks.length;
   refs.showcase.hidden = !has;
-  refs.favA.replaceChildren(...(c.favArtists.length ? [h('div', { class: 'section-title', text: 'Любимые исполнители' }), favArtistsRow(c.favArtists)] : []));
-  refs.favT.replaceChildren(...(c.favTracks.length ? [h('div', { class: 'section-title', text: 'Любимые треки' }), favTracksList(c.favTracks)] : []));
+  refs.favA.replaceChildren(...(c.favArtists.length ? [h('div', { class: 'section-title', text: tr("Любимые исполнители") }), favArtistsRow(c.favArtists)] : []));
+  refs.favT.replaceChildren(...(c.favTracks.length ? [h('div', { class: 'section-title', text: tr("Любимые треки") }), favTracksList(c.favTracks)] : []));
 }
 
 function topArtists(n = 12) {
@@ -858,7 +859,7 @@ function runBgCheck() {
   };
   button.addEventListener('click',run);
   box.append(network,h('p',{class:'profile-note',text:'Тест загружает короткий файл тишины с MKW. У каждой песни свой источник. Чтобы сравнить сети, запустите одну и ту же песню в каждой из них.'}),result,button);
-  openSheet('Проверка соединения',box);run();
+  openSheet(tr("Проверка соединения"),box);run();
 }
 
 // ---------- друзья ----------
@@ -942,10 +943,14 @@ const TAB_NAMES = { friends: 'Друзья', board: 'Топ слушателей
 const aboutNew = () => { try { return localStorage.getItem('mkw.aboutseen') !== VERSION; } catch { return false; } };
 // меню профиля под тремя точками: все разделы в одном месте
 // Настройки → «Виджеты на рабочий стол»: превью каждого и кнопка «Добавить» (Android сам спросит, куда поставить)
+function openLanguage() {
+  const box=h('div',{class:'mkw-language-options'},...['ru','en'].map(lang=>h('button',{type:'button',class:'mkw-language-choice'+(getLanguage()===lang?' selected':''),onclick:()=>{if(getLanguage()===lang){closeSheet();return;}if(!setLanguage(lang)){toast('Не получилось');return;}window.dispatchEvent(new Event('mkw-before-update'));try{sessionStorage.setItem('mkw.restore-update',String(Date.now()));}catch{}location.reload();}},h('span',{text:lang==='ru'?'Русский':'English (β)'}),h('b',{text:getLanguage()===lang?'✓':''}))));
+  openSheet(tr('Язык интерфейса'),box);
+}
 function openWidgets() {
   const cur = player.queue.current;
   const art = cur && cur.artwork ? artUrl(cur.artwork, 200) : '';
-  const t = cur ? cur.title : 'Название трека', a = cur ? cur.artist : 'Исполнитель';
+  const t = cur ? cur.title : tr("Название трека"), a = cur ? cur.artist : 'Исполнитель';
   const cov = (s) => h('span', { class: 'wp-cov', style: `width:${s}px;height:${s}px;${art ? `background-image:url("${art}")` : ''}` });
   const ctl=(glyph,cls='')=>h('span',{class:'wp-ctl '+cls,'aria-hidden':'true'},glyph);
   const btns = (big) => h('span', { class: 'wp-btns' }, big ? ctl('↶','r') : null, ctl('⏮'), ctl(player.st.playing?'Ⅱ':'▶','main'), ctl('⏭'), big ? ctl('↷','r') : null);
@@ -953,11 +958,11 @@ function openWidgets() {
   const bar = () => h('span', { class: 'wp-bar' }, h('i'));
   const card = (kind, name, desc, size, prev) => h('div', { class: 'wp-card' },
     h('div', { class: `wp-prev k${kind}`, style: art ? `--wp-art:url("${art}")` : '' }, prev),
-    h('div', { class: 'wp-info' }, h('b', { text: name }), h('small', { text: `${size} · ${desc}` })),
+    h('div', { class: 'wp-info' }, h('b', { text: tr(name) }), h('small', { text: `${size} · ${tr(desc)}` })),
     h('button', { class: 'btn', type: 'button', onclick: () => { if(kind>3&&!window.MKWNative.widgetV2){toast('Для этого виджета обновите MKW Android');return;} window.MKWNative.pinWidget(kind); } }, icon('plus'), ' Добавить'));
-  openSheet('Виджеты на рабочий стол', h('div', { class: 'wp-list' },
+  openSheet(tr("Виджеты на рабочий стол"), h('div', { class: 'wp-list' },
     card(2, 'MKW Волна', 'запуск волны, перемотка и кнопки', '4×3',
-      h('span', { class: 'wp-in col' }, h('span', { class: 'wp-head' }, h('img', { src: 'assets/mkw-star.png', alt: '' }), h('b', { text: 'MKW Волна' }), h('em', { text: 'Включить' })),
+      h('span', { class: 'wp-in col' }, h('span', { class: 'wp-head' }, h('img', { src: 'assets/mkw-star.png', alt: '' }), h('b', { text: tr("MKW Волна") }), h('em', { text: tr("Включить") })),
         h('span', { class: 'wp-row' }, cov(54), txt()), bar(), btns(true))),
     card(1, 'Плеер с перемоткой', 'нажмите на полосу — и песня перескочит туда', '4×2',
       h('span', { class: 'wp-in col' }, h('span', { class: 'wp-row' }, cov(40), txt()), bar(), btns(true))),
@@ -981,7 +986,7 @@ function openProfileMenu() {
   if (pmClose) { pmClose(); return; }
   const req = requestIds().length, fr = friendIds().length;
   let stopDrawerLyrics=()=>{};
-  const lyricsCard=h('div',{class:'drawer-lyrics-card',hidden:true,'aria-label':'Текущий синхронный текст'});
+  const lyricsCard=h('div',{class:'drawer-lyrics-card',hidden:true,'aria-label':tr("Текущий синхронный текст")});
   let swipeFrame=0, openFrame=0, settling=false, animationReady=false;
   const close = () => {
     if (pmClose!==close || settling) return;
@@ -995,13 +1000,13 @@ function openProfileMenu() {
     const st = window.__mkwStep; if (st) st.close('pm-drawer');
   };
   const item = (id, ic, title, desc, badge) => h('button', { type: 'button', class: `pm-item${refs.tab === id ? ' on' : ''}`, onclick: () => { close(); setTimeout(() => setTab(id), 60); } },
-    h('span', { class: 'pm-ic' }, mi(ic)), h('span', { class: 'pm-txt' }, h('b', { text: title }), h('small', { text: desc })), badge ? h('em', { class: 'pm-badge', text: badge }) : h('span', { class: 'chev', text: '›' }));
-  const panel = h('aside', { class: 'pmd-panel', role: 'dialog', 'aria-label': 'Меню профиля' },
-    h('div', { class: 'pmd-head' }, h('img', { src: 'assets/mkw-flower.webp', alt: '' }), h('div', {}, h('b', { text: 'Меню' }), h('small', { text: curNick || 'MKW Music' })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Закрыть', onclick: close }, mi('close'))),
+    h('span', { class: 'pm-ic' }, mi(ic)), h('span', { class: 'pm-txt' }, h('b', { text: tr(title) }), h('small', { text: tr(desc) })), badge ? h('em', { class: 'pm-badge', text: badge }) : h('span', { class: 'chev', text: '›' }));
+  const panel = h('aside', { class: 'pmd-panel', role: 'dialog', 'aria-label': tr("Меню профиля") },
+    h('div', { class: 'pmd-head' }, h('img', { src: 'assets/mkw-flower.webp', alt: '' }), h('div', {}, h('b', { text: tr("Меню") }), h('small', { text: curNick || 'MKW Music' })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr("Закрыть"), onclick: close }, mi('close'))),
     h('div', { class: 'pm-menu' },
       item('main', 'person', 'Мой профиль', 'Статистика, задания и награды'),
       item('friends', 'group', 'Друзья', fr ? `${fr} ${plural(fr, 'друг', 'друга', 'друзей')}${req ? ' · есть заявки' : ''}` : 'Найдите друзей по нику', req ? String(req) : ''),
-      h('button',{type:'button',class:'pm-item',onclick:()=>{close();setTimeout(()=>openMatch(),60);}},h('span',{class:'pm-ic'},mi('heart')),h('span',{class:'pm-txt'},h('b',{text:'MKW Match'}),h('small',{text:'Совместимость и приватность'})),h('span',{class:'chev',text:'›'})),
+      h('button',{type:'button',class:'pm-item',onclick:()=>{close();setTimeout(()=>openMatch(),60);}},h('span',{class:'pm-ic'},mi('heart')),h('span',{class:'pm-txt'},h('b',{text:'MKW Match'}),h('small',{text:tr("Совместимость и приватность")})),h('span',{class:'chev',text:'›'})),
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
       item('set', 'palette', 'Настройки', window.mkwDesktop?.isDesktop ? 'Тема, звук, остров и функции Windows' : 'Тема, звук, уведомления, приложение'),
       item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
@@ -1183,8 +1188,8 @@ export function buildProfile(nick) {
   connectionCountry().then((c) => { if (refs.country) refs.country.textContent = c || 'не удалось определить'; });
   const row = (title, desc, ctrl, onclick, ic) => h('div', { class: `set-row${onclick ? ' tap' : ''}`, onclick },
     ic ? h('span', { class: 'set-ic' }, mi(ic)) : null,
-    h('div', { class: 'set-txt' }, h('b', { text: title }), desc ? h('small', { text: desc }) : null), ctrl);
-  const group = (title, ...kids) => h('section', { class: 'set-group', 'data-setting-group':title }, h('h3', { class: 'set-gt', text: title }), h('div', { class: 'set-card' }, ...kids));
+    h('div', { class: 'set-txt' }, h('b', { text: tr(title) }), desc ? h('small', { text: tr(desc) }) : null), ctrl);
+  const group = (title, ...kids) => h('section', { class: 'set-group', 'data-setting-group':tr(title) }, h('h3', { class: 'set-gt', text: tr(title) }), h('div', { class: 'set-card' }, ...kids));
   const chev = () => h('span', { class: 'chev', text: '›' });
 
   refs.hero = h('div', { class: 'phero mkw-profile-modern' },
@@ -1196,7 +1201,7 @@ export function buildProfile(nick) {
       h('div', { class: 'phero-btns' },
         h('button', { class: 'btn tonal phero-edit', type: 'button', onclick: () => openUserPage(myUid(), null, true), title: 'Как видят другие' }, mi('person')),
         h('button', { class: 'btn tonal phero-edit phero-edit-main', type: 'button', onclick: editProfile }, mi('edit'), ' Изменить'),
-        refs.moreBtn = h('button', { class: 'btn tonal phero-edit phero-more', type: 'button', 'aria-label': 'Меню профиля', title: 'Меню', onclick: openProfileMenu }, mi('more')))),
+        refs.moreBtn = h('button', { class: 'btn tonal phero-edit phero-more', type: 'button', 'aria-label': tr("Меню профиля"), title: tr("Меню"), onclick: openProfileMenu }, mi('more')))),
     h('div', { class: 'phero-fx' }, ...Array.from({ length: 10 }, () => h('i'))),
     h('div', { class: 'phero-info' }, refs.nick, refs.marks = h('div', { class: 'nick-marks' }), refs.avHint = h('button', { class: 'av-hint', type: 'button', hidden: '', onclick: () => avatarMenu(nick) }, mi('edit'), h('span', { text: 'Поставьте своё фото — нажмите на аватар' })), refs.status, refs.bio, refs.since, refs.heroBadges));
 
@@ -1210,34 +1215,34 @@ export function buildProfile(nick) {
     h('div', { class: 'p-side' }, refs.hero, refs.tabs),
     refs.pmain = h('div', { class: 'p-main' },
     refs.subhead = h('div', { class: 'p-subhead', hidden: '' },
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Назад в профиль', onclick: () => setTab('main') }, icon('back')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr("Назад в профиль"), onclick: () => setTab('main') }, icon('back')),
       refs.subTitle = h('b', { text: '' }),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Меню профиля', onclick: openProfileMenu }, mi('more'))),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr("Меню профиля"), onclick: openProfileMenu }, mi('more'))),
     h('div', { class: 'ppane', 'data-pane': 'main' },
       refs.fanCard = h('div', { class: 'fan-card', hidden: '' },
         h('img', { class: 'fan-star', src: 'assets/mkw-star.png', alt: '' }),
         h('div', { class: 'fan-txt' }, h('b', { text: 'Нравится MKW?' }), h('small', { text: 'Нажмите — и получите значок фаната со своим номером. Его увидят все рядом с вашим ником' })),
         h('button', { class: 'btn', type: 'button', onclick: (e) => likeMkw(e.currentTarget) }, mi('heart'), ' Мне нравится MKW')),
       h('div', { class: 'stats-grid' },
-        statCard('time', 'Прослушано', 'timer'), statCard('plays', 'Треков сыграно', 'play-circle'),
-        statCard('likes', 'В избранном', 'heart'), statCard('playlists', 'Плейлистов', 'playlist')),
-      h('button', {class:'mkw-connect-entry',type:'button',onclick:openConnect}, mi('headphones'), h('span',{},h('b',{text:'MKW Connect'}),h('small',{text:'Продолжить на другом устройстве'})), h('span',{class:'chev',text:'›'})),
+        statCard('time', tr('Прослушано'), 'timer'), statCard('plays', tr('Треков сыграно'), 'play-circle'),
+        statCard('likes', tr('В избранном'), 'heart'), statCard('playlists', tr('Плейлистов'), 'playlist')),
+      h('button', {class:'mkw-connect-entry',type:'button',onclick:openConnect}, mi('headphones'), h('span',{},h('b',{text:'MKW Connect'}),h('small',{text:tr("Продолжить на другом устройстве")})), h('span',{class:'chev',text:'›'})),
       h('div', { id: 'daily-entry' }),
-      h('details', { class: 'profile-recap-panel' }, h('summary', {}, h('b', { text: 'Моя статистика' }), h('small', { text: 'Неделя, месяц и год' })),
+      h('details', { class: 'profile-recap-panel' }, h('summary', {}, h('b', { text: tr("Моя статистика") }), h('small', { text: tr("Неделя, месяц и год") })),
         h('div', { class: 'profile-recap-body' }, recapCard(), h('button', { type: 'button', class: 'rc-btn recap-year', onclick: () => document.getElementById('mkw-wrapped-open')?.click() },
-          h('span', { class: 'rc-ic' }, mi('sparkle')), h('span', {}, h('b', { text: 'MKW Wrapped 2026' }), h('small', { text: 'Итоги года' }))))),
+          h('span', { class: 'rc-ic' }, mi('sparkle')), h('span', {}, h('b', { text: 'MKW Wrapped 2026' }), h('small', { text: tr("Итоги года") }))))),
       refs.showcase,
-      h('div', { class: 'section-title', text: 'Чаще всего слушаете' }), refs.top,
+      h('div', { class: 'section-title', text: tr("Чаще всего слушаете") }), refs.top,
       h('div', { class: 'section-title' }, 'Достижения ', refs.achCount), refs.ach),
     h('div', { class: 'ppane', 'data-pane': 'friends', hidden: '' },
-      h('div', { class: 'lb-head' }, h('div', { class: 'lb-hic fr' }, mi('group')), h('div', {}, h('b', { text: 'Друзья' }), h('small', { text: 'Кто в сети и что слушает прямо сейчас' }))),
+      h('div', { class: 'lb-head' }, h('div', { class: 'lb-hic fr' }, mi('group')), h('div', {}, h('b', { text: tr("Друзья") }), h('small', { text: tr("Кто в сети и что слушает прямо сейчас") }))),
       h('form', { class: 'fr-add', onsubmit: (e) => { e.preventDefault(); addByNick(); } },
-        refs.frInput = h('input', { class: 'sheet-input', type: 'text', placeholder: 'Ник друга', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' }),
+        refs.frInput = h('input', { class: 'sheet-input', type: 'text', placeholder: tr("Ник друга"), autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' }),
         h('button', { class: 'btn', type: 'submit' }, mi('add'), ' Добавить')),
       refs.frReq = h('div', { class: 'fr-req' }),
       refs.frList = h('div', { class: 'lb-list fr-list' })),
     h('div', { class: 'ppane', 'data-pane': 'board', hidden: '' },
-      h('div', { class: 'lb-head lb-intro' }, mi('trophy'), h('small', { text: 'Рейтинг по времени прослушивания' })),
+      h('div', { class: 'lb-head lb-intro' }, mi('trophy'), h('small', { text: tr("Рейтинг по времени прослушивания") })),
       refs.myRank, refs.boardList,
       h('div', { class: 'set-card', style: 'margin-top:14px' }, row('Показывать меня в рейтинге', 'Ник, фото, баннер, статус, значки, витрина и часы видят другие слушатели', refs.board, null, 'group'))),
     h('div', { class: 'ppane', 'data-pane': 'set', hidden: '' },
@@ -1252,7 +1257,7 @@ export function buildProfile(nick) {
             $$('.ai-opt').forEach((b) => b.classList.toggle('on', b === e.currentTarget));
             toast('Значок сменится через пару секунд. Если на рабочем столе он пропал — добавьте заново из списка приложений');
           } }, h('img', { src: `assets/appicon-${img}.webp`, alt: '' }), h('span', { text: name }));
-          return h('div', { class: 'set-block' }, h('b', { text: 'Значок приложения' }), h('div', { class: 'ai-row' }, pick('flower', 'launcher', 'Цветок'), pick('classic', 'classic', 'Прежний'), pick('star', 'star', 'Звезда')));
+          return h('div', { class: 'set-block' }, h('b', { text: tr("Значок приложения") }), h('div', { class: 'ai-row' }, pick('flower', 'launcher', 'Цветок'), pick('classic', 'classic', 'Прежний'), pick('star', 'star', 'Звезда')));
         })() : null,
         window.MKWNative && window.MKWNative.pinWidget ? row('Виджеты на рабочий стол', 'Мини-плеер, плеер с перемоткой, MKW Волна и обложка — выберите и добавьте', chev(), openWidgets, 'library') : null,
         window.MKWNative && window.MKWNative.fullScreenCalls ? (() => {
@@ -1267,19 +1272,20 @@ export function buildProfile(nick) {
         : (inApp || window.mkwDesktop?.isDesktop) ? null : group('Приложение',
         row('Установить как приложение', standalone() ? 'Уже установлено — вы в приложении' : 'Своя иконка и отдельное окно. Покажу, куда нажать — в Яндекс Браузере, Chrome, Edge и на телефоне', chev(), () => openInstall(false), 'install')),
       group('Внешний вид',
-        h('div', { class: 'set-block' }, h('b', { text: 'Тема' }),
+        row('Язык интерфейса',getLanguage()==='en'?'English (β)':'Русский',chev(),openLanguage,'globe'),
+        h('div', { class: 'set-block' }, h('b', { text: tr("Тема") }),
           h('div', { class: 'theme-cards' }, themeCard('auto', 'Авто'), themeCard('light', 'Светлая'), themeCard('dark', 'Тёмная'), themeCard('black', 'Чёрная'))),
-        h('div', { class: 'set-block' }, h('b', { text: 'Цвет акцента' }),
+        h('div', { class: 'set-block' }, h('b', { text: tr("Цвет акцента") }),
           h('div', { class: 'swatch-row' }, ACCENTS.map((a) => swatch(a.id, a.name, a.h, () => { setAccent(a.id); syncControls(); })),
-            refs.customSw = h('button', { class: 'swatch custom', type: 'button', 'data-id': 'custom', 'aria-label': 'Свой цвет', onclick: openColorPicker },
-              h('span', { class: 'sw-prev' }, h('i'), h('i'), h('i'), h('b', {}, mi('palette'))), h('span', { class: 'sw-name', text: 'Свой' })))),
+            refs.customSw = h('button', { class: 'swatch custom', type: 'button', 'data-id': 'custom', 'aria-label': tr("Свой цвет"), onclick: openColorPicker },
+              h('span', { class: 'sw-prev' }, h('i'), h('i'), h('i'), h('b', {}, mi('palette'))), h('span', { class: 'sw-name', text: tr("Свой") })))),
         row('Зимнее оформление', 'Снег, гирлянда и северное сияние. Можно выключить в любой момент', refs.winter, null, 'sparkle'),
         row('Новый вид плеера', 'Крупная обложка, волнистая полоса и скорость воспроизведения. Обычный плеер вернётся, если выключить', refs.player2, null, 'play-circle'),
         row('Живой фон плеера', 'Цвета обложки двигаются в такт', refs.livebg, null, 'sparkle')),
       group('Музыка',
         row('Показывать популярное на главной', 'Вернуть раздел «Что слушают в MKW»', chev(), () => { try { localStorage.removeItem('mkw.popular.hidden.' + (store.state.uid || 'guest')); } catch {} window.dispatchEvent(new Event('mkw-show-popular')); toast('Популярное снова на главной'); }, 'headphones'),
-        h('div', { class: 'set-block' }, h('b', { text: 'Плавный переход между треками' }),
-          h('small', { class: 'src-note', text: 'Следующий трек вступает, пока текущий затихает. Работает в приложении, когда звук следующего трека уже найден.' }),
+        h('div', { class: 'set-block' }, h('b', { text: tr("Плавный переход между треками") }),
+          h('small', { class: 'src-note', text: tr("Следующий трек вступает, пока текущий затихает. Работает в приложении, когда звук следующего трека уже найден.") }),
           h('div', { class: 'src-row xf-row' }, [[0, 'Выкл'], [3, '3 с'], [5, '5 с'], [8, '8 с']].map(([n, t]) => h('button', { class: `chip xf-chip${player.getXfade() === n ? ' active' : ''}`, type: 'button', onclick: (e) => { player.setXfade(n); $$('.xf-chip').forEach((c) => c.classList.remove('active')); e.currentTarget.classList.add('active'); toast(n ? `Плавный переход: ${n} секунд` : 'Плавный переход выключен'); } }, t)))),
         row('Страна подключения', 'С VPN покажет страну VPN', refs.country = h('span', { class: 'conn-country', text: '…' }), null, 'globe'),
         row('Проверка соединения', 'Последний запуск, тест звука, сайт и каталог', chev(), runBgCheck, 'globe')),
@@ -1343,7 +1349,7 @@ export function buildProfile(nick) {
   const settings=root.querySelector('.ppane[data-pane="set"]');
   if(settings){
     const groups=[...settings.querySelectorAll(':scope > .set-group')];
-    const jump=h('nav',{class:'settings-jump','aria-label':'Разделы настроек'},...groups.map(g=>h('button',{class:'settings-jump-chip',type:'button',onclick:()=>{g.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}},g.dataset.settingGroup)));
+    const jump=h('nav',{class:'settings-jump','aria-label':tr("Разделы настроек")},...groups.map(g=>h('button',{class:'settings-jump-chip',type:'button',onclick:()=>{g.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}},g.dataset.settingGroup)));
     settings.prepend(jump);
   }
   built = true;

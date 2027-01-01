@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/wg_bg" android:clipToOutline="true">
     <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:contentDescription="@null" />
+    <ImageView android:id="@+id/w_lyric_art" android:layout_width="140dp" android:layout_height="match_parent" android:layout_gravity="end" android:scaleType="centerCrop" android:alpha="0.62" android:contentDescription="@null" />
     <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/wg_lyric_shade" android:scaleType="fitXY" android:contentDescription="@null" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
@@ -12,8 +13,11 @@
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="β" android:textSize="15sp" android:textColor="#FFD5E4" android:padding="8dp"/>
             <ImageButton android:id="@+id/w_play" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/wg_btn_main" android:src="@drawable/wg_ic_play" android:scaleType="fitCenter" android:padding="9dp" android:contentDescription="Воспроизведение или пауза"/>
         </LinearLayout>
-        <TextView android:id="@+id/w_lyric" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end" android:text="Включите песню" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="18sp"/>
-        <TextView android:id="@+id/w_lyric_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="MKW · Живой текст" android:textColor="#BEB1C8" android:textSize="11sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
+            <TextView android:id="@+id/w_lyric_prev" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#9AC9BBCB" android:textSize="11sp" android:visibility="gone"/>
+            <TextView android:id="@+id/w_lyric" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="4dp" android:maxLines="2" android:ellipsize="end" android:text="Включите песню" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="20sp"/>
+            <TextView android:id="@+id/w_lyric_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="MKW · Живой текст" android:textColor="#D0BFCB" android:textSize="11sp"/>
+        </LinearLayout>
         <ProgressBar android:id="@+id/w_lyric_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="5dp" android:max="100" android:progress="0" android:progressTint="#FFE0F1" android:progressBackgroundTint="#50FFFFFF" />
     </LinearLayout>
 </FrameLayout>

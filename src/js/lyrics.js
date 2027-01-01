@@ -523,7 +523,7 @@ function initHomeLyricsWidget(){
     const key=snap?snap.key+'|'+progress:'empty';
     if(key===lastKey&&now-lastSent<3000)return;
     lastKey=key;lastSent=now;
-    native.widgetLyrics({title:track?.title||'',artist:track?.artist||'',line:snap?.text||'',next:snap?.next||'',progress});
+    native.widgetLyrics({title:track?.title||'',artist:track?.artist||'',line:snap?.text||'',previous:snap?.previous||'',next:snap?.next||'',progress});
   }
   window.addEventListener('mkw-widget-status',()=>tick(false));
   player.onPlayer(ev=>{if(['track','state','seek','rate'].includes(ev))tick(false);});

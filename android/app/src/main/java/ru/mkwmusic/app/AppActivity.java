@@ -898,7 +898,7 @@ public class AppActivity extends Activity {
                 break;
             case "widgetlyrics":
                 WidgetKit.lyrics(this, clip(o.optString("title",""),160), clip(o.optString("artist",""),160),
-                        clip(o.optString("line",""),240),clip(o.optString("next",""),180),o.optInt("progress",-1));
+                        clip(o.optString("line",""),240),clip(o.optString("previous",""),180),clip(o.optString("next",""),180),o.optInt("progress",-1));
                 break;
             case "pinwidget": {
                 int k = Math.max(0, Math.min(6, o.optInt("kind", 0)));

@@ -125,7 +125,7 @@
   window.MKWNative = {
     widgetV2: true,
     widgetStatus: function(){send({t:'widgetstatus'});},
-    widgetLyrics: function(o){send({t:'widgetlyrics',title:clip(o.title,160),artist:clip(o.artist,160),line:clip(o.line,240),next:clip(o.next,180),progress:Number(o.progress)});},
+    widgetLyrics: function(o){send({t:'widgetlyrics',title:clip(o.title,160),artist:clip(o.artist,160),line:clip(o.line,240),previous:clip(o.previous,180),next:clip(o.next,180),progress:Number(o.progress)});},
     audio: function () { send({ t: 'audio' }); },
     setVolume: function (v, ui) { send({ t: 'vol', v: Math.max(0, Math.min(1, Number(v) || 0)), ui: !!ui }); },
     stepVolume: function (dir) { send({ t: 'vol', step: dir > 0 ? 1 : -1, ui: true }); },

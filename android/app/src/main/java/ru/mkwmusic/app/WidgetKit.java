@@ -27,7 +27,7 @@ final class WidgetKit {
 
     /** То, что сейчас играет (последнее известное — переживает перезапуск через настройки). */
     static final class State {
-        String title = "", artist = "", lyric = "", lyricNext = "";
+        String title = "", artist = "", lyric = "", lyricPrev = "", lyricNext = "";
         int lyricProgress = -1;
         long lyricAt;
         Bitmap cover, coverRound, blur;
@@ -60,7 +60,7 @@ final class WidgetKit {
     static boolean anyWithProgress(Context c) { return ids(c, SEEK).length > 0 || ids(c, WAVE).length > 0 || hasLyrics(c); }
     static boolean hasLyrics(Context c) { return ids(c, LYRICS).length > 0; }
     private static boolean coverOnly(int kind) { return kind == COVER || kind == WINTER; }
-    private static void clearLyrics() { S.lyric = S.lyricNext = ""; S.lyricProgress = -1; S.lyricAt = 0; }
+    private static void clearLyrics() { S.lyric = S.lyricPrev = S.lyricNext = ""; S.lyricProgress = -1; S.lyricAt = 0; }
 
     /** Плеер сообщает новое состояние. */
     static void push(Context c, String title, String artist, Bitmap cover, boolean playing, boolean live, boolean wave,
@@ -127,12 +127,12 @@ final class WidgetKit {
     }
 
     // The verified WebView supplies only the current cached line. Do not fetch lyrics from the launcher.
-    static void lyrics(Context c,String title,String artist,String line,String next,int progress) {
+    static void lyrics(Context c,String title,String artist,String line,String previous,String next,int progress) {
         if(!hasLyrics(c)) { clearLyrics(); return; }
         if(!S.live||!S.playing||!title.equals(S.title)||!artist.equals(S.artist)) return;
         progress=Math.max(-1,Math.min(100,progress));
-        boolean different=!line.equals(S.lyric)||!next.equals(S.lyricNext)||progress!=S.lyricProgress;
-        S.lyric=line;S.lyricNext=next;S.lyricProgress=progress;
+        boolean different=!line.equals(S.lyric)||!previous.equals(S.lyricPrev)||!next.equals(S.lyricNext)||progress!=S.lyricProgress;
+        S.lyric=line;S.lyricPrev=previous;S.lyricNext=next;S.lyricProgress=progress;
         S.lyricAt=android.os.SystemClock.elapsedRealtime();
         if(different)updateLyrics(c);
     }
@@ -146,7 +146,10 @@ final class WidgetKit {
     private static void lyricViews(RemoteViews v) {
         boolean has=!S.lyric.isEmpty()&&S.playing&&S.live;
         v.setTextViewText(R.id.w_lyric,has?S.lyric:(S.playing?"Синхронный текст пока недоступен":"Включите песню"));
+        v.setTextViewText(R.id.w_lyric_prev,has?S.lyricPrev:"");
+        v.setViewVisibility(R.id.w_lyric_prev,has&&!S.lyricPrev.isEmpty()?android.view.View.VISIBLE:android.view.View.GONE);
         v.setTextViewText(R.id.w_lyric_next,has?S.lyricNext:"MKW · Живой текст");
+        v.setViewVisibility(R.id.w_lyric_next,!has||!S.lyricNext.isEmpty()?android.view.View.VISIBLE:android.view.View.GONE);
         v.setProgressBar(R.id.w_lyric_progress,100,has?Math.max(0,S.lyricProgress):0,false);
     }
 
@@ -181,7 +184,7 @@ final class WidgetKit {
             }
             progress(v);
         }
-        if (kind == LYRICS) lyricViews(v);
+        if (kind == LYRICS) { if(S.cover!=null)v.setImageViewBitmap(R.id.w_lyric_art,S.cover);else v.setImageViewResource(R.id.w_lyric_art,android.R.color.transparent); lyricViews(v); }
         if (kind == WAVE) {
             boolean on = S.live && S.wave;
             v.setTextViewText(R.id.w_wave, on ? (S.playing ? "В эфире" : "Пауза") : "Включить");

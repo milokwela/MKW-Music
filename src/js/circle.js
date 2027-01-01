@@ -1,3 +1,4 @@
+import {tr,isEnglish} from './i18n.js';
 import {validCircleParts} from './social-core.js';
 // Видеосообщения-«кружки» как в Telegram.
 // Запись: фронтальная камера, удержание, замочек вверх, отмена влево, переворот камеры и белая подсветка экрана.
@@ -100,7 +101,7 @@ export function circleBubble(cid, id, vid) {
   const play = h('span', { class: 'ch-cplay' }, mi('play'));
   const spin = h('span', { class: 'ch-cload' }, h('i'));
   const time = h('span', { class: 'ch-ctime', text: mmss(dur) });
-  const mute = h('button', { class: 'ch-cmute', type: 'button', title: 'Звук', 'aria-label': 'Включить или выключить звук' }, mi('volume'));
+  const mute = h('button', { class: 'ch-cmute', type: 'button', title: tr("Звук"), 'aria-label': 'Включить или выключить звук' }, mi('volume'));
   const main = h('div', {
     class: 'ch-cmain', role: 'button', tabindex: '0',
     'aria-label': 'Видеосообщение. Нажмите, чтобы смотреть',
@@ -301,7 +302,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   let press = null;
   let wake = null;
 
-  const overlay = h('div', { class: 'crc', 'data-mode': 'camera', 'data-light': '0', role: 'dialog', 'aria-label': 'Видеосообщение' });
+  const overlay = h('div', { class: 'crc', 'data-mode': 'camera', 'data-light': '0', role: 'dialog', 'aria-label': tr("Видеосообщение") });
   const live = h('video', { class: 'crc-live', autoplay: '', muted: '', playsinline: '', 'webkit-playsinline': '' });
   const pv = h('video', { class: 'crc-pv', playsinline: '', 'webkit-playsinline': '', loop: '', muted: '' });
   const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -320,19 +321,20 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
 
   const count = h('b', { class: 'crc-count', text: '0:00' });
   const cap = h('small', { class: 'crc-cap', text: `до ${CIRCLE_MAX} сек` });
-  const hint = h('span', { class: 'crc-hint', text: 'Нажмите и держите — запись' });
+  const hint = h('span', { class: 'crc-hint', text: tr("Нажмите и держите — запись") });
   const spinner = h('div', { class: 'crc-spin', hidden: '' }, h('i'));
-  const sendInfo = h('div', { class: 'crc-sendinfo', hidden: '' }, h('i'), h('b', { text: 'Отправляем…' }));
+  const sendInfo = h('div', { class: 'crc-sendinfo', hidden: '' }, h('i'), h('b', { text: tr("Отправляем…") }));
 
-  const closeBtn = h('button', { class: 'crc-x', type: 'button', 'aria-label': 'Закрыть', title: 'Закрыть' }, mi('close'));
-  const flipBtn = h('button', { class: 'crc-flip', type: 'button', 'aria-label': 'Перевернуть камеру', title: 'Перевернуть камеру' }, mi('flip-camera'));
-  const lightBtn = h('button', { class: 'crc-light', type: 'button', 'aria-label': 'Подсветка', title: 'Подсветка экраном' }, mi('flash'));
-  const soundBtn = h('button', { class: 'crc-sound', type: 'button', 'aria-label': 'Звук', title: 'Звук' }, mi('volume'));
-  const trashBtn = h('button', { class: 'crc-trash', type: 'button', 'aria-label': 'Переснять', title: 'Переснять' }, mi('trash'));
-  const shutter = h('button', { class: 'crc-shutter', type: 'button', 'aria-label': 'Записать кружок' }, h('i'));
-  const sendBtn = h('button', { class: 'crc-send', type: 'button', 'aria-label': 'Отправить кружок', title: 'Отправить' }, mi('send'));
+  const closeBtn = h('button', { class: 'crc-x', type: 'button', 'aria-label': tr("Закрыть"), title: tr("Закрыть") }, mi('close'));
+  const flipBtn = h('button', { class: 'crc-flip', type: 'button', 'aria-label': tr("Перевернуть камеру"), title: tr("Перевернуть камеру") }, mi('flip-camera'));
+  const lightBtn = h('button', { class: 'crc-light', type: 'button', 'aria-label': tr("Подсветка"), title: 'Подсветка экраном' }, mi('flash'));
+  const soundBtn = h('button', { class: 'crc-sound', type: 'button', 'aria-label': tr("Звук"), title: tr("Звук") }, mi('volume'));
+  const trashBtn = h('button', { class: 'crc-trash', type: 'button', 'aria-label': tr("Переснять"), title: tr("Переснять") }, mi('trash'));
+  const shutter = h('button', { class: 'crc-shutter', type: 'button', 'aria-label': tr("Записать кружок") }, h('i'));
+  const sendBtn = h('button', { class: 'crc-send', type: 'button', 'aria-label': tr("Отправить кружок"), title: tr("Отправить") }, mi('send'));
 
-  const stage = h('div', { class: 'crc-stage' },
+  const status = h('div',{class:'crc-status'},h('i'),h('span',{text:tr('Камера')}));
+  const stage = h('div', { class: 'crc-stage' }, status,
     h('div', { class: 'crc-circle' }, live, pv, ring, spinner),
     h('div', { class: 'crc-meta' }, count, cap),
     h('div', { class: 'crc-bottom' }, hint));
@@ -340,7 +342,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   overlay.append(
     h('header', { class: 'crc-top' },
       closeBtn,
-      h('div', { class: 'crc-title' }, h('b', { text: 'Видеосообщение' }), h('small', { text: 'Кружок' })),
+      h('div', { class: 'crc-title' }, h('b', { text: tr("Видеосообщение") }), h('small', { text: 'MKW • '+tr('Кружок') })),
       flipBtn, lightBtn, soundBtn),
     stage,
     actions,
@@ -352,10 +354,11 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     const p = Math.max(0, Math.min(1, Number(f) || 0));
     rFg.style.strokeDashoffset = String(RC * (1 - p));
   };
-  const setHint = (t) => { hint.textContent = t; };
+  const setHint = (t) => { hint.textContent = tr(t); };
   const setMode = (m) => {
     mode = m;
     overlay.dataset.mode = m;
+    status.lastChild.textContent=tr(({camera:'Камера',rec:'Запись',preview:'Предпросмотр',sending:'Отправляем…'})[m]||'Камера');
     if (m === 'camera') {
       setProgress(0); count.textContent = '0:00'; cap.textContent = `до ${CIRCLE_MAX} сек`;
       setHint('Удерживайте для записи · отпустите для предпросмотра');
@@ -369,7 +372,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
       spinner.hidden = true;
       sendInfo.hidden = true;
     } else if (m === 'preview') {
-      setProgress(1); count.textContent = mmss(dur); cap.textContent = 'так будет выглядеть';
+      setProgress(1); count.textContent = mmss(dur); cap.textContent = tr("так будет выглядеть");
       setHint('Можно переснять или отправить');
       spinner.hidden = true;
       sendInfo.hidden = true;

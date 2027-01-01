@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 import {isReferralSurveyText,circleDuration} from './social-core.js';
 // Чаты MKW: переписка с другом и групповые чаты (3–10 человек).
 //   chats/{a_b}            — с другом: { members: [a, b], last, at, read }      (a < b, только взаимные друзья)
@@ -7,7 +8,7 @@ import {isReferralSurveyText,circleDuration} from './social-core.js';
 // «печатает…» (t_<uid> — когда, tk_<uid> — что: text | voice).
 import { safeUrl } from './utils.js';
 import { db } from './firebase.js';
-import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, collection, query, where, orderBy, limit, onSnapshot, deleteField } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, collection, query, where, orderBy, limit, onSnapshot, deleteField, runTransaction } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
 import { openMatch } from './match.js';
 import { openImage } from './viewer.js';
@@ -129,10 +130,10 @@ export function chatActions(uid, u) {
       h('div', { class: 'section-title', text: 'Переписка' }),
       bl ? h('div', { class: 'up-blocked' }, mi('close'), h('span', { text: `Вы заблокировали ${nick}. Он(а) не может писать вам и звонить` })) : null,
       h('div', { class: 'up-chat-list' },
-        h('button', { type: 'button', class: 'up-ca', onclick: (e) => confirm2(e.currentTarget, 'Нажмите ещё раз — очистить у себя', async () => { try { await clearForMe(uid); toast('Чат очищен у вас'); } catch { toast('Не получилось. Проверьте интернет'); } }) }, mi('chat'), h('span', { text: 'Очистить чат у себя' })),
-        h('button', { type: 'button', class: 'up-ca danger', onclick: (e) => confirm2(e.currentTarget, 'Нажмите ещё раз — удалить у обоих', async () => { try { await clearForAll(uid); toast(`Чат удалён у вас и у ${nick}`); } catch { toast('Не получилось. Проверьте интернет'); } }) }, mi('close'), h('span', { text: 'Удалить чат у всех' })),
+        h('button', { type: 'button', class: 'up-ca', onclick: (e) => confirm2(e.currentTarget, 'Нажмите ещё раз — очистить у себя', async () => { try { await clearForMe(uid); toast('Чат очищен у вас'); } catch { toast(tr("Не получилось. Проверьте интернет")); } }) }, mi('chat'), h('span', { text: 'Очистить чат у себя' })),
+        h('button', { type: 'button', class: 'up-ca danger', onclick: (e) => confirm2(e.currentTarget, 'Нажмите ещё раз — удалить у обоих', async () => { try { await clearForAll(uid); toast(`Чат удалён у вас и у ${nick}`); } catch { toast(tr("Не получилось. Проверьте интернет")); } }) }, mi('close'), h('span', { text: 'Удалить чат у всех' })),
         h('button', { type: 'button', class: `up-ca${bl ? '' : ' danger'}`, onclick: async () => {
-          try { await setBlocked(uid, !bl); toast(bl ? `${nick} разблокирован(а)` : `${nick} заблокирован(а)`); paint(); } catch { toast('Не получилось. Проверьте интернет'); }
+          try { await setBlocked(uid, !bl); toast(bl ? `${nick} разблокирован(а)` : `${nick} заблокирован(а)`); paint(); } catch { toast(tr("Не получилось. Проверьте интернет")); }
         } }, mi(bl ? 'check' : 'shield'), h('span', { text: bl ? 'Разблокировать' : 'Заблокировать' })))].filter(Boolean));
   };
   paint();
@@ -193,16 +194,19 @@ const quoteText = (m) => (isCircle(m) ? CIRCLE_TXT : stickerOf(m.img) ? STICKER_
 async function announce(cv, from, at, preview) {
   const cid = cv.cid;
   typingSent = { cid: '', kind: '', at: 0 };
-  if (cv.group) {
-    const c = chatById(cid);
-    await setDoc(doc(db, 'chats', cid), { last: { from, text: preview, at, nick: myNick() }, at, read: { [from]: at, [`t_${from}`]: 0, ...groupPatch(c || { members: cv.members, read: {} }, from) } }, { merge: true });
-    (cv.members || []).filter((x) => x !== from).slice(0, 9).forEach((to) => pushTo(to, 'msg', cv.title || 'Группа', `${myNick()}: ${preview}`, `chat-${cid}`, `./#group=${cid}`));
-    return;
-  }
-  const to = cid.split('_').find((x) => x !== from);
-  await setDoc(doc(db, 'chats', cid), { members: cid.split('_'), last: { from, text: preview, at }, at, read: { [from]: at, [`t_${from}`]: 0, ...streakPatch(chatWith(to), from, to) } }, { merge: true });
-  // пуш другу — придёт, даже если у него MKW закрыт (тот же тег, что и у уведомления внутри приложения, — без повторов)
-  if (to) pushTo(to, 'msg', myNick(), preview, `chat-${cid}`, `./#chat=${from}`);
+  const to = cv.group ? null : cid.split('_').find(x=>x!==from);
+  const local = cv.group ? chatById(cid) : chatWith(to);
+  const ref = doc(db,'chats',cid);
+  const make = c => {
+    const patch = cv.group ? groupPatch(c||{members:cv.members,read:{}},from) : streakPatch(c,from,to);
+    const latest = Number(c?.at)||0;
+    return { ...(cv.group?{}:{members:cid.split('_')}), ...(at>=latest?{last:{from,text:preview,at,...(cv.group?{nick:myNick()}: {})},at}:{}), read:{[from]:Math.max(at,Number(c?.read?.[from])||0),['t_'+from]:0,...patch} };
+  };
+  if(local?.read?.gs && Number(local.read.gx||0)<Number(local.read.gs)) {
+    await runTransaction(db,async tx=>{const snap=await tx.get(ref);tx.set(ref,make(snap.exists()?snap.data():local),{merge:true});}).catch(async()=>{await setDoc(ref,make(local),{merge:true});});
+  } else await setDoc(ref,make(local),{merge:true});
+  if(cv.group) (cv.members||[]).filter(x=>x!==from).slice(0,9).forEach(to=>pushTo(to,'msg',cv.title||'Группа',myNick()+': '+preview,'chat-'+cid,'./#group='+cid));
+  else if(to)pushTo(to,'msg',myNick(),preview,'chat-'+cid,'./#chat='+from);
 }
 
 async function send(cv, text, track, img, voice, re) {
@@ -659,21 +663,22 @@ async function openConv(cv) {
 
   const list = h('div', { class: 'ch-list' });
   const input = h('textarea', { class: 'ch-input', rows: '1', placeholder: fine ? `Написать ${cv.group ? `в «${cv.title}»` : `@${u.nick || 'другу'}`}` : 'Сообщение', maxlength: '500', enterkeyhint: 'send' });
-  const sendBtn = h('button', { class: 'ch-send', type: 'button', 'aria-label': 'Отправить' }, mi('send'));
-  const micCircBtn = h('button', { class: 'ch-send ch-mic', type: 'button', 'aria-label': 'Записать голосовое', title: 'Голосовое сообщение' }, mi('mic'));
+  const sendBtn = h('button', { class: 'ch-send', type: 'button', 'aria-label': tr("Отправить") }, mi('send'));
+  const micCircBtn = h('button', { class: 'ch-send ch-mic', type: 'button', 'aria-label': tr("Записать голосовое"), title: tr("Голосовое сообщение") }, mi('mic'));
   let circMode = false;
   const setMicIcon = () => {
-    micCircBtn.replaceChildren(mi(circMode ? 'video' : 'mic'));
-    micCircBtn.title = circMode ? 'Видеосообщение (кружок)' : 'Голосовое сообщение';
+    micCircBtn.replaceChildren(mi(circMode ? 'video-circle' : 'mic'));
+    micCircBtn.classList.toggle('circle-mode',circMode);
+    micCircBtn.title = tr(circMode ? 'Видеосообщение (кружок)' : 'Голосовое сообщение');
     micCircBtn.setAttribute('aria-label', circMode ? 'Записать видеосообщение' : 'Записать голосовое');
   };
-  const shareBtn = h('button', { class: 'ch-share', type: 'button', title: 'Отправить трек, который играет', 'aria-label': 'Отправить текущий трек' }, mi('note'));
+  const shareBtn = h('button', { class: 'ch-share', type: 'button', title: tr("Отправить трек, который играет"), 'aria-label': tr("Отправить текущий трек") }, mi('note'));
   const photoIn = h('input', { type: 'file', accept: 'image/*', hidden: '' });
-  const photoBtn = h('button', { class: 'ch-share', type: 'button', title: 'Отправить фото', 'aria-label': 'Отправить фото', onclick: () => photoIn.click() }, mi('image'));
+  const photoBtn = h('button', { class: 'ch-share', type: 'button', title: tr("Отправить фото"), 'aria-label': tr("Отправить фото"), onclick: () => photoIn.click() }, mi('image'));
   // стикеры и эмодзи: кнопка в поле ввода, панель над ним
-  const emoBtn = h('button', { class: 'ch-emobtn', type: 'button', 'aria-label': 'Стикеры и эмодзи', title: 'Стикеры и эмодзи' }, mi('emoji'));
+  const emoBtn = h('button', { class: 'ch-emobtn', type: 'button', 'aria-label': tr("Стикеры и эмодзи"), title: tr("Стикеры и эмодзи") }, mi('emoji'));
   const emoBox = h('div', { class: 'ch-emo', hidden: '' });
-  const stBtn = h('button', { class: 'ch-share ch-stbtn', type: 'button', title: 'Стикеры MKW', 'aria-label': 'Стикеры' }, mi('sticker'));
+  const stBtn = h('button', { class: 'ch-share ch-stbtn', type: 'button', title: tr("Стикеры MKW"), 'aria-label': tr("Стикеры") }, mi('sticker'));
   const field = h('div', { class: 'ch-field' }, input, emoBtn);
   const bar = h('div', { class: 'ch-bar' }, photoIn, photoBtn, (canVoice() || canCircle()) ? micCircBtn : null, shareBtn, stBtn, field, sendBtn);
   const paintBar = () => { bar.classList.toggle('typing', Boolean(input.value.trim()) || !canVoice() || Boolean(editing)); bar.classList.toggle('has-text', Boolean(input.value.trim())); };
@@ -894,7 +899,7 @@ async function openConv(cv) {
     const tm = r.tm || recTime(); r.tm = tm;
     recUi.style.removeProperty('--dx'); recUi.style.removeProperty('--dy');
     recUi.replaceChildren(
-      h('button', { type: 'button', class: 'ch-rec-x', 'aria-label': 'Удалить запись', title: 'Удалить', onclick: cancelRec }, mi('trash')),
+      h('button', { type: 'button', class: 'ch-rec-x', 'aria-label': 'Удалить запись', title: tr("Удалить"), onclick: cancelRec }, mi('trash')),
       h('i', { class: 'ch-rec-dot' }), tm, h('span', { class: 'ch-rec-hint', text: 'Идёт запись…' }),
       h('button', { type: 'button', class: 'ch-rec-stop', 'aria-label': 'Остановить и прослушать', title: 'Остановить — прослушать и обрезать', onclick: toPreview }, mi('stop')),
       h('button', { type: 'button', class: 'ch-send ch-rec-send', 'aria-label': 'Отправить голосовое', onclick: finishSend }, mi('send')));
@@ -948,7 +953,7 @@ async function openConv(cv) {
     box.addEventListener('pointerup', upH); box.addEventListener('pointercancel', upH);
     const done = () => { stopPlay(); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000); };
     recUi.replaceChildren(
-      h('button', { type: 'button', class: 'ch-rec-x', 'aria-label': 'Удалить запись', title: 'Удалить', onclick: () => { done(); endRec(); typingOff(cid); } }, mi('trash')),
+      h('button', { type: 'button', class: 'ch-rec-x', 'aria-label': 'Удалить запись', title: tr("Удалить"), onclick: () => { done(); endRec(); typingOff(cid); } }, mi('trash')),
       playBtn, box, tm,
       h('button', { type: 'button', class: 'ch-send ch-rec-send', 'aria-label': 'Отправить голосовое', onclick: () => { done(); sendRec(r, pcm, a, b); } }, mi('send')));
     paint();
@@ -1112,7 +1117,7 @@ async function openConv(cv) {
   const whoSmall = h('small');
   p.replaceChildren(
     h('header', { class: 'ch-head' },
-      h('button', { class: 'icon-btn ch-back', type: 'button', 'aria-label': 'Назад', onclick: closeChat }, mi('close')),
+      h('button', { class: 'icon-btn ch-back', type: 'button', 'aria-label': tr("Назад"), onclick: closeChat }, mi('close')),
       avBtn,
       h('div', { class: 'ch-who', role: 'button', tabindex: '0', onclick: (e) => { if (!e.target.closest('.fire')) openProfile(); } }, h('b', {}, whoName, cv.group ? null : nickEmo(u.nemo), h('span', { class: 'ch-fire' })), whoSmall),
       h('button', { class: 'icon-btn ch-callbtn', type: 'button', 'aria-label': 'Позвонить', title: cv.group ? 'Позвонить группе (до 4 человек)' : 'Позвонить', onclick: () => {
@@ -1193,15 +1198,19 @@ async function openConv(cv) {
         const go = h('button', { class: 'ch-fire-go', type: 'button', onclick: async () => {
           if (stt.state === 'lost') { openStreak(cid, chatById(cid) || { read: {} }, me(), uid, cv.group ? 'группой' : (u.nick || 'другом')); return; }
           go.disabled = true;
-          try { await startStreak(cid, me(), cv.group); } catch { go.disabled = false; toast('Не получилось. Проверьте интернет'); }
-        } }, fireIcon({ state: 'lit', level: { l: 1 } }, true), h('span', { text: stt.state === 'lost' ? 'Огонёк погас — восстановить или завести заново' : cv.group ? 'Завести огонёк группы' : 'Завести MKW огонёк' }));
+          try { await startStreak(cid, me(), cv.group); } catch { go.disabled = false; toast(tr("Не получилось. Проверьте интернет")); }
+        } }, fireIcon({ state: 'lit', level: { l: 1 } }, true), h('span', { text: tr(stt.state === 'lost' ? 'Огонёк погас — восстановить или завести заново' : cv.group ? 'Завести огонёк группы' : 'Завести MKW огонёк') }));
         cta.replaceChildren(go);
       }
     } else if (cta.dataset.s) { cta.dataset.s = ''; cta.replaceChildren(); }
-    playFire(p, cid, stt, c, cv.group ? cv.title : (u.nick || 'другом'));
+    if (!blockedNow()) playFire(p, cid, stt, c, cv.group ? cv.title : (u.nick || 'другом'));
+    const fireKey=[stt.state,stt.n,stt.level?.l].join(':');
+    if(fireSlot.dataset.key===fireKey)return;
+    fireSlot.dataset.key=fireKey;
     if (stt.state === 'none') { fireSlot.replaceChildren(); return; }
     const f = fireIcon(stt); f.setAttribute('role', 'button'); f.tabIndex = 0;
     f.addEventListener('click', () => openStreak(cid, chatById(cid) || { read: {} }, me(), uid, cv.group ? 'группой' : (u.nick || 'другом')));
+    f.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f.click();}});
     fireSlot.replaceChildren(f);
   };
 
@@ -1255,8 +1264,8 @@ async function openConv(cv) {
     if (mineMsg) { tk = h('span', { class: 'ch-tick', 'aria-hidden': 'true' }, h('i'), h('i')); ticks.set(id, { at: Number(m.at) || 0, el: tk }); }
     const hov = fine ? h('span', { class: 'ch-hov' },
       h('button', { type: 'button', title: 'Реакция', 'data-act': 'menu' }, mi('emoji')),
-      h('button', { type: 'button', title: 'Ответить', 'data-act': 'reply' }, mi('reply')),
-      mineMsg && text && !voiceSrc && !cat ? h('button', { type: 'button', title: 'Изменить', 'data-act': 'edit' }, mi('edit')) : null,
+      h('button', { type: 'button', title: tr("Ответить"), 'data-act': 'reply' }, mi('reply')),
+      mineMsg && text && !voiceSrc && !cat ? h('button', { type: 'button', title: tr("Изменить"), 'data-act': 'edit' }, mi('edit')) : null,
       h('button', { type: 'button', title: 'Ещё', 'data-act': 'menu' }, mi('more'))) : null;
     return h('div', { class: `ch-msg${mineMsg ? ' me' : ''}${img ? ' has-img' : ''}${photoOnly ? ' photo' : ''}${circ ? ' circle' : ''}${voiceSrc ? ' voice' : ''}${cat ? ' sticker' : ''}${first ? '' : ' new'}`, 'data-id': id },
       meta,

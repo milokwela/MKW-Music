@@ -1,3 +1,4 @@
+import {tr} from './i18n.js';
 import { renderWeekly } from './weekly.js';
 import { initVpnHint } from './vpn-hint.js';
 // Главная: «Друзья в сети» и умные миксы, которые собираются из вашей музыки, времени суток и друзей.
@@ -87,21 +88,21 @@ const MIXES = [
       tracks = [...tracks, ...(await byArtists(shuffled([...new Set(arts)]).slice(0, 4), 4))];
       return spread(uniq(shuffled(tracks))).slice(0, 25);
     } },
-  { id: 'like', title: 'Похоже на любимое', sub: 'Песни, похожие на ваших исполнителей', icon: 'heart-star', hue: 280,
+  { id: 'like', title: tr("Похоже на любимое"), sub: 'Песни, похожие на ваших исполнителей', icon: 'heart-star', hue: 280,
     build: async () => {
       const arts = shuffled(topArtists(6)).slice(0, 3);
       const mine = new Set(store.state.likes.map((t) => t.id));
       const lists = await Promise.all(arts.map((a) => artistRadio(a).catch(() => [])));
       return spread(uniq(shuffled(lists.flat().filter((t) => !mine.has(t.id))))).slice(0, 30);
     } },
-  { id: 'disc', title: 'Открытия', sub: 'Исполнители, которых вы ещё не слушали', icon: 'globe', hue: 170,
+  { id: 'disc', title: tr("Открытия"), sub: 'Исполнители, которых вы ещё не слушали', icon: 'globe', hue: 170,
     build: async () => {
       const known = new Set([...store.state.likes, ...store.state.history].flatMap((t) => splitArtists(t.artist).map(norm)));
       const rel = (await Promise.all(shuffled(topArtists(8)).slice(0, 3).map((a) => relatedArtists(a).catch(() => [])))).flat().filter((x) => !known.has(norm(x.name)));
       const picks = shuffled([...new Map(rel.map((x) => [norm(x.name), x])).values()]).slice(0, 8).map((x) => x.name);
       return spread(uniq(await byArtists(picks, 3))).slice(0, 24);
     } },
-  { id: 'fresh', title: 'Новое от ваших', sub: 'Свежие релизы любимых исполнителей', icon: 'rocket', hue: 150,
+  { id: 'fresh', title: tr("Новое от ваших"), sub: 'Свежие релизы любимых исполнителей', icon: 'rocket', hue: 150,
     build: async () => {
       const y = new Date().getFullYear();
       const all = await byArtistsItunes(topArtists(6), 30);
@@ -126,7 +127,7 @@ function renderMixes() {
   box.hidden = false;
   const covers = uniq([...store.state.likes, ...store.state.history]).filter(t => t.artwork);
   box.replaceChildren(
-    h('div', { class: 'section-title', text: 'Умные миксы' }),
+    h('div', { class: 'section-title', text: tr("Умные миксы") }),
     h('div', { class: 'mx-row' }, MIXES.map((m, i) => h('button', { type: 'button', class: 'mx-card', style: `--h:${m.hue}`, onclick: async (e) => {
       if (busy) return; busy = true;
       const card = e.currentTarget; card.classList.add('loading');

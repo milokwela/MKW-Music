@@ -1,3 +1,5 @@
+import {tr} from './i18n.js';
+import {applyStaticLanguage} from './i18n.js';
 // Точка входа: вход в аккаунт, навигация, тема, профиль.
 import { linkFonts } from './profile.js';
 import { watchContrib, initBadgeView } from './contrib.js';
@@ -227,6 +229,7 @@ function runSplash() {
 }
 
 function boot() {
+  applyStaticLanguage();
   if (appGate()) return; // старое приложение — только окно «Обновите»
   initPerf();            // движок плавности — первым: остальные модули сразу знают уровень графики
   initBadgeView();

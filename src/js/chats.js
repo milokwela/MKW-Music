@@ -1,3 +1,4 @@
+import {tr} from './i18n.js';
 // Раздел «Чаты» в нижнем меню: все переписки с друзьями, как в мессенджере.
 // Сверху — недавние и непрочитанные, ниже — друзья, с которыми ещё не переписывались.
 import { $, h, toast, openSheet, closeSheet, setKids } from './ui.js';
@@ -138,9 +139,9 @@ export async function renderChats() {
   busy = true;
   try {
     if (!root.firstChild) {
-      const inp = h('input', { class: 'sheet-input cl-search', type: 'search', placeholder: 'Найти друга', autocomplete: 'off' });
+      const inp = h('input', { class: 'sheet-input cl-search', type: 'search', placeholder: tr("Найти друга"), autocomplete: 'off' });
       inp.addEventListener('input', () => { filter = inp.value.trim().toLowerCase(); renderChats(); });
-      root.replaceChildren(h('div', { class: 'cl-head' }, h('h1', { class: 'view-title', text: 'Чаты' }), h('button', { type: 'button', class: 'cl-callbtn cl-grpbtn', title: 'Новая группа', onclick: () => createGroupSheet() }, mi('group'), h('span', { text: 'Группа' })), h('button', { type: 'button', class: 'cl-callbtn', onclick: pickAndCall }, mi('phone'), h('span', { text: 'Звонок' }))), inp, h('div', { class: 'cl-req' }), h('div', { class: 'cl-list' },h('div',{class:'cl-loading',role:'status',text:'Загружаем чаты…'})));
+      root.replaceChildren(h('div', { class: 'cl-head' }, h('h1', { class: 'view-title', text: tr("Чаты") }), h('button', { type: 'button', class: 'cl-callbtn cl-grpbtn', title: 'Новая группа', onclick: () => createGroupSheet() }, mi('group'), h('span', { text: tr("Группа") })), h('button', { type: 'button', class: 'cl-callbtn', onclick: pickAndCall }, mi('phone'), h('span', { text: tr("Звонок") }))), inp, h('div', { class: 'cl-req' }), h('div', { class: 'cl-list' },h('div',{class:'cl-loading',role:'status',text:'Загружаем чаты…'})));
     }
     if (!friendsLoaded()) await loadFriends();
     const ids = friendIds();
