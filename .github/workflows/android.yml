@@ -320,7 +320,7 @@ jobs:
           script: bash android/ci/smoke.sh dl/app-debug.apk smoke-out
 
       - name: Выложить результаты проверки
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           [ -d smoke-out ] || exit 0
           gh release delete android-smoke --cleanup-tag --yes || true
@@ -332,7 +332,7 @@ jobs:
   min-api:
     name: Android 7.0 (API 24) compatibility
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -340,6 +340,10 @@ jobs:
         with:
           name: debug-apk
           path: dl
+      - name: Enable hardware acceleration for the API 24 emulator
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 24
