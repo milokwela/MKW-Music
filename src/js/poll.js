@@ -2,8 +2,7 @@
 // Голос хранится в polls/{id}/votes/{uid} — один голос на человека, можно передумать.
 import { db } from './firebase.js';
 import { getDocs, collection } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import { h, openSheet, closeSheet, isSheetOpen } from './ui.js';
-import { countryCode } from './geo.js';
+import { h } from './ui.js';
 import { mi } from './icons2.js';
 import * as store from './store.js';
 import { stSrc } from './stickers.js';
@@ -22,12 +21,6 @@ export function betaCard() {
     h('img', { class: 'beta-st', src: stSrc(10), alt: '', loading: 'lazy' }),
     h('div', {}, h('b', { text: 'MKW в бета-версии' }), h('p', { text: BETA_TEXT })));
 }
-
-// один раз после обновления — обращение со стикером
-// голосование завершено (10 ноября 2026): напоминаний больше нет, в «О MKW» остаются итоги
-// с 13 ноября 2026 — один раз предлагаем выбрать логотип MKW
-// опрос про логотип завершён (17 ноября 2026): победил «Цветок», он теперь на иконке
-export function maybeShowBetaNote() { showVpnNote(); }
 
 let cache = null, localVote = -1;
 async function loadVotes() {
@@ -67,24 +60,4 @@ export function pollCard() {
       h('div', {}, h('b', { text: 'Итоги голосования: сделали всё' }), h('p', { text: 'Победило зимнее оформление. Но мы решили не выбирать и выпустили сразу всё: зиму, улучшения музыки и оптимизацию.' }))),
     h('div', { class: 'poll-head' }, h('b', { text: 'Какое обновление хотели следующим' }), h('span', { class: 'poll-tag', text: 'Итоги' })),
     body, foot);
-}
-
-// ---------- Подсказка про VPN для слушателей из России (1.6) ----------
-// Показываем один раз и только если подключение идёт из России без VPN. Остальным ничего не мешает.
-const VPN_SEEN = 'mkw.vpnnote';
-async function showVpnNote() {
-  try { if (localStorage.getItem(VPN_SEEN)) return; } catch { return; }
-  const code = await countryCode();
-  if (code !== 'RU') return;
-  let tries = 0;
-  const show = () => {
-    if (!store.state.uid || isSheetOpen() || document.hidden || document.querySelector('.app-gate, .beta-pop, .nw, .inc, .rc')) { if (++tries < 30) setTimeout(show, 5000); return; }
-    try { localStorage.setItem(VPN_SEEN, '1'); } catch { /* ignore */ }
-    openSheet('Вы в России? Включите VPN', h('div', { class: 'fbi-box vpn-pop' },
-      h('div', { class: 'vpn-pop-ic' }, mi('shield')),
-      h('p', { text: 'В России провайдеры замедляют и блокируют часть музыкальных серверов. Без VPN песни могут долго включаться, не играть в фоне или пропадают обложки.' }),
-      h('p', { text: 'С VPN всё работает быстро и полностью. В других странах MKW доступен без ограничений — ничего включать не нужно.' }),
-      h('button', { class: 'btn block', type: 'button', text: 'Понятно', onclick: closeSheet })));
-  };
-  show();
 }

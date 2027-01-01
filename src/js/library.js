@@ -1,3 +1,4 @@
+import { deviceTracks } from './device-files.js';
 // Экран «Библиотека»: лайки, плейлисты, история.
 import { openImport } from './import.js';
 import { $, $$, h, icon, trackRow, emptyState, askText, toast, openSheet, closeSheet, sheetItem, animateIn, setKids } from './ui.js';
@@ -55,6 +56,21 @@ function cover(pl) {
   return h('div', { class: 'pl-cover' }, art ? h('img', { src: artUrl(art, 200), alt: '', loading: 'lazy' }) : icon('music'));
 }
 
+async function showDeviceTracks() {
+  const uid = store.state.uid;
+  const body = h('div',{class:'device-choice'},h('p',{class:'profile-note',text:'Загрузка…'}));
+  openSheet('На устройстве',body);
+  try {
+    const tracks = await deviceTracks(uid);
+    if (!body.isConnected || store.state.uid !== uid) return;
+    body.replaceChildren(h('p',{class:'profile-note',text:'Для своей записи откройте меню трека «⋮» и нажмите «Выбрать свой аудиофайл». Звук будет играть без сети после входа в MKW.'}),
+      ...tracks.map((t,i)=>trackRow(t,{
+        onPlay:()=>{closeSheet();player.playTracks(tracks,i);},
+        onMore:()=>openTrackMenu(t),current:player.queue.current?.id===t.id
+      })));
+  } catch { body.textContent = 'Нет доступа к хранилищу устройства.'; }
+}
+
 function renderPlaylists(box) {
   const pls = store.state.playlists;
   const create = h('button', { class: 'btn tonal', type: 'button', onclick: async () => {
@@ -63,14 +79,15 @@ function renderPlaylists(box) {
     try { await store.createPlaylist(name); toast('Плейлист создан'); } catch (e) { console.error(e); toast('Не получилось создать'); }
   } }, icon('plus'), 'Новый плейлист');
   const imp = h('button', { class: 'btn tonal', type: 'button', onclick: openImport }, icon('music'), 'Импорт');
+  const files = globalThis.indexedDB ? [sheetItem('music','На устройстве',showDeviceTracks)] : [];
   watchShared();
   const sh = sharedList();
   const shared = sh.length ? [h('div', { class: 'section-title', text: 'Общие с друзьями' }), ...sh.map((pl) => h('button', { class: 'pl-card shared', type: 'button', onclick: () => openSharedSheet(pl.id) },
     cover({ tracks: pl.tracks || [] }),
     h('div', { class: 'track-info' }, h('div', { class: 'track-title', text: pl.name || 'Общий плейлист' }), h('div', { class: 'track-sub', text: `${tracksWord((pl.tracks || []).length)} · ${(pl.members || []).length} ${plural((pl.members || []).length, 'участник', 'участника', 'участников')}` }))))] : [];
-  if (!pls.length) { box.replaceChildren(h('div', { class: 'lib-actions' }, create, imp), pendingLibrary('playlists')||emptyState('library', 'Плейлистов нет'), ...shared); return; }
+  if (!pls.length) { box.replaceChildren(h('div', { class: 'lib-actions' }, create, imp), ...files, pendingLibrary('playlists')||emptyState('library', 'Плейлистов нет'), ...shared); return; }
   box.replaceChildren(
-    h('div', { class: 'lib-actions' }, create, imp),
+    h('div', { class: 'lib-actions' }, create, imp), ...files,
     ...pls.map((pl) => h('button', { class: 'pl-card', type: 'button', onclick: () => { openPid = pl.pid; render(); } },
       cover(pl),
       h('div', { class: 'track-info' }, h('div', { class: 'track-title', text: pl.name }), h('div', { class: 'track-sub', text: tracksWord(pl.tracks.length) })))),
@@ -156,7 +173,14 @@ export function initLibrary() {
     openPid = null;
     render();
   });
-  store.onStore(() => { if (!$('#view-library').hidden) render(); });
+  store.onStore(what => {
+    if ($('#view-library').hidden) return;
+    if (what === tab || (tab === 'playlists' && openPid && what === 'likes')) { render(); return; }
+    if (what === 'likes' || what === 'playlists') {
+      const count = $('#lib-tabs [data-cnt="'+what+'"]');
+      if (count) count.textContent = store.state[what].length || '';
+    }
+  });
   onShared(() => { if (!$('#view-library').hidden && tab === 'playlists' && !openPid) render(); });
 }
 

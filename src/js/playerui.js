@@ -8,7 +8,6 @@ import * as player from './player.js';
 import * as store from './store.js';
 import { likeToggle, openTrackMenu } from './menu.js';
 import { formatTime, safeUrl } from './utils.js';
-import { youtubeEnabled } from './youtube.js';
 import { inBg } from './quality.js';
 
 const { queue, st } = player;
@@ -214,24 +213,36 @@ function renderLike() {
 function renderState() {
   document.body.classList.toggle('is-playing', st.playing);
   $('#full-player').classList.toggle('playing', st.playing);
-  const playIcon = st.playing ? 'pause' : 'play';
+  const playIcon = st.playing || st.loading ? 'pause' : 'play';
   setIcon($('#mini-toggle svg'), playIcon);
   setIcon($('#fp-toggle svg'), playIcon);
   const badge = $('#fp-badge');
-  const badgeText=queue.current?.wave ? 'MKW Волна' : st.mode === 'yt' ? 'MKW' : st.mode === 'preview' ? (st.full ? 'MKW · фон' : queue.current?.auId ? 'MKW · Audius' : 'MKW · фрагмент') : st.loading?'Загрузка…':'';if(badge.textContent!==badgeText)badge.textContent=badgeText;
+  const badgeText = !st.mode ? (st.loading ? 'Загрузка…' : '') :
+    !st.full ? 'MKW · фрагмент' :
+    st.vid.startsWith('device:') ? 'С устройства' :
+    st.vid.startsWith('mkw:') ? 'Запись MKW' :
+    queue.current?.wave ? 'MKW Волна' :
+    st.mode === 'yt' ? 'MKW' : queue.current?.auId ? 'MKW · Audius' : 'MKW · фон';
+  if (badge.textContent !== badgeText) badge.textContent = badgeText;
   badge.classList.toggle('yt', st.mode === 'yt' || st.full);
   // откуда звук в фоне + «не та песня»
   let src = $('#fp-src');
   if (!src) { src = h('div', { id: 'fp-src', class: 'fp-src', hidden: '' }); $('#fp-note').after(src); }
   const info = player.currentStreamInfo();
-  if (info) {
+  if (st.canPreview) {
+    src.hidden = false;
+    if (lastStreamLabel !== 'excerpt') {
+      lastStreamLabel = 'excerpt';
+      src.replaceChildren(h('button',{class:'fp-wrong excerpt-btn',type:'button',onclick:player.playExcerpt},'Слушать фрагмент · 30 с'));
+    }
+  } else if (info && !['device','audius','mkw'].includes(info.src)) {
     const sig=[info.src,info.label].join('|');
     const names = { youtube: 'YouTube', soundcloud: 'SoundCloud', audius: 'Audius', cobalt: 'YouTube', mirror: 'YouTube' };
     src.hidden = false;
     if(sig!==lastStreamLabel||!src.childElementCount){lastStreamLabel=sig;src.replaceChildren(h('span', { text: `Фон: ${names[info.src] || 'YouTube'}${info.label && info.src !== 'youtube' && info.src !== 'mirror' && info.src !== 'cobalt' ? ` · ${info.label}` : ''}` }),
       h('button', { type: 'button', class: 'fp-wrong', onclick: () => { if (player.wrongVersion()) toast('Ищу правильную версию…'); } }, 'Не та песня?'));}
   } else {src.hidden=true;lastStreamLabel='';}
-  setText($('#fp-note'),st.message || (st.mode === 'preview' && !st.full && !youtubeEnabled() ? 'Полные треки появятся после подключения YouTube-ключа' : ''));
+  setText($('#fp-note'),st.message || '');
   $('#fp-shuffle').classList.toggle('on', queue.shuffle);
   $('#fp-repeat').classList.toggle('on', queue.repeat !== 'off');
   setIcon($('#fp-repeat svg'), queue.repeat === 'one' ? 'repeat-one' : 'repeat');

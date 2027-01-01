@@ -2,7 +2,6 @@
 import { $, h, toast } from './ui.js';
 import * as store from './store.js';
 import * as player from './player.js';
-import { prefetchYouTubeIds } from './youtube.js';
 import { searchTracks } from './catalog.js';
 import { shuffled } from './utils.js';
 import { splitArtists, norm, dislikedTracks, blockedArtists } from './taste.js';
@@ -153,7 +152,6 @@ async function renderPopular() {
   const list = shuffled(uniq(all.filter((t) => !mineIds.has(t.id)))).slice(0, 16);
   if (list.length < 1) { box.hidden = true; return; }
   // Пока карточки уже видны, заранее находим видео для первых песен.
-  prefetchYouTubeIds(list.slice(0, 6)).catch(() => {});
   const fresh = !store.state.likes.length && !store.state.history.length;
   box.hidden = false;
   box.replaceChildren(

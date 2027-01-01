@@ -1,6 +1,6 @@
 // Экран поиска: iTunes, поиск по YouTube и рекомендации.
 import { searchTracks } from './catalog.js';
-import { searchYouTube, youtubeEnabled, prefetchYouTubeIds, autoYouTube } from './youtube.js';
+import { searchYouTube, youtubeEnabled } from './youtube.js';
 import { $, h, trackRow, emptyState, toast, skeleton, animateIn } from './ui.js';
 import { openTrackMenu } from './menu.js';
 import * as player from './player.js';
@@ -9,7 +9,7 @@ import { debounce, shuffled } from './utils.js';
 import { isArtistBlocked } from './taste.js';
 import { searchAudius, audiusEnabled } from './audius.js';
 import { getSourceMode } from './sources.js';
-import { youtubeQuotaOut } from './youtube.js';
+import { searchProblem } from './youtube-quota.js';
 import { initShazam } from './shazam.js';
 import { looksLikeUrl, resolveLink } from './links.js';
 
@@ -65,8 +65,13 @@ async function loadRecs() {
   const seen = [...store.state.likes, ...store.state.history];
   if (!seen.length) return;
   recsLoaded = true;
-  const artists = shuffled([...new Set(seen.map((t) => t.artist).filter((a) => a && !isArtistBlocked(a)))]).slice(0, 8);
-  const batches = await Promise.allSettled(artists.map((a) => searchTracks(a)));
+  const owner = currentUser;
+  const artists = shuffled([...new Set(seen.map((t) => t.artist).filter((a) => a && !isArtistBlocked(a)))]).slice(0, 4);
+  const batches = [];
+  for (let i = 0; i < artists.length; i += 2) {
+    batches.push(...await Promise.allSettled(artists.slice(i, i + 2).map(a => searchTracks(a))));
+    if (currentUser !== owner) return;
+  }
   const known = new Set(seen.map((t) => t.id));
   const pool = [];
   const ids = new Set();
@@ -81,7 +86,6 @@ async function loadRecs() {
   recs = shuffled(pool).slice(0, 60);
   recsShown = 20;
   renderRecs();
-  prefetchYouTubeIds(recs);
 }
 
 function renderResults() {
@@ -91,7 +95,7 @@ function renderResults() {
     onMore: () => openTrackMenu(t),
     current: player.queue.current?.id === t.id,
   })));
-  if (results.length) { animateIn(box); prefetchYouTubeIds(results); }
+  if (results.length) { animateIn(box); }
 }
 
 function renderMore(term) {
@@ -99,20 +103,22 @@ function renderMore(term) {
   if (!term || !youtubeEnabled()) { box.replaceChildren(); return; }
   const btn = h('button', { class: 'btn tonal', type: 'button' }, 'Не нашли? Искать на YouTube');
   btn.addEventListener('click', async () => {
+    const mine = seq;
     btn.disabled = true;
     btn.textContent = 'Ищу на YouTube…';
     try {
-      const found = await searchYouTube(term);
+      const found = await searchYouTube(term, controller.signal);
+      if (mine !== seq) return;
       const have = new Set(results.map((t) => t.id));
       results = [...results, ...found.filter((t) => !have.has(t.id))];
       renderResults();
       box.replaceChildren();
       if (!found.length) toast('На YouTube тоже пусто');
     } catch (e) {
-      console.error(e);
+      if (mine !== seq || e.name === 'AbortError') return;
       btn.disabled = false;
       btn.textContent = 'Не получилось. Попробовать снова';
-      toast(String(e.message || e).includes('Лимит') ? e.message : 'YouTube не ответил');
+      toast(searchProblem() || 'YouTube не ответил');
     }
   });
   box.replaceChildren(btn);
@@ -123,6 +129,9 @@ async function run(term, explicit = false) {
   syncWave();
   const status = $('#search-status');
   $('#view-search').classList.toggle('searching', Boolean(q));
+  controller?.abort();
+  controller = new AbortController();
+  const mine = ++seq;
   if (!q) {
     results = [];
     renderResults();
@@ -132,11 +141,10 @@ async function run(term, explicit = false) {
     renderRecs();
     return;
   }
-  if (controller) controller.abort();
-  controller = new AbortController();
-  const mine = ++seq;
   if (looksLikeUrl(q)) {
-    if (!explicit) return;
+    results = []; renderResults(); renderMore('');
+    status.replaceChildren(); $('#search-history').replaceChildren(); $('#search-recs').replaceChildren();
+    if (!explicit) { status.textContent='Нажмите Enter, чтобы открыть ссылку'; return; }
     status.replaceChildren(skeleton(3));
     const r = await resolveLink(q);
     if (mine !== seq) return;
@@ -155,7 +163,7 @@ async function run(term, explicit = false) {
   const mode = getSourceMode();
   const useItunes = mode === 'all' || mode === 'itunes';
   const useAudius = false;
-  const wantYt = youtubeEnabled() && (mode === 'youtube' ? true : (mode === 'all' && explicit && autoYouTube()));
+  const wantYt = youtubeEnabled() && mode === 'youtube' && explicit;
   if (mode === 'youtube' && !explicit) { status.replaceChildren(); status.textContent = 'Нажмите Enter, чтобы искать на YouTube'; return; }
 
   let ytError = '';
@@ -184,7 +192,7 @@ async function run(term, explicit = false) {
   await Promise.all([itunesPromise, ytPromise, auPromise]);
   if (mine !== seq) return;
   status.replaceChildren();
-  if (ytError && !results.length) status.textContent = ytError.includes('Лимит') ? 'Лимит YouTube на сегодня закончился (сбросится вечером). Выберите другой источник в Профиле' : 'YouTube не ответил';
+  if (ytError && !results.length) status.textContent = ytError.includes('Лимит') ? 'Лимит поиска YouTube исчерпан. Выберите другой источник в профиле' : 'YouTube не ответил';
   else if (ytError) toast(ytError.includes('Лимит') ? 'Лимит YouTube закончился: показаны остальные источники' : 'YouTube не ответил');
   if (!results.length && !ytError) {
     if (failed) status.textContent = 'Каталог не ответил. Проверьте интернет';
@@ -199,7 +207,11 @@ export function initSearch() {
   const input = $('#search-input');
   const clear = $('#search-clear');
   const live = debounce(() => run(input.value), /MKWApp\//.test(navigator.userAgent) ? 260 : 360);
-  input.addEventListener('input', () => { clear.hidden = !input.value; syncWave(); live(); });
+  input.addEventListener('input', () => {
+    ++seq; controller?.abort(); renderMore('');
+    clear.hidden = !input.value; syncWave();
+    if (input.value.trim()) live(); else { live.cancel(); run(''); }
+  });
   $('#search-form').addEventListener('submit', (e) => { e.preventDefault(); live.cancel(); run(input.value, true); input.blur(); });
   initShazam((term) => { input.value = term; clear.hidden = false; run(term, true); });
   clear.addEventListener('click', () => { input.value = ''; clear.hidden = true; live.cancel(); run(''); input.focus(); });

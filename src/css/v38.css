@@ -237,3 +237,8 @@ html.touch-dev.q2 #bottom-nav::before,html.touch-dev.q2 #mini-player::before{bac
 .mkw-update-later{font-size:20px;padding:5px 10px;background:transparent}
 body:has(#sheet.open) .mkw-update-banner,body:has(input:focus,textarea:focus,[contenteditable="true"]:focus) .mkw-update-banner{display:none}
 @media(prefers-reduced-motion:reduce){.tm-chevron{transition:none}}
+.device-choice{display:grid;gap:12px;padding:8px 14px 20px;overflow-wrap:anywhere}
+.device-choice .profile-note{margin:0;line-height:1.45}
+.device-choice .track{min-width:0}
+.fp-src .excerpt-btn{min-height:40px;padding:8px 16px;background:rgba(219,232,255,.16);font-size:14px;font-weight:600}
+.bgc-detail{font-size:13px;opacity:.8;line-height:1.4;margin-top:3px}

@@ -14,6 +14,15 @@ cp "$ROOT/src/news/novogodnee-obnovlenie-2026.html" "$D/news/novogodnee-obnovlen
 cp "$ROOT/src/sitemap.xml" "$D/sitemap.xml"
 sed 's#css/##g; s#js/app.js#app.js#; s#assets/##g' index.html | sed "s/v=0\\.13\\.[0-9]/v=$V/g" > $D/index.html
 cd $D
+# 250 ms of silent 8 kHz PCM for the in-app connection test.
+node <<'JS'
+const b=Buffer.alloc(4044);
+b.write('RIFF'); b.writeUInt32LE(4036,4); b.write('WAVEfmt ',8); b.writeUInt32LE(16,16);
+b.writeUInt16LE(1,20); b.writeUInt16LE(1,22); b.writeUInt32LE(8000,24);
+b.writeUInt32LE(16000,28); b.writeUInt16LE(2,32); b.writeUInt16LE(16,34);
+b.write('data',36); b.writeUInt32LE(4000,40);
+require('fs').writeFileSync('mkw-check.wav',b);
+JS
 sed -i 's#assets/##g' manifest.webmanifest *.js
 sed -i -E "s#(from '\./[a-z0-9-]+\.js)'#\1?v=$V'#g" *.js
 grep -l "assets/" *.js || true

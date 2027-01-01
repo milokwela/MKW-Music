@@ -13,8 +13,6 @@ import { CHANGELOG, VERSION, STAGE, KNOWN_ISSUES, APP_CHANGELOG } from './change
 import { recapCard } from './recap.js';
 import { releaseReactions } from './release-reactions.js';
 import { plural, pickTrack, safeUrl, artUrl } from './utils.js';
-import { youtubeEnabled, youtubeQuotaOut } from './youtube.js';
-import { audiusEnabled } from './audius.js';
 import { SOURCE_MODES, getSourceMode, setSourceMode } from './sources.js';
 import { gesturesOn, setGestures, showGestureGuide } from './gestures.js';
 import { listenerStats } from './stats.js';
@@ -38,7 +36,8 @@ import { watchContrib, openContribAdmin } from './contrib.js';
 import { fanNumber, restoreFan, becomeFan } from './fans.js';
 import { ping } from './leaders.js';
 import { streamsOn, setStreams } from './stream.js';
-import { checkConnectivity } from './network-check.js';
+import { searchProblem } from './youtube-quota.js';
+import { checkConnectivity, probeAudio } from './network-check.js';
 import { networkProfile } from './android-network.js';
 import { RECOGNIZE_URL as CHECK_SERVER } from './shazam-config.js';
 import { DEF_AV, avSrc, isDefAv } from './avatar.js';
@@ -231,7 +230,7 @@ function syncControls() {
   if (refs.qrow) { const sm = refs.qrow.querySelector('.set-txt small'); if (sm) sm.textContent = qualityLine(); }
   $$('.theme-card').forEach((c) => c.classList.toggle('active', c.dataset.mode === getTheme()));
   $$('.src-chip').forEach((c) => c.classList.toggle('active', c.dataset.id === getSourceMode()));
-  if (refs.srcnote) refs.srcnote.textContent = `iTunes: работает · YouTube: работает без лимита (через сервер MKW${youtubeQuotaOut() ? ', ключ на сегодня исчерпан' : ''}) · Audius: ${audiusEnabled() ? 'работает' : 'нет ключа'}`;
+  if (refs.srcnote) refs.srcnote.textContent = searchProblem() || 'Каталог показывает карточки песен. Доступность полной записи зависит от источника.';
   const tog = (el, v) => { if (el) { el.classList.toggle('active', v); el.setAttribute('aria-checked', String(v)); } };
   tog(refs.gest, gesturesOn()); tog(refs.tm, telemetryOn()); tog(refs.voice, voiceOn()); tog(refs.notify, notifyOn()); tog(refs.bgplay, streamsOn()); tog(refs.livebg, liveBg()); tog(refs.winter, winterOn()); tog(refs.player2, player2On()); tog(refs.board, !hiddenFromBoard());
   $$('.swatch').forEach((c) => c.classList.toggle('active', c.dataset.id === getAccent()));
@@ -832,12 +831,24 @@ function runBgCheck() {
     const names={wifi:'Wi-Fi',lte:'LTE','wifi+vpn':'Wi-Fi + VPN','lte+vpn':'LTE + VPN',unknown:'Тип сети не определён'};
     network.textContent=names[profile]||profile;
     result.replaceChildren(h('p',{class:'profile-note',text:'Проверяем доступность…'}));
-    const res=await checkConnectivity(CHECK_SERVER);
-    result.replaceChildren(...res.map(r=>h('div',{class:'bgc-row'+(r.ok?' ok':'')},h('span',{class:'bgc-ic'},mi(r.ok?'check':'close')),h('span',{text:r.label+' · '+(r.ok?r.ms+' мс':r.status?'HTTP '+r.status:'Нет ответа')}))));
-    button.disabled=false;
+    try {
+      const [res, sound] = await Promise.all([checkConnectivity(CHECK_SERVER),probeAudio()]);
+      if (!box.isConnected) return;
+      const last = player.playbackStatus();
+      const status = !last ? 'Полные записи ещё не запускались' :
+        last.ok ? last.source+' · старт за '+last.ms+' мс' : last.reason;
+      const row = (title,detail,ok) => h('div',{class:'bgc-row'+(ok?' ok':'')},
+        h('span',{class:'bgc-ic'},mi(ok==null?'music':ok?'check':'close')),
+        h('div',{},h('b',{text:title}),h('div',{class:'bgc-detail',text:detail})));
+      const problem = searchProblem();
+      const stamp = last ? ' · '+new Date(last.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}) : '';
+      result.replaceChildren(row('Последний запуск'+stamp,status,last?.ok),
+        ...(problem?[row('Поиск YouTube',problem,false)]:[]),
+        ...[sound,...res].map(r=>row(r.label,r.ok?r.ms+' мс'+(r.range?' · частичная загрузка':''):r.message||'HTTP '+r.status,r.ok)));
+    } finally { button.disabled=false; }
   };
   button.addEventListener('click',run);
-  box.append(network,h('p',{class:'profile-note',text:'Для проверки без VPN отключите VPN на телефоне и повторите тест. Проверяем сайт, каталог и сервер, а не доступность конкретной песни.'}),result,button);
+  box.append(network,h('p',{class:'profile-note',text:'Тест загружает короткий файл тишины с MKW. У каждой песни свой источник. Чтобы сравнить сети, запустите одну и ту же песню в каждой из них.'}),result,button);
   openSheet('Проверка соединения',box);run();
 }
 
@@ -1221,7 +1232,7 @@ export function buildProfile(nick) {
           h('small', { class: 'src-note', text: 'Следующий трек вступает, пока текущий затихает. Работает в приложении, когда звук следующего трека уже найден.' }),
           h('div', { class: 'src-row xf-row' }, [[0, 'Выкл'], [3, '3 с'], [5, '5 с'], [8, '8 с']].map(([n, t]) => h('button', { class: `chip xf-chip${player.getXfade() === n ? ' active' : ''}`, type: 'button', onclick: (e) => { player.setXfade(n); $$('.xf-chip').forEach((c) => c.classList.remove('active')); e.currentTarget.classList.add('active'); toast(n ? `Плавный переход: ${n} секунд` : 'Плавный переход выключен'); } }, t)))),
         row('Страна подключения', 'С VPN покажет страну VPN', refs.country = h('span', { class: 'conn-country', text: '…' }), null, 'globe'),
-        row('Проверка соединения', 'Проверить сайт и музыкальный каталог с VPN или без него', chev(), runBgCheck, 'globe')),
+        row('Проверка соединения', 'Последний запуск, тест звука, сайт и каталог', chev(), runBgCheck, 'globe')),
       group('Устройство',
         window.mkwDesktop?.isDesktop ? row('Настройки Windows', 'Системный остров, горячие клавиши, трей и обновления ПК', chev(), () => window.mkwDesktop.openSettings(), 'monitor') : null,
         refs.qrow = row(/MKWApp\//.test(navigator.userAgent) ? 'MKW Android' : 'Качество графики', /MKWApp\//.test(navigator.userAgent) ? 'Сеть, VPN, плавность, ОЗУ, память и батарея' : qualityLine(), chev(), /MKWApp\//.test(navigator.userAgent) ? () => import('./android-optimization.js').then((m) => m.openAndroidOptimization()) : openQuality, 'rocket'),

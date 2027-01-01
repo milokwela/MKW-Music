@@ -31,16 +31,38 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
   const timer=globalThis.setTimeout,interval=globalThis.setInterval;
   globalThis.setTimeout=(...a)=>{const t=timer(...a);t.unref();return t;};
   globalThis.setInterval=(...a)=>{const t=interval(...a);t.unref();return t;};
-  const urls=new Map();
-  const resolved=async id=>{lookups.push(id);const u=['https://example.invalid/'+id];urls.set(id,u);return u;};
-  globalThis.__playerFake={
-    audiusStreamUrl:()=>'',offlineSrc:()=>null,findYouTubeId:async t=>t.ytId,peekYouTubeId:t=>t.ytId,
-    loadYouTubeApi:()=>new Promise(()=>{}),youtubeEnabled:()=>true,recordActivityListening:()=>{},recordActivityPlay:()=>{},
-    logPlay:()=>{},addListened:()=>{},state:{likes:[]},artUrl:()=>'',prefetchTrackLimit:()=>3,canPrefetchSpare:()=>false,sparePrefetchLimit:()=>0,
-    isAndroidApp:()=>true,networkProfile:()=>'wifi+vpn',playbackProfile:()=>({deferPrefetch:0}),proxify:x=>x,
-    resolveStream:resolved,peekStream:id=>urls.get(id)||null,dropStream:()=>{},streamsOn:()=>true,markWrong:()=>[],streamInfo:()=>null
+  const urls=new Map(), searches=[], logged=[];
+  let delayed, delayedId;
+  const search = async t => {
+    searches.push(t.id);
+    if (t.id === 'pending') return new Promise(resolve => { delayedId=resolve; });
+    return t.ytId;
   };
-  const pure=new Set(['queue.js','activity-period.js','playback-clock.js','lyrics-clock.js','media-pool.js','media-valid.js']);
+  const resolved=async id=>{lookups.push(id);
+    if (id === 'sc:missing') return null;
+    if (id === 'sc:delayed') return new Promise(resolve=>{delayed=resolve;});
+    const u=['https://example.invalid/'+id];urls.set(id,u);return u;};
+  let iframe, streams=true;
+  class VideoMock {
+    constructor(target,{events}) { this.events=events;iframe=this;queueMicrotask(()=>events.onReady({target:this})); }
+    getVideoData(){return {video_id:this.id};}
+    getCurrentTime(){return 0;}
+    getDuration(){return 100;}
+    loadVideoById(id){this.id=id;}
+    playVideo(){this.state(1);}
+    pauseVideo(){this.state(2);}
+    stopVideo(){}
+    state(data){this.events.onStateChange({data,target:this});}
+  }
+  globalThis.__playerFake={
+    publishedRecording:t=>t.id==='owner'?'https://example.invalid/public':t.id==='owner-bad'?'https://example.invalid/short':null,
+    audiusStreamUrl:()=>'',offlineSrc:()=>null,findYouTubeId:search,peekYouTubeId:t=>t.ytId,
+    loadYouTubeApi:async()=>({Player:VideoMock}),youtubeEnabled:()=>true,recordActivityListening:()=>{},recordActivityPlay:()=>{},
+    logPlay:t=>logged.push(t.id),addListened:()=>{},state:{likes:[],uid:'unit',history:[]},artUrl:()=>'',prefetchTrackLimit:()=>3,canPrefetchSpare:()=>false,sparePrefetchLimit:()=>0,
+    isAndroidApp:()=>true,networkProfile:()=>'wifi+vpn',playbackProfile:()=>({deferPrefetch:0}),proxify:x=>x,
+    resolveStream:resolved,peekStream:id=>urls.get(id)||null,dropStream:()=>{},streamsOn:()=>streams,markWrong:()=>[],streamInfo:()=>null
+  };
+  const pure=new Set(['device-files.js','youtube-quota.js','queue.js','activity-period.js','playback-clock.js','lyrics-clock.js','media-pool.js','media-valid.js']);
   const module=source.replace(/import\s+\{([^}]+)\}\s+from '\.\/([^']+)';/g,(_,names,file)=>{
     if(pure.has(file))return 'import {'+names+'} from '+JSON.stringify(file==='queue.js'?queueModule:new URL('../src/js/'+file,import.meta.url).href)+';';
     return 'const {'+names.replace(/\s+as\s+/g,':')+'}=globalThis.__playerFake;';
@@ -65,6 +87,85 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
     assert.equal(player.st.duration,100,'one-second clip cannot corrupt duration');
     assert.equal(player.st.playing,true);assert.equal(plays.at(-1),'https://example.invalid/full');
     assert.ok(!plays.includes('https://example.invalid/short'),'bad clip never played');
+    const missing={id:'missing',title:'No result',artist:'unit',duration:120,previewUrl:'https://example.invalid/sample'};
+    const n=logged.length;
+    player.playTracks([missing]);
+    await delay(10);
+    assert.equal(player.st.loading,false);
+    assert.equal(player.st.canPreview,true);
+    assert.equal(player.st.playing,false);
+    assert.equal(player.playbackStatus().ok,false);
+    assert.ok(!plays.includes(missing.previewUrl),'full song cannot turn into a sample on its own');
+    player.playExcerpt();
+    await delay(10);
+    assert.equal(player.st.full,false);
+    assert.equal(plays.at(-1),missing.previewUrl);
+    assert.equal(logged.length,n,'failed starts and excerpts are not counted');
+    const sample=mediaEls.find(e=>e.src===missing.previewUrl);
+    sample.ended=true;sample.dispatchEvent(new Event('ended'));
+    assert.equal(player.st.mode,null);
+    assert.equal(player.st.canPreview,true);
+
+    player.playTracks([{...missing,id:'pending'}]);await delay(5);
+    assert.equal(player.st.loading,true);
+    player.pause();
+    delayedId('ppppppppppp');
+    await delay(5);
+    assert.equal(player.st.playing,false);
+    assert.equal(player.st.loading,false);
+    assert.ok(!lookups.includes('ppppppppppp'),'no resolution after pause');
+    player.playTracks([{...missing,id:'delayed'}]);await delay(5);
+    const before=searches.length;
+    player.playTracks([tracks[0],missing]);await delay(5);
+    delayed(['https://example.invalid/stale']);await delay(15);
+    assert.equal(searches.length,before,'unknown next song spends no search quota');
+    assert.equal(player.queue.current.id,'a');
+    assert.ok(!plays.includes('https://example.invalid/stale'));
+    assert.equal(player.playbackStatus().ok,true);
+    player.pause();await delay(5);
+    assert.equal(player.st.playing,false);assert.equal(player.st.loading,false);
+    player.toggle();await delay(5);
+    assert.equal(player.st.playing,true);
+    const count=logged.length;
+    player.toggle();await delay(5);player.toggle();await delay(5);
+    assert.equal(logged.length,count,'resume does not log twice');
+    __playerFake.state.history=[{...missing,id:'same',ytId:tracks[1].ytId,playedAt:Date.now()}];
+    player.playTracks([{...missing,id:'same'}]);await delay(5);
+    assert.ok(!searches.includes('same'),'same account history bypasses repeated searches');
+    assert.equal(player.st.playing,true);
+    const beforeOwner = lookups.length;
+    player.playTracks([{...missing,id:'owner'}]);
+    await delay(10);
+    assert.equal(plays.at(-1),'https://example.invalid/public');
+    assert.equal(player.playbackStatus().source,'Запись MKW');
+    assert.ok(!searches.includes('owner'));
+    assert.equal(lookups.length,beforeOwner);
+    player.playTracks([{...tracks[1],id:'owner-bad'}]);
+    await delay(10);
+    assert.equal(player.st.playing,true);
+    assert.equal(plays.at(-1),'https://example.invalid/'+tracks[1].ytId,'invalid recording falls back to known source');
+    streams=false;
+    const hits=logged.length;
+    const asVideo={...tracks[2],id:'video',previewUrl:missing.previewUrl};
+    player.playTracks([asVideo]);await delay(5);
+    assert.equal(player.st.mode,'yt');
+    assert.equal(logged.length,hits,'loading the iframe is not a play');
+    iframe.state(1);
+    assert.equal(logged.length,hits+1);
+    assert.equal(player.st.playing,true);
+    player.pause();
+    iframe.state(1);
+    assert.equal(player.st.playing,false,'a late iframe event must respect pause');
+    player.toggle();
+    assert.equal(player.st.playing,true);
+    assert.equal(logged.length,hits+1);
+    iframe.events.onError({target:iframe,data:150});
+    assert.equal(player.st.playing,false);
+    assert.equal(player.st.full,false);
+    assert.equal(player.st.canPreview,true);
+    assert.match(player.playbackStatus().reason,/запретил/);
+    iframe.state(1);
+    assert.equal(player.st.playing,false,'late player state after failure is ignored');
     player.stop();
   }finally{globalThis.setTimeout=timer;globalThis.setInterval=interval;}
 });

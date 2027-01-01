@@ -14,7 +14,7 @@
 //    и один жанр больше двух раз подряд; не ставит караоке, минусовки и прочий мусор;
 //  • учитывает язык, версии slowed / sped up, жанры и время суток.
 import { searchTracks } from './catalog.js';
-import { peekYouTubeId, prefetchYouTubeIds } from './youtube.js';
+import { peekYouTubeId } from './youtube.js';
 import * as player from './player.js';
 import * as store from './store.js';
 import { $, h, toast, isSheetOpen } from './ui.js';
@@ -452,7 +452,6 @@ async function refill(n = 10) {
         seenNow.add(f);
         return true;
       });
-      await prefetchYouTubeIds(pool);
       if (!active || !player.queue.current) break; // пока искали, музыку остановили (смахнули плеер) — ничего не добавляем
       const pick = selectMix(pool, n - added, liked, player.queue.items, round === 2);
       for (const t of pick) { const { _src, _fx, ...clean } = t; player.addToQueue({ ...clean, wave: true, waveSrc: _src, waveNew: !isKnown(t, liked), waveFx: _fx }); }
@@ -573,7 +572,6 @@ async function seedQueue(fromTrack) {
     }
   }
   let pool = await gather(12);
-  await prefetchYouTubeIds(pool);
   const liked = new Set(store.state.likes.map((t) => t.id));
   const seenF = new Set(first.map(fp));
   const dis = dislikedTracks();

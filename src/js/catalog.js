@@ -18,15 +18,22 @@ function readSearchCache() {
   if (!searchCache || typeof searchCache !== 'object' || Array.isArray(searchCache)) searchCache = {};
   return searchCache;
 }
-function queryKey(q) { return q.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 100); }
+function queryKey(q) { return q.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim(); }
+let saveTimer;
+function flushSearchCache() {
+  saveTimer = null;
+  try { localStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(searchCache)); } catch {}
+}
 function rememberSearch(q, tracks) {
   if (!tracks || !tracks.length) return;
   const cache = readSearchCache();
+  if (queryKey(q) === '__proto__' || q.length > 600) return;
   cache[queryKey(q)] = { at: Date.now(), tracks: tracks.slice(0, 30) };
   try {
     const entries = Object.entries(cache).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0)).slice(0, 40);
     searchCache = Object.fromEntries(entries);
-    localStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(searchCache));
+    // A burst of similar recommendations should not serialise the whole catalogue per result.
+    if (saveTimer == null) saveTimer = setTimeout(flushSearchCache, 500);
   } catch { /* если хранилище заполнено, поиск всё равно работает */ }
 }
 
@@ -69,8 +76,18 @@ async function timedJson(url, signal, ms = 6500) {
   }
 }
 
-// Прямой iTunes и Worker MKW стартуют одновременно: при плохом VPN не ждём
-// полный тайм-аут одного маршрута, чтобы только потом попробовать второй.
+// A fast response cancels the backup before it sends a second request.
+function stagger(delay, signal, task) {
+  return new Promise((resolve,reject) => {
+    if (signal.aborted) { reject(new DOMException('aborted','AbortError')); return; }
+    const abort = () => { clearTimeout(timer); reject(new DOMException('aborted','AbortError')); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort',abort);
+      task().then(resolve,reject);
+    }, delay);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+}
 async function itunesJson(url, signal) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -79,7 +96,7 @@ async function itunesJson(url, signal) {
     else signal.addEventListener('abort', abort, { once: true });
   }
   const routes = [timedJson(url, controller.signal, leanNetworkMode() ? 4200 : 5000)];
-  if (worker()) routes.push(timedJson(worker() + '/proxy?u=' + encodeURIComponent(url), controller.signal, 5200));
+  if (worker()) routes.push(stagger(320,controller.signal,()=>timedJson(worker() + '/proxy?u=' + encodeURIComponent(url), controller.signal, 5200)));
   try { return await Promise.any(routes); }
   finally {
     controller.abort();
@@ -117,10 +134,11 @@ async function fetchTracksFresh(q, signal) {
       if (itunesController.signal.aborted) throw new DOMException('aborted', 'AbortError');
       const group = countries.slice(offset, offset + batchSize);
       try {
-        return await Promise.any(group.map(async (country) => {
+        return await Promise.any(group.map(async (country,i) => {
           const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(q)
             + '&media=music&entity=song&limit=30&country=' + country;
-          const out = unpackItunes(await itunesJson(url, itunesController.signal));
+          const load = () => itunesJson(url, itunesController.signal);
+          const out = unpackItunes(await (i ? stagger(220*i,itunesController.signal,load) : load()));
           if (!out.length) throw new Error('iTunes ' + country + ': пусто');
           return out;
         }));
@@ -171,7 +189,7 @@ async function fetchTracksFresh(q, signal) {
 function refreshSearchCache(q) {
   const key = queryKey(q);
   if (searchRefreshes.has(key)) return searchRefreshes.get(key);
-  const task = fetchTracksFresh(q).then((tracks) => { rememberSearch(q, tracks); return tracks; }).catch(() => []).finally(() => searchRefreshes.delete(key));
+  const task = fetchTracksFresh(q).then((tracks) => { rememberSearch(q, tracks); return tracks; }).finally(() => searchRefreshes.delete(key));
   searchRefreshes.set(key, task);
   return task;
 }
@@ -180,9 +198,10 @@ export async function searchTracks(term, signal) {
   if (!q) return [];
   const cached = readSearchCache()[queryKey(q)];
   if (cached && Array.isArray(cached.tracks) && cached.tracks.length && Date.now() - Number(cached.at || 0) < SEARCH_CACHE_TTL) {
-    if (Date.now() - Number(cached.at || 0) > SEARCH_REFRESH_AGE) refreshSearchCache(q);
+    if (Date.now() - Number(cached.at || 0) > SEARCH_REFRESH_AGE) refreshSearchCache(q).catch(()=>{});
     return cached.tracks;
   }
+  if (!signal) return refreshSearchCache(q);
   const tracks = await fetchTracksFresh(q, signal);
   rememberSearch(q, tracks);
   return tracks;

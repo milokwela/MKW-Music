@@ -1,3 +1,5 @@
+import { hasDeviceFile, setDeviceFile } from './device-files.js';
+import { validRecordingDuration } from './media-valid.js';
 // Меню действий над треком и выбор плейлиста.
 import { h, icon, openSheet, closeSheet, sheetItem, askText, toast } from './ui.js';
 import { safeUrl, artUrl, plural } from './utils.js';
@@ -12,6 +14,50 @@ import { pickFriendFor } from './chat.js';
 import { pickSharedFor } from './sharedui.js';
 import { startWave } from './wave.js';
 import { setRingtone } from './ringtone.js';
+
+function checkFile(file, track) {
+  return new Promise(resolve => {
+    const a = document.createElement('audio'), url = URL.createObjectURL(file);
+    const finish = ok => {
+      clearTimeout(timer); a.onloadedmetadata = a.onerror = null;
+      a.removeAttribute('src'); a.load(); URL.revokeObjectURL(url); resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 7000);
+    a.preload = 'metadata';
+    a.onerror = () => finish(false);
+    a.onloadedmetadata = () => finish(Number.isFinite(a.duration) && a.duration > 0 && validRecordingDuration(a.duration,track.duration));
+    a.src = url;
+  });
+}
+function openFileChoice(track) {
+  const uid = store.state.uid;
+  if (!uid) { toast('Войдите в профиль'); return; }
+  const saved = hasDeviceFile(uid, track);
+  const input = h('input', {type:'file', accept:'audio/*', hidden:''});
+  const status = h('p',{class:'profile-note',role:'status'},'Выберите свою запись этой песни. Файл останется в хранилище MKW на этом устройстве. При очистке данных копия удалится.');
+  const choose = h('button',{type:'button',class:'btn block',onclick:()=>input.click()}, saved?'Заменить файл':'Выбрать аудиофайл');
+  const remove = h('button',{type:'button',class:'btn tonal block',onclick:()=>save(null)},'Убрать копию из MKW');
+  const save = async file => {
+    if (uid !== store.state.uid || choose.disabled) return;
+    choose.disabled = remove.disabled = true;
+    try {
+      status.textContent = file?'Проверяем запись…':'Удаляем копию…';
+      if (file && !(await checkFile(file,track))) {
+        status.textContent = 'Не подходит формат или длительность. Выберите полную запись этой песни.'; return;
+      }
+      if (uid !== store.state.uid) return;
+      await setDeviceFile(uid,track,file);
+      if (uid !== store.state.uid || !status.isConnected) return;
+      closeSheet();
+      toast(file?'При запуске MKW возьмёт звук с устройства':'Копия удалена. Исходный файл остался на устройстве');
+      if (file && player.queue.current?.id === track.id && player.st.canPreview && !player.st.playing && !player.st.loading) player.jumpTo(player.queue.index);
+    } catch (e) {
+      status.textContent = e.name === 'QuotaExceededError' ? 'Не хватает места на устройстве.' : 'Хранилище недоступно. Проверьте формат файла и свободное место.';
+    } finally { choose.disabled = remove.disabled = false; input.value = ''; }
+  };
+  input.addEventListener('change',()=>{ if (input.files?.[0]) save(input.files[0]); });
+  openSheet('Звук с устройства',h('div',{class:'device-choice'},h('b',{text:track.title+' · '+track.artist}),status,input,choose,...(saved?[remove]:[])));
+}
 
 function fail(e) {
   console.error(e);
@@ -85,6 +131,7 @@ export function openTrackMenu(track, ctx = {}) {
   const names = splitArtists(track.artist);
   const list = h('div', { class: 'tm-list' },
     sheetItem('shuffle', 'Волна по этому треку', () => { closeSheet(); startWave(track); toast('Волна по треку: дальше — похожее'); }),
+    ...(globalThis.indexedDB ? [sheetItem('music',hasDeviceFile(store.state.uid,track)?'Звук с устройства · изменить':'Выбрать свой аудиофайл',()=>openFileChoice(track))] : []),
     sheetItem('plus', 'В плейлист…', () => pickPlaylist(track)),
     sheetItem('library', 'В общий плейлист с друзьями…', () => pickSharedFor(track)),
     sheetItem('chat', 'Отправить другу', () => { closeSheet(); setTimeout(() => pickFriendFor(track), 250); }),
@@ -92,6 +139,11 @@ export function openTrackMenu(track, ctx = {}) {
     ...(names.length > 1
       ? names.map((n) => sheetItem('user', `Исполнитель: ${n}`, () => { closeSheet(); openArtist(n); }))
       : [sheetItem('user', 'Перейти к исполнителю', () => { closeSheet(); openArtistFor(track.artist); })]));
+  if (player.st.canPreview && player.queue.current?.id === track.id) {
+    list.prepend(sheetItem('play', 'Слушать фрагмент · 30 с', () => {
+      closeSheet(); if (player.queue.current?.id === track.id) player.playExcerpt();
+    }));
+  }
   if (ctx.playlistId) {
     list.appendChild(sheetItem('trash', 'Убрать из плейлиста', async () => {
       closeSheet();

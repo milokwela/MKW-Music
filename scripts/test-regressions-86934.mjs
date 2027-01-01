@@ -34,7 +34,7 @@ test('enhanced LRC only uses actual word timestamps, preserves repeats',()=>{
 test('network check has separate website, catalog and server results and bounded timeout',async()=>{
   const calls=[];
   const results=await checkConnectivity('https://example.invalid',async url=>{
-    calls.push(url);return {ok:!url.includes('itunes'),status:url.includes('itunes')?503:200};
+    calls.push(url);return {json:async()=>({v:'test',ok:true}),ok:!url.includes('itunes'),status:url.includes('itunes')?503:200};
   });
   assert.equal(results.length,3);assert.equal(results[0].ok,true);assert.equal(results[1].ok,false);assert.equal(results[1].status,503);
   assert.ok(calls.every(u=>!u.includes('/track/')&&!u.includes('/bg')));

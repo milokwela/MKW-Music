@@ -3,7 +3,6 @@ import { monthPlays } from './tplays.js';
 const MONTH_NAMES = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 import { searchTracks, mapItunes, mapDeezer } from './catalog.js';
 import { jsonp } from './jsonp.js';
-import { prefetchYouTubeIds } from './youtube.js';
 import { $, h, icon, trackRow, skeleton, animateIn, toast, openSheet, closeSheet, sheetItem } from './ui.js';
 import { openTrackMenu } from './menu.js';
 import * as player from './player.js';
@@ -266,7 +265,7 @@ export async function openArtist(name) {
     h('div', { class: 'section-title', text: tracks.length ? `Популярное · ${tracks.length}` : '' }),
     tracks.length ? list : h('div', { class: 'empty' }, h('div', { text: 'Треков не нашлось' })),
     moreBtn, albumsBox, relBox);
-  if (tracks.length) { animateIn(list); prefetchYouTubeIds(tracks); }
+  if (tracks.length) { animateIn(list); }
 }
 
 export function initArtist() {

@@ -23,7 +23,6 @@ import { offerInstall } from './install.js';
 import { showFounderNote } from './incident.js';
 import { showIconUpdate } from './moved.js';
 import { showNews, NEWS_VER } from './news.js';
-import { maybeShowBetaNote } from './poll.js';
 import { initHome } from './home.js';
 import { startNotify, stopNotify } from './notify.js';
 import { renderChats } from './chats.js';
@@ -177,7 +176,6 @@ function onUser(user) {
     showView(view,true);
     if(restore)player.resumeSession(true);
     // Do not launch heavy provider and recommendations requests before the first frame.
-    setTimeout(()=>{if(!player.queue.current)player.warmUp();},3000);
     setTimeout(initHome,180);
     offlineStart();
     setTimeout(startNotify, 2500);
@@ -185,9 +183,6 @@ function onUser(user) {
     if (!window.mkwDesktop?.isDesktop) setTimeout(showIconUpdate, 2600);
     // Большие новости с предложениями Android/PWA показываются только в браузере и мобильной версии.
     if (!window.mkwDesktop?.isDesktop) setTimeout(showNews, 3700);
-    // обращение «MKW в бете» — один раз, когда не открыто другое окно
-    const beta = () => { if (isSheetOpen() || document.querySelector('.nw, .inc, .rc, .beta-pop')) { setTimeout(beta, 6000); return; } maybeShowBetaNote(); };
-    setTimeout(beta, 12000);
     if (!window.mkwDesktop?.isDesktop) setTimeout(offerInstall, 9000);
     welcomeNew();
     setTimeout(() => showFounderNote(user.nick), 3200);

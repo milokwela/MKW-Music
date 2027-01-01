@@ -13,9 +13,13 @@ function ytId(u) {
 }
 
 async function json(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const c = new AbortController();
+  const timer = setTimeout(()=>c.abort(),url.startsWith('https://www.youtube.com/oembed') ? 2200 : 6000);
+  try {
+    const r = await fetch(url, {signal:c.signal});
+    if (!r.ok) throw new Error(String(r.status));
+    return await r.json();
+  } finally { clearTimeout(timer); }
 }
 
 // Возвращает { track } (играть сразу) или { query } (искать по названию) или { error }.
@@ -25,8 +29,8 @@ export async function resolveLink(raw) {
   const host = u.hostname.replace(/^www\./, '');
   try {
     const id = ytId(raw.trim());
-    if (id) {
-      const o = await json(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`);
+    if (/^[\w-]{11}$/.test(id || '')) {
+      const o = await json(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`).catch(()=>({title:'Видео '+id,author_name:'YouTube'}));
       return { track: {
         id: `yt_${id}`, ytId: id, title: o.title, artist: String(o.author_name || '').replace(/ - Topic$/, ''),
         album: '', artwork: o.thumbnail_url || '', previewUrl: '', duration: 0, genre: '',
