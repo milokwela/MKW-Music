@@ -185,8 +185,23 @@ if ws:
     shot('06_login_error')
 
     # ---------- 4. музыка в фоне: сервис и уведомление с кнопками ----------
-    ev("""(()=>{ navigator.mediaSession.metadata = new MediaMetadata({title:'Smoke Title', artist:'Smoke Artist', artwork:[]});
-      navigator.mediaSession.playbackState='playing'; return true; })()""")
+    # The system routes headset events to a UID with active audio, not to a
+    # metadata-only session. Use private PCM silence, never a catalogue track.
+    REPORT['silent_audio_started'] = ev("""(async()=>{
+      const pcm=new ArrayBuffer(44+16000), v=new DataView(pcm);
+      const ascii=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+      const u16=(at,n)=>v.setUint16(at,n,true), u32=(at,n)=>v.setUint32(at,n,true);
+      ascii(0,'RIFF'); u32(4,pcm.byteLength-8); ascii(8,'WAVEfmt ');
+      u32(16,16); u16(20,1); u16(22,1); u32(24,8000); u32(28,16000);
+      u16(32,2); u16(34,16); ascii(36,'data'); u32(40,16000);
+      const audio=window.__testAudio=new Audio(URL.createObjectURL(new Blob([pcm],{type:'audio/wav'})));
+      audio.loop=true;
+      navigator.mediaSession.metadata = new MediaMetadata({title:'Smoke Title', artist:'Smoke Artist', artwork:[]});
+      await audio.play();
+      navigator.mediaSession.playbackState='playing';
+      return !audio.paused;
+    })()""")
+    log('silent audio:', REPORT['silent_audio_started'])
     time.sleep(5)
     svc = sh('shell', 'dumpsys', 'activity', 'services', PKG)
     REPORT['playback_service_running'] = 'PlaybackService' in svc
@@ -200,7 +215,11 @@ if ws:
     sh('shell', 'cmd', 'statusbar', 'collapse')
 
     # кнопка «пауза» → обработчик страницы. Два пути: медиаклавиша (гарнитура) и кнопка в шторке.
-    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.setActionHandler('pause', ()=>{window.__pausedFromNotif=true}); return true; })()""")
+    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.setActionHandler('pause', ()=>{
+      window.__testAudio.pause();
+      navigator.mediaSession.playbackState='paused';
+      window.__pausedFromNotif=window.__testAudio.paused;
+    }); return true; })()""")
     # The legacy /system/bin/media command is absent on API 34.
     REPORT['media_dispatch_out'] = sh('shell', 'input', 'keyevent', 'KEYCODE_MEDIA_PAUSE').strip()[:300]
     time.sleep(3)
@@ -211,7 +230,9 @@ if ws:
     REPORT['media_session_dump'] = ms[max(0, i - 200): i + 900] if i >= 0 else 'нет сессии MKW Music в dumpsys'
 
     # то же самое нажатием на кнопку «Pause» в шторке (плеер быстрых настроек работает через MediaSession)
-    ev("""(()=>{ window.__pausedFromNotif=false; navigator.mediaSession.playbackState='playing'; return true; })()""")
+    ev("""(async()=>{ window.__pausedFromNotif=false; await window.__testAudio.play();
+      navigator.mediaSession.playbackState='playing'; return true; })()""")
+    time.sleep(1)
     sh('shell', 'cmd', 'statusbar', 'expand-notifications')
     time.sleep(2)
     xml = ui()
@@ -231,7 +252,8 @@ if ws:
     sh('shell', 'cmd', 'statusbar', 'collapse')
 
     # ---------- 4б. приложение свёрнуто, музыка «играет»: страница не должна узнать, что её не видно ----------
-    ev("""(()=>{ navigator.mediaSession.playbackState='playing'; window.__ticks=0; setInterval(()=>{window.__ticks++},250); return true; })()""")
+    ev("""(async()=>{ await window.__testAudio.play(); navigator.mediaSession.playbackState='playing';
+      window.__ticks=0; setInterval(()=>{window.__ticks++},250); return true; })()""")
     time.sleep(2)
     sh('shell', 'input', 'keyevent', 'KEYCODE_HOME')
     time.sleep(6)
@@ -251,6 +273,11 @@ if ws:
     ms2 = sh('shell', 'dumpsys', 'media_session'); j = ms2.find('MKW Music')
     REPORT['session_state_line'] = next((l.strip()[:200] for l in ms2[j:j + 1500].splitlines() if 'state=PlaybackState' in l), None)
     log('audio:', REPORT['audio_state'], '|', REPORT['system_volume'], '|', REPORT['session_state_line'])
+
+    ev("""(()=>{ const a=window.__testAudio; if (!a) return;
+      a.pause(); URL.revokeObjectURL(a.src); a.removeAttribute('src'); a.load();
+      navigator.mediaSession.playbackState='paused'; delete window.__testAudio;
+    })()""")
 
     # ---------- 4г. Bluetooth-меню: состояние без запроса разрешений (в эмуляторе Bluetooth может не быть) ----------
     REPORT['bt_state'] = ev("""new Promise(res=>{ window.addEventListener('mkw-bt', e=>res(JSON.stringify(e.detail)), {once:true}); MKWNative.btState(); setTimeout(()=>res('timeout'),5000); })""")
@@ -301,7 +328,7 @@ if ws:
 with open(f'{OUT}/report.json', 'w', encoding='utf-8') as f:
     json.dump(REPORT, f, ensure_ascii=False, indent=2)
 log(json.dumps(REPORT, ensure_ascii=False, indent=2))
-required = ('auth_screen_visible', 'playback_service_running', 'playback_foreground',
+required = ('auth_screen_visible', 'silent_audio_started', 'playback_service_running', 'playback_foreground',
             'media_notification', 'media_key_pause_reaches_page', 'shade_pause_reaches_page')
 failed = [key for key in required if REPORT.get(key) is not True]
 if REPORT.get('process_lost'):
