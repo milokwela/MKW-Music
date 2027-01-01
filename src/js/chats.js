@@ -3,7 +3,7 @@
 import { $, h, toast, openSheet, closeSheet, setKids } from './ui.js';
 import { pinnedChats, isPinned, togglePin, isMuted, setMute, muteLabel } from './chatprefs.js';
 import { mi } from './icons2.js';
-import { chatList, isUnread, onChats, openChat, otherOf, clearedAt, blockedByMe, openCid, openGroup, groupAvatar, createGroupSheet, chatId, setBlocked } from './chat.js';
+import { chatList, isUnread, isSurveyPreview, isSurveyOnly, onChats, openChat, otherOf, clearedAt, blockedByMe, openCid, openGroup, groupAvatar, createGroupSheet, chatId, setBlocked } from './chat.js';
 import { me, friendIds, friendCards, loadFriends, friendsLoaded, onFriends, requestIds } from './friends.js';
 import { avSrc } from './avatar.js';
 import { nickMarks } from './dev.js';
@@ -12,7 +12,7 @@ import { pickAndCall, startCall } from './call.js';
 import { streakAny, fireIcon } from './streak.js';
 import { setNotify } from './notify.js';
 
-let watching = false, filter = '', busy = false, again = false;
+let watching = false, filter = '', busy = false, again = false, showSurveys = false;
 
 function when(t) {
   const d = new Date(Number(t) || 0), n = new Date();
@@ -144,7 +144,14 @@ export async function renderChats() {
     }
     if (!friendsLoaded()) await loadFriends();
     const ids = friendIds();
-    const chats = chatList();
+    const allChats = chatList();
+    // Проверяем только потенциальные автоанкеты, не трогаем настоящие диалоги.
+    const candidates = allChats.filter(c => isSurveyPreview(c) && !isPinned(c.id));
+    const surveyIds = new Set();
+    for (let i=0; i<candidates.length; i+=8) {
+      await Promise.all(candidates.slice(i,i+8).map(async c=>{if(await isSurveyOnly(c))surveyIds.add(c.id);}));
+    }
+    const chats = allChats.filter(c => !surveyIds.has(c.id) || showSurveys || filter);
     const dms = chats.filter((c) => !c.group);
     const groups = chats.filter((c) => c.group);
     const withChat = new Map(dms.filter((c) => !isHidden(c)).map((c) => [otherOf(c), c]));
@@ -179,7 +186,7 @@ export async function renderChats() {
       h('small', { text: 'В обычной вкладке Safari iPhone не пускает звонки и уведомления, когда MKW свёрнут.' }),
       h('button', { type: 'button', class: 'cl-ios-x', onclick: () => { try { localStorage.setItem('mkw.ioshint', '1'); } catch { /* ignore */ } renderChats(); } }, 'Понятно')) : null;
     const nb = askNotif ? h('button', { type: 'button', class: 'cl-reqbtn cl-notif', onclick: async () => { await setNotify(true); renderChats(); } }, mi('bell'), h('span', { text: 'Включите уведомления — чтобы не пропускать звонки, даже когда MKW закрыт' }), h('i', { text: '›' })) : null;
-    root.querySelector('.cl-req').replaceChildren(...(iosTip ? [iosTip] : []), ...(nb ? [nb] : []), ...(req ? [h('button', { type: 'button', class: 'cl-reqbtn', onclick: () => document.querySelector('#bottom-nav .nav-btn[data-view="profile"]').click() || setTimeout(() => { const t = document.querySelector('.ptab[data-tab="friends"]'); if (t) t.click(); }, 300) }, mi('person-add'), h('span', { text: `Заявки в друзья: ${req}` }), h('i', { text: '›' }))] : []));
+    root.querySelector('.cl-req').replaceChildren(...(iosTip ? [iosTip] : []), ...(nb ? [nb] : []), ...(surveyIds.size ? [h('button',{type:'button',class:'cl-reqbtn cl-surveys',onclick:()=>{showSurveys=!showSurveys;renderChats();}},mi('note'),h('span',{text:(showSurveys?'Скрыть анкеты':'Ответы на опросы')+' · '+surveyIds.size}),h('i',{text:showSurveys?'−':'›'}))] : []), ...(req ? [h('button', { type: 'button', class: 'cl-reqbtn', onclick: () => document.querySelector('#bottom-nav .nav-btn[data-view="profile"]').click() || setTimeout(() => { const t = document.querySelector('.ptab[data-tab="friends"]'); if (t) t.click(); }, 300) }, mi('person-add'), h('span', { text: `Заявки в друзья: ${req}` }), h('i', { text: '›' }))] : []));
     const list = root.querySelector('.cl-list');
     if (!talks.length && !rest.length) {
       list.replaceChildren(h('div', { class: 'cl-empty' }, mi('chat'), h('b', { text: filter ? 'Никого не нашла' : 'Чатов пока нет' }),

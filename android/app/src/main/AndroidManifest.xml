@@ -143,5 +143,17 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cover_info" />
         </receiver>
-    </application>
+        <receiver android:name=".SnowWidget" android:exported="true" android:label="@string/wn_snow">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_snow_info" />
+        </receiver>
+            <receiver android:name=".WinterWidget" android:exported="true" android:label="@string/wn_winter">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_winter_info" />
+        </receiver>
+            <receiver android:name=".LyricsWidget" android:exported="true" android:label="@string/wn_lyrics">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lyrics_info" />
+        </receiver>
+        </application>
 </manifest>

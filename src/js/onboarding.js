@@ -4,7 +4,7 @@ import { activityDay as dayKey, periodKeys, periodTotals, mergeActivity, addInte
 import { seenOnline,realSeen } from './clock.js';
 import { db, auth } from './firebase.js';
 import {
-  doc, getDoc, setDoc, runTransaction, addDoc, collection, getDocs, query, orderBy, limit
+  doc, getDoc, setDoc, runTransaction, collection, getDocs, query, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, openSheet, closeSheet, toast, isSheetOpen } from './ui.js';
 
@@ -84,23 +84,6 @@ document.addEventListener('visibilitychange',onVisibility);
 window.addEventListener('mkw-fg',onVisibility);
 window.addEventListener('pagehide',()=>{tickVisit();flushVisit(session,true);});
 const durationLabel=n=>n>=3600?Math.floor(n/3600)+' ч '+Math.floor(n%3600/60)+' мин':n>=60?Math.floor(n/60)+' мин':Math.floor(n)+' с';
-async function sendSurveyToDeveloper(user, answer) {
-  const uid = currentUid();
-  if (!uid || uid !== user.uid) throw new Error('Сессия пользователя изменилась');
-  const members = [uid, OWNER_UID].sort();
-  const cid = members.join('_');
-  const at = Date.now();
-  const detail = answer.choice === 'other' ? `\nДополнение: ${answer.detail}` : '';
-  const message = `Опрос MKW Music\nОткуда пользователь узнал о приложении: ${LABELS[answer.choice]}.${detail}`;
-  await setDoc(doc(db, 'chats', cid), {
-    members,
-    last: { from: uid, text: message, at, nick: String(user.nick || '').slice(0, 32) },
-    at,
-    read: { [uid]: at },
-  }, { merge: true });
-  await addDoc(collection(db, 'chats', cid, 'msgs'), { from: uid, text: message, at });
-}
-
 function surveySheet(user) {
   let selected = '';
   const detail = h('textarea', {
@@ -128,13 +111,7 @@ function surveySheet(user) {
           updatedAt: at,
         }, { merge: true });
         closeSheet();
-        try {
-          await sendSurveyToDeveloper(user, answer);
-          toast('Спасибо! Ответ отправлен разработчику');
-        } catch (e) {
-          console.warn('survey DM', e);
-          toast('Ответ сохранён. Разработчик увидит его в панели статистики');
-        }
+        toast('Спасибо! Ответ сохранён для разработчика');
       } catch (e) {
         console.warn('survey save', e);
         toast('Не удалось сохранить ответ. Проверьте подключение');
@@ -219,6 +196,25 @@ function welcomeSheet(user) {
     h('div', { class: 'mo-privacy', text: 'Для статистики MKW сохраняет дни входов, примерное время в приложении, длительность прослушивания и число запусков треков. Сводка по аккаунтам видна только разработчику MiloKwel.' }),
     h('div', { class: 'mo-actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => completeWelcome(user) }, 'Продолжить'))));
+}
+
+// Сводка только владельцу, без создания личных диалогов; отметка хранится на этом устройстве.
+let surveySummaryBusy = false;
+export async function showSurveySummary(user) {
+  if (user?.uid !== OWNER_UID || currentUid() !== OWNER_UID || surveySummaryBusy) return;
+  surveySummaryBusy = true;
+  try {
+    const key = 'mkw.survey.seen.v1.' + OWNER_UID;
+    let since = Date.now() - DAY;
+    try { const saved = Number(localStorage.getItem(key)); if (saved > 0) since = saved; } catch {}
+    const snap = await getDocs(query(collection(db, 'onboarding'), orderBy('survey.at','desc'), limit(600)));
+    if (currentUid() !== OWNER_UID || snap.metadata.fromCache) return;
+    const now=Date.now();
+    const fresh = snap.docs.map(d => Number(d.data().survey?.at) || 0).filter(at => at > since && at <= now);
+    if (fresh.length) toast('+' + fresh.length + ' новых ответов на опросы · Центр разработчика');
+    try { localStorage.setItem(key, String(Math.max(since, ...fresh))); } catch {}
+  } catch (e) { console.warn('survey summary', e); }
+  finally { surveySummaryBusy = false; }
 }
 
 export function maybeShowOnboarding(user) {

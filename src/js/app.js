@@ -18,7 +18,7 @@ import { initLiquidNav } from './glassnav.js';
 import { initRowLens } from './rowlens.js';
 import { readIncoming, showIncoming } from './share.js';
 import { registerListener } from './stats.js';
-import { maybeShowOnboarding, recordVisit, stopVisit } from './onboarding.js';
+import { maybeShowOnboarding, recordVisit, stopVisit, showSurveySummary } from './onboarding.js';
 import { offerInstall } from './install.js';
 import { showFounderNote } from './incident.js';
 import { showIconUpdate } from './moved.js';
@@ -190,6 +190,7 @@ function onUser(user) {
     setTimeout(() => showFounderNote(user.nick), 3200);
     // Новогоднее приветствие и опрос показываются после стартовых окон, только один раз.
     setTimeout(() => maybeShowOnboarding(user), 16000);
+    setTimeout(() => showSurveySummary(user), 5500);
   } else {
     pendingNick = null;
     flushListened();

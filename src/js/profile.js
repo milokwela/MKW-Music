@@ -1,6 +1,7 @@
+import {shouldCloseDrawer} from './social-core.js';
 import { openMatch } from './match.js';
 import { openConnect } from './connect.js';
-import { mountDrawerLyrics } from './lyrics.js';
+import { mountDrawerLyrics, drawerLyricsSnapshot } from './lyrics.js';
 // Экран «Профиль»: карточка с баннером, витрина (любимые исполнители и треки), вкладки Обзор / Слушатели / Настройки / О MKW.
 import { seenOnline, realSeen } from './clock.js';
 import { nickEmo, richText, plainRich, emojiPicker, catSrc } from './stickers.js';
@@ -946,13 +947,14 @@ function openWidgets() {
   const art = cur && cur.artwork ? artUrl(cur.artwork, 200) : '';
   const t = cur ? cur.title : 'Название трека', a = cur ? cur.artist : 'Исполнитель';
   const cov = (s) => h('span', { class: 'wp-cov', style: `width:${s}px;height:${s}px;${art ? `background-image:url("${art}")` : ''}` });
-  const btns = (big) => h('span', { class: 'wp-btns' }, big ? h('i', { class: 'r' }) : null, h('i'), h('b'), h('i'), big ? h('i', { class: 'r' }) : null);
+  const ctl=(glyph,cls='')=>h('span',{class:'wp-ctl '+cls,'aria-hidden':'true'},glyph);
+  const btns = (big) => h('span', { class: 'wp-btns' }, big ? ctl('↶','r') : null, ctl('⏮'), ctl(player.st.playing?'Ⅱ':'▶','main'), ctl('⏭'), big ? ctl('↷','r') : null);
   const txt = () => h('span', { class: 'wp-txt' }, h('small', { text: 'MKW MUSIC' }), h('b', { text: t }), h('em', { text: a }));
   const bar = () => h('span', { class: 'wp-bar' }, h('i'));
   const card = (kind, name, desc, size, prev) => h('div', { class: 'wp-card' },
     h('div', { class: `wp-prev k${kind}`, style: art ? `--wp-art:url("${art}")` : '' }, prev),
     h('div', { class: 'wp-info' }, h('b', { text: name }), h('small', { text: `${size} · ${desc}` })),
-    h('button', { class: 'btn', type: 'button', onclick: () => { window.MKWNative.pinWidget(kind); toast('Android спросит, куда поставить виджет'); } }, icon('plus'), ' Добавить'));
+    h('button', { class: 'btn', type: 'button', onclick: () => { if(kind>3&&!window.MKWNative.widgetV2){toast('Для этого виджета обновите MKW Android');return;} window.MKWNative.pinWidget(kind); } }, icon('plus'), ' Добавить'));
   openSheet('Виджеты на рабочий стол', h('div', { class: 'wp-list' },
     card(2, 'MKW Волна', 'запуск волны, перемотка и кнопки', '4×3',
       h('span', { class: 'wp-in col' }, h('span', { class: 'wp-head' }, h('img', { src: 'assets/mkw-star.png', alt: '' }), h('b', { text: 'MKW Волна' }), h('em', { text: 'Включить' })),
@@ -962,7 +964,14 @@ function openWidgets() {
     card(0, 'Мини-плеер', 'что играет и кнопки в одну строку', '4×1',
       h('span', { class: 'wp-in' }, cov(34), txt(), btns(false))),
     card(3, 'Обложка', 'квадрат с обложкой и кнопкой «играть»', '2×2',
-      h('span', { class: 'wp-in sq' }, h('small', { text: 'MKW' }), h('span', { class: 'wp-sqt' }, h('b', { text: t }), h('em', { text: a })), h('b', { class: 'wp-play' })))));
+      h('span', { class: 'wp-in sq' }, h('small', { text: 'MKW' }), h('span', { class: 'wp-sqt' }, h('b', { text: t }), h('em', { text: a })), h('b', { class: 'wp-play', text:'▶' }))),
+    card(4, 'Снежный плеер', 'ледяная палитра и кнопки', '4×1',
+      h('span',{class:'wp-in'},cov(40),txt(),btns(false))),
+    card(5, 'Зимняя обложка', 'праздничные звёзды и запуск трека', '2×2',
+      h('span',{class:'wp-in sq'},h('small',{text:'✦ MKW · 2027'}),h('span',{class:'wp-sqt'},h('b',{text:t}),h('em',{text:a})),h('b',{class:'wp-play',text:'▶'}))),
+    card(6, 'Живой текст · бета', 'синхронная строка песни, обложка и прогресс', '4×2',
+      h('span',{class:'wp-in col wp-lyrics'},h('span',{class:'wp-row'},cov(32),txt(),h('small',{class:'wp-beta',text:'β'})),h('strong',{text:drawerLyricsSnapshot()?.text||'Здесь появится строка песни'}),h('small',{text:drawerLyricsSnapshot()?.next||'Когда доступен синхронный текст'}),bar()))
+    ));
 }
 
 // Меню профиля — шторка справа (1.6): открывается кнопкой с тремя точками, закрывается свайпом вправо,
@@ -973,10 +982,16 @@ function openProfileMenu() {
   const req = requestIds().length, fr = friendIds().length;
   let stopDrawerLyrics=()=>{};
   const lyricsCard=h('div',{class:'drawer-lyrics-card',hidden:true,'aria-label':'Текущий синхронный текст'});
+  let swipeFrame=0, openFrame=0, settling=false, animationReady=false;
   const close = () => {
-    if (!pmClose) return; pmClose = null;
-    stopDrawerLyrics();
-    wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 320);
+    if (pmClose!==close || settling) return;
+    settling=true; pmClose = null;
+    cancelAnimationFrame(swipeFrame);cancelAnimationFrame(openFrame);
+    // Не удалять текст и не сбрасывать transform до завершения анимации.
+    panel.style.transition=''; bg.style.transition='';
+    wrap.classList.remove('open');
+    panel.style.transform='translate3d(104%,0,0)';bg.style.opacity='0';
+    setTimeout(()=>{stopDrawerLyrics();wrap.remove();},360);
     const st = window.__mkwStep; if (st) st.close('pm-drawer');
   };
   const item = (id, ic, title, desc, badge) => h('button', { type: 'button', class: `pm-item${refs.tab === id ? ' on' : ''}`, onclick: () => { close(); setTimeout(() => setTab(id), 60); } },
@@ -992,21 +1007,37 @@ function openProfileMenu() {
       item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
     lyricsCard,
     h('small', { class: 'pmd-foot', text: window.mkwDesktop?.isDesktop ? `MKW Music · Windows ${desktopVersion()}` : `MKW Music · v${VERSION}` }));
-  const wrap = h('div', { class: 'pmd' }, h('div', { class: 'pmd-bg', onclick: close }), panel);
+  const bg=h('div',{class:'pmd-bg',onclick:close});
+  const wrap = h('div', { class: 'pmd' }, bg, panel);
   document.body.appendChild(wrap);
-  stopDrawerLyrics=mountDrawerLyrics(lyricsCard);
+  stopDrawerLyrics=mountDrawerLyrics(lyricsCard,()=>animationReady&&!settling&&!wrap.classList.contains('dragging'));
   // свайп вправо по шторке — закрыть (шторка едет за пальцем)
-  let x0 = 0, y0 = 0, dx = 0, drag = false, dec = false;
-  panel.addEventListener('touchstart', (e) => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = 0; drag = true; dec = false; }, { passive: true });
-  panel.addEventListener('touchmove', (e) => {
-    if (!drag) return; const t = e.touches[0]; const mx = t.clientX - x0, my = t.clientY - y0;
-    if (!dec) { if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; dec = true; if (Math.abs(my) > Math.abs(mx) || mx < 0) { drag = false; return; } panel.style.transition = 'none'; }
-    dx = Math.max(0, mx); panel.style.transform = `translate3d(${dx}px,0,0)`;
-  }, { passive: true });
-  const up = () => { if (!drag) return; drag = false; panel.style.transition = ''; panel.style.transform = ''; if (dec && dx > 70) close(); };
-  panel.addEventListener('touchend', up, { passive: true }); panel.addEventListener('touchcancel', up, { passive: true });
+  let x0=0,y0=0,dx=0,t0=0,drag='',width=1;
+  panel.addEventListener('touchstart',e=>{
+    if(settling||e.touches.length!==1)return;
+    const t=e.touches[0];x0=t.clientX;y0=t.clientY;dx=0;t0=performance.now();drag='wait';width=panel.offsetWidth||1;
+  },{passive:true});
+  const paint=()=>{swipeFrame=0;panel.style.transform=`translate3d(${dx}px,0,0)`;bg.style.opacity=String(Math.max(0,1-dx/width));};
+  panel.addEventListener('touchmove',e=>{
+    if(!drag||settling||e.touches.length!==1)return;
+    const t=e.touches[0],x=t.clientX-x0,y=t.clientY-y0;
+    if(drag==='wait'){
+      if(Math.abs(x)<10&&Math.abs(y)<10)return;
+      if(x<0||Math.abs(x)<Math.abs(y)*1.25){drag='';return;}
+      drag='active';panel.style.transition='none';bg.style.transition='none';wrap.classList.add('dragging');
+    }
+    dx=Math.max(0,Math.min(width,x));if(!swipeFrame)swipeFrame=requestAnimationFrame(paint);
+  },{passive:true});
+  const up=(cancel)=>{
+    if(drag!=='active'){drag='';return;}
+    drag='';cancelAnimationFrame(swipeFrame);paint();wrap.classList.remove('dragging');
+    if(shouldCloseDrawer(dx,width,performance.now()-t0,cancel)){close();return;}
+    panel.style.transition='';bg.style.transition='';
+    requestAnimationFrame(()=>{if(!settling){panel.style.transform='translate3d(0,0,0)';bg.style.opacity='1';}});
+  };
+  panel.addEventListener('touchend',()=>up(false),{passive:true});panel.addEventListener('touchcancel',()=>up(true),{passive:true});
   pmClose = close;
-  requestAnimationFrame(() => wrap.classList.add('open'));
+  openFrame=requestAnimationFrame(()=>{openFrame=requestAnimationFrame(()=>{if(!settling){wrap.classList.add('open');setTimeout(()=>{animationReady=true;},340);}});});
   const st = window.__mkwStep; if (st) st.open('pm-drawer', close);
 }
 // быстрые переходы под шапкой профиля
@@ -1039,16 +1070,17 @@ function inHScroll(el, stop) {
 }
 // Раздел профиля (Настройки, О MKW, Друзья, Топ) на телефоне: смахните влево или вправо — экран едет за пальцем и возвращает в профиль.
 function swipeTabs(area) {
-  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = '';
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = '', frame=0, settling=false;
   const W = () => area.offsetWidth || window.innerWidth;
   const sub = () => (refs.tab || 'main') !== 'main' && window.innerWidth < 1000;
   const set = (x, anim) => {
     area.style.transition = anim ? 'transform .32s cubic-bezier(.2,.8,.2,1), opacity .32s ease' : 'none';
-    area.style.transform = x ? `translateX(${x}px) scale(${1 - Math.min(0.06, Math.abs(x) / W() * 0.08)})` : '';
+    area.style.transform = `translate3d(${x}px,0,0)`;
     area.style.opacity = x ? String(Math.max(0.35, 1 - Math.abs(x) / W() * 0.9)) : '';
   };
   area.style.touchAction = 'pan-y';
   area.addEventListener('touchstart', (e) => {
+    if(settling)return;
     mode = '';
     if (!sub() || e.touches.length !== 1 || inHScroll(e.target, area)) return;
     const t = e.touches[0];
@@ -1063,30 +1095,32 @@ function swipeTabs(area) {
       mode = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'drag' : '';
       if (!mode) return;
     }
-    set(dx, false);
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;set(dx,false);});
   }, { passive: true }); // браузер сам не листает вбок (touch-action: pan-y), поэтому вертикальная прокрутка не ждёт скрипт
-  const end = () => {
+  const end = (cancel=false) => {
+    cancelAnimationFrame(frame);frame=0;
     if (mode !== 'drag') { mode = ''; return; }
     mode = '';
     const v = Math.abs(dx) / Math.max(1, Date.now() - t0);
-    if (Math.abs(dx) > W() * 0.28 || (v > 0.55 && Math.abs(dx) > 50)) {
+    set(dx,false);settling=true;
+    if (!cancel && (Math.abs(dx) > W() * 0.28 || (v > 0.55 && Math.abs(dx) > 50))) {
       // уезжает до конца в сторону пальца, профиль появляется с другой стороны
       const dir = dx > 0 ? 1 : -1;
-      set(dir * W(), true);
+      requestAnimationFrame(()=>set(dir * W(), true));
       setTimeout(() => {
         set(0, false);
         setTab('main');
         area.style.transform = `translateX(${-dir * W() * 0.25}px)`; area.style.opacity = '0';
         requestAnimationFrame(() => requestAnimationFrame(() => set(0, true)));
-        setTimeout(() => { area.style.transition = ''; }, 360);
+        setTimeout(() => { area.style.transition = ''; area.style.transform='';settling=false; }, 360);
       }, 260);
     } else {
-      set(0, true);
-      setTimeout(() => { area.style.transition = ''; }, 340);
+      requestAnimationFrame(()=>set(0,true));
+      setTimeout(() => { area.style.transition = '';area.style.transform='';settling=false; }, 340);
     }
   };
-  area.addEventListener('touchend', end, { passive: true });
-  area.addEventListener('touchcancel', end, { passive: true });
+  area.addEventListener('touchend',()=>end(false),{passive:true});
+  area.addEventListener('touchcancel',()=>end(true),{passive:true});
 }
 window.addEventListener('resize', () => placeLens(false));
 

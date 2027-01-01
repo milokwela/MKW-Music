@@ -9,4 +9,10 @@
     <string name="wd_wave">Большой виджет волны: запуск в одно касание, перемотка и кнопки</string>
     <string name="wn_cover">MKW · обложка</string>
     <string name="wd_cover">Квадрат с обложкой трека и кнопкой «играть»</string>
+    <string name="wn_snow">MKW · Снежный плеер</string>
+    <string name="wd_snow">Зимний мини-плеер: обложка, кнопки и снежная палитра</string>
+    <string name="wn_winter">MKW · Зимняя обложка</string>
+    <string name="wd_winter">Праздничная обложка с запуском музыки</string>
+    <string name="wn_lyrics">MKW · Живой текст · бета</string>
+    <string name="wd_lyrics">Синхронная строка песни, обложка и прогресс</string>
 </resources>

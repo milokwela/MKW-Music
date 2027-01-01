@@ -121,7 +121,11 @@
   window.__mkwOff = function (o) { window.__mkwOffState = o; try { window.dispatchEvent(new CustomEvent('mkw-off', { detail: o })); } catch (e) { /* ignore */ } };
   window.__mkwOffDone = function (id, ok, why) { try { window.dispatchEvent(new CustomEvent('mkw-off-done', { detail: { id: id, ok: ok, why: why } })); } catch (e) { /* ignore */ } };
   window.__mkwAudio = function (o) { try { window.dispatchEvent(new CustomEvent('mkw-audio', { detail: o })); } catch (e) { /* ignore */ } };
+  window.__mkwLyricsWidgetInstalled = !!INIT.lyricWidget;
   window.MKWNative = {
+    widgetV2: true,
+    widgetStatus: function(){send({t:'widgetstatus'});},
+    widgetLyrics: function(o){send({t:'widgetlyrics',title:clip(o.title,160),artist:clip(o.artist,160),line:clip(o.line,240),next:clip(o.next,180),progress:Number(o.progress)});},
     audio: function () { send({ t: 'audio' }); },
     setVolume: function (v, ui) { send({ t: 'vol', v: Math.max(0, Math.min(1, Number(v) || 0)), ui: !!ui }); },
     stepVolume: function (dir) { send({ t: 'vol', step: dir > 0 ? 1 : -1, ui: true }); },

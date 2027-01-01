@@ -1,3 +1,4 @@
+import {lyricWidgetProgress} from './social-core.js';
 // Verified lyrics: real word timings or line timestamps; plain text stays static.
 import { safeUrl } from './utils.js';
 import { $, h, toast, openSheet, closeSheet } from './ui.js';
@@ -413,6 +414,7 @@ export function initLyrics() {
   for (const ev of ['wheel', 'touchmove', 'pointerdown']) sc.addEventListener(ev, () => { userScrollUntil = Date.now() + 3500; }, { passive: true });
   window.addEventListener('mkw-vis', () => { if (open && !raf) raf = requestAnimationFrame(frame); });
   $('#fp-lyrics-btn').addEventListener('click', () => { if (!player.queue.current) { toast('Сначала включите песню'); return; } setOpen(!open); });
+  initHomeLyricsWidget();
   player.onPlayer(ev=>{
     const t=player.queue.current;
     if(ev==='track'){
@@ -453,7 +455,7 @@ export function drawerLyricsSnapshot() {
     approximate:Boolean(data.adapted||row.wordTiming==='estimated'),track};
 }
 
-export function mountDrawerLyrics(host){
+export function mountDrawerLyrics(host,canPaint=()=>true){
   let key='',identity='',nodes=[],timer=0,stopped=false,stage=null,caption=null,rail=null;
   function reset(){
     key='';identity='';nodes=[];stage=null;caption=null;rail=null;
@@ -498,10 +500,33 @@ export function mountDrawerLyrics(host){
     rail.hidden=snap.progress===null;
     if(snap.progress!==null){const value=String(Math.round(snap.progress*100));if(rail.dataset.progress!==value){rail.dataset.progress=value;rail.style.setProperty('--line-progress',value+'%');}}
   }
-  function tick(){if(!document.hidden)paint();}
+  function tick(){if(!document.hidden&&canPaint())paint();}
   host.hidden=true;
   const unsub=player.onPlayer(ev=>{if(ev==='track'||ev==='state'||ev==='rate'||ev==='seek')tick();});
   timer=setInterval(tick,100);
-  tick();
+  paint();
   return ()=>{stopped=true;clearInterval(timer);unsub();reset();};
+}
+
+
+// Only the installed Android widget receives cached, already synchronized lines.
+function initHomeLyricsWidget(){
+  const native=window.MKWNative;
+  if(!native?.widgetV2||!native.widgetLyrics)return;
+  let queried=0,lastSent=0,lastKey='';
+  function tick(force=false){
+    const now=Date.now();
+    if(force||now-queried>=15000){queried=now;native.widgetStatus();}
+    if(!window.__mkwLyricsWidgetInstalled){lastKey='';return;}
+    const snap=drawerLyricsSnapshot(), track=player.queue.current;
+    const progress=lyricWidgetProgress(snap?.progress);
+    const key=snap?snap.key+'|'+progress:'empty';
+    if(key===lastKey&&now-lastSent<3000)return;
+    lastKey=key;lastSent=now;
+    native.widgetLyrics({title:track?.title||'',artist:track?.artist||'',line:snap?.text||'',next:snap?.next||'',progress});
+  }
+  window.addEventListener('mkw-widget-status',()=>tick(false));
+  player.onPlayer(ev=>{if(['track','state','seek','rate'].includes(ev))tick(false);});
+  setInterval(()=>{if(player.st.playing||(lastKey&&lastKey!=='empty'))tick(false);},800);
+  tick(true);
 }

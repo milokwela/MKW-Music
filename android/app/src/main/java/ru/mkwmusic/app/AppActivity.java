@@ -498,6 +498,16 @@ public class AppActivity extends Activity {
             }
 
             @Override
+            public void onPermissionRequestCanceled(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (pendingRequest == request) {
+                        pendingRequest = null;
+                        pendingResources = null;
+                    }
+                });
+            }
+
+            @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
                 if (debuggable) Log.d("MKWWeb", m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
                 return false;
@@ -779,6 +789,7 @@ public class AppActivity extends Activity {
             init.put("v", versionName());
             init.put("perm", notifState());
             init.put("dev", DeviceProfile.read(this));
+            init.put("lyricWidget", WidgetKit.hasLyrics(this));
             // страницу пересоздали, пока играла музыка: она сама продолжит трек с того же места
             if (resumeOnLoad) init.put("resume", System.currentTimeMillis());
             return shimTemplate.replace("__MKW_INIT__", init.toString());
@@ -882,8 +893,15 @@ public class AppActivity extends Activity {
             case "handoff":
                 startHandoff();
                 break;
+            case "widgetstatus":
+                runJs("window.__mkwLyricsWidgetInstalled="+WidgetKit.hasLyrics(this)+";window.dispatchEvent(new Event('mkw-widget-status'));");
+                break;
+            case "widgetlyrics":
+                WidgetKit.lyrics(this, clip(o.optString("title",""),160), clip(o.optString("artist",""),160),
+                        clip(o.optString("line",""),240),clip(o.optString("next",""),180),o.optInt("progress",-1));
+                break;
             case "pinwidget": {
-                int k = Math.max(0, Math.min(3, o.optInt("kind", 0)));
+                int k = Math.max(0, Math.min(6, o.optInt("kind", 0)));
                 if (!WidgetKit.pin(this, k)) {
                     new AlertDialog.Builder(this).setTitle("Добавить виджет")
                             .setMessage("Ваш рабочий стол не даёт добавить виджет из приложения. Сделайте так: долгое нажатие на пустом месте рабочего стола → «Виджеты» → MKW Music → выберите нужный и перетащите.")
@@ -1080,7 +1098,7 @@ public class AppActivity extends Activity {
             request.grant(resources.toArray(new String[0]));
             return;
         }
-        if (pendingRequest != null) pendingRequest.deny();
+        if (pendingRequest != null) { try { pendingRequest.deny(); } catch (IllegalStateException ignored) {} }
         pendingRequest = request;
         pendingResources = resources.toArray(new String[0]);
         requestPermissions(needed.toArray(new String[0]), REQ_PERM);
@@ -1116,7 +1134,8 @@ public class AppActivity extends Activity {
             String perm = androidPermission(r);
             if (perm != null && checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) granted.add(r);
         }
-        if (granted.isEmpty()) request.deny(); else request.grant(granted.toArray(new String[0]));
+        try { if (granted.isEmpty()) request.deny(); else request.grant(granted.toArray(new String[0])); }
+        catch (IllegalStateException ignored) { Log.d(TAG, "WebView permission request already cancelled"); }
     }
 
     // ---------- обновления ----------

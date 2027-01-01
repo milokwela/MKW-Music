@@ -1,3 +1,4 @@
+import {validCircleParts} from './social-core.js';
 // Видеосообщения-«кружки» как в Telegram.
 // Запись: фронтальная камера, удержание, замочек вверх, отмена влево, переворот камеры и белая подсветка экрана.
 // Хранение: само видео не влезает в документ Firestore (лимит 1 МБ), поэтому режем его на части
@@ -42,7 +43,7 @@ function videoMime() {
 
 // ---------- проигрывание ----------
 // Готовые ссылки на видео держим в памяти: перерисовка чата не должна каждый раз скачивать файл заново.
-const urlCache = new Map();
+const urlCache = new Map(), pendingVideo = new Map();
 const cacheKey = (cid, id) => `${cid}/${id}`;
 function cachePut(key, url) {
   if (urlCache.size >= 24) {
@@ -56,20 +57,18 @@ async function loadVideo(cid, id, vid) {
   const key = cacheKey(cid, id);
   const hit = urlCache.get(key);
   if (hit) return hit;
-  const snap = await getDocs(collection(db, 'chats', cid, 'msgs', id, 'v'));
-  if (!snap.size) throw new Error('empty');
-  const parts = snap.docs
-    .map((d) => ({ i: Number(d.id) || 0, s: String((d.data() || {}).d || '') }))
-    .sort((a, b) => a.i - b.i);
-  const b64 = parts.map((p) => p.s).join('');
-  if (!b64) throw new Error('empty');
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  const blob = new Blob([bytes], { type: vid.mt || 'video/webm' });
-  const url = URL.createObjectURL(blob);
-  cachePut(key, url);
-  return url;
+  if(pendingVideo.has(key)) return pendingVideo.get(key);
+  const task=(async()=>{
+    const snap = await getDocs(collection(db, 'chats', cid, 'msgs', id, 'v'));
+    const parts = snap.docs.map(d=>({i:Number(d.id),s:String(d.data()?.d||'')})).sort((a,b)=>a.i-b.i);
+    if(!validCircleParts(parts,vid.n))throw new Error('incomplete video');
+    // Декодируем по частям, не создавая вторую огромную base64-строку.
+    const bytes=parts.map(p=>Uint8Array.from(atob(p.s),c=>c.charCodeAt(0)));
+    const url=URL.createObjectURL(new Blob(bytes,{type:vid.mt||'video/webm'}));
+    cachePut(key,url);return url;
+  })();
+  pendingVideo.set(key,task);
+  try{return await task;}finally{pendingVideo.delete(key);}
 }
 
 export function circleBubble(cid, id, vid) {
@@ -285,7 +284,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   let stream = null;
   let mr = null;
   let chunks = [];
-  let recT0 = 0;
+  let recT0 = 0, recEnd = 0, cameraBusy = false, finalizing = false;
   let timer = 0;
   let front = true;
   let light = false;
@@ -359,7 +358,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     overlay.dataset.mode = m;
     if (m === 'camera') {
       setProgress(0); count.textContent = '0:00'; cap.textContent = `до ${CIRCLE_MAX} сек`;
-      setHint('Нажмите и держите — запись. Отпустите — отправить');
+      setHint('Удерживайте для записи · отпустите для предпросмотра');
       shutter.setAttribute('aria-label', 'Записать кружок');
       spinner.hidden = true;
       sendInfo.hidden = true;
@@ -411,16 +410,22 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   const showSpinner = (on) => { spinner.hidden = !on; };
 
   async function openCam(keep) {
+    if(closed||cameraBusy)return false;
+    cameraBusy=true;flipBtn.disabled=true;shutter.disabled=true;
     stopTracks();
     showSpinner(true);
+    try {
     let asked = { video: { facingMode: { ideal: front ? 'user' : 'environment' }, width: { ideal: 640 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } }, audio: RAW };
     try {
       stream = await navigator.mediaDevices.getUserMedia(asked);
     } catch {
+      if(closed)return false;
       try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: front ? 'user' : 'environment' }, audio: RAW }); }
       catch {
+        if(closed)return false;
         try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
         catch {
+          if(closed)return false;
           try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: front ? 'user' : 'environment' }, audio: false });
             toast('Микрофон недоступен — кружок будет без звука');
@@ -448,9 +453,11 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     showSpinner(false);
     applyTorch();
     return true;
+    }finally{cameraBusy=false;flipBtn.disabled=false;shutter.disabled=false;showSpinner(false);}
   }
 
   async function flipCam() {
+    if(cameraBusy||closed||finalizing)return;
     if (mode === 'rec' || mode === 'sending') { toast('Сначала остановите запись'); return; }
     if (mode === 'preview') { toast('Нажмите «Переснять», чтобы сменить камеру'); return; }
     front = !front;
@@ -473,7 +480,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   }
 
   async function startRec() {
-    if (mode !== 'camera' || !stream || mr) return;
+    if (mode !== 'camera' || cameraBusy || finalizing || !stream || mr) return false;
     const v = stream.getVideoTracks()[0];
     if (!v) { toast('Камера ещё включается'); return; }
     const wanted = videoMime();
@@ -489,10 +496,11 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     }
     if (!mr) { toast('Этот браузер не умеет записывать видео'); return; }
     mime = mr.mimeType || wanted || 'video/webm';
-    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const recorder=mr;
+    mr.ondataavailable = (e) => { if (!closed && mr===recorder && e.data && e.data.size) { if(e.data.type)mime=e.data.type;chunks.push(e.data); } };
     mr.onerror = () => { if (mode === 'rec') { toast('Запись прервалась'); stopRec(true); } };
-    mr.onstop = () => finalize();
-    recT0 = performance.now();
+    mr.onstop = () => {if(mr===recorder)finalize();};
+    recT0 = performance.now(); recEnd=0;
     stopping = false;
     locked = false;
     try { mr.start(500); } catch { toast('Не получилось начать запись'); mr = null; return; }
@@ -500,11 +508,13 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     tick();
     timer = setInterval(tick, 100);
     if (navigator.vibrate) navigator.vibrate(15);
+    return true;
   }
 
   function stopRec(cancel) {
     if (stopping) return;
-    stopping = true;
+    stopping = true;recEnd=performance.now();
+    if(mr)mr.__cancel=Boolean(cancel);
     clearInterval(timer); timer = 0;
     if (mr && mr.state !== 'inactive') {
       mr.__cancel = Boolean(cancel);
@@ -547,6 +557,9 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
   }
 
   async function finalize() {
+    if(closed||finalizing)return;
+    finalizing=true;
+    try {
     clearInterval(timer); timer = 0;
     const wasCancel = Boolean(mr && mr.__cancel) || stopping && overlay.dataset.cancel === '1';
     mr = null;
@@ -559,7 +572,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
       if (!closed) { setMode('camera'); await openCam(); }
       return;
     }
-    const sec = Math.max(0, (performance.now() - recT0) / 1000);
+    const sec = Math.min(CIRCLE_MAX,Math.max(0, ((recEnd||performance.now()) - recT0) / 1000));
     if (!chunks.length || sec < 0.8) {
       chunks = [];
       stopTracks();
@@ -590,6 +603,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     catch { pv.muted = true; setSound(); try { await pv.play(); } catch { /* ignore */ } }
     setLight(false);
     if (navigator.vibrate) navigator.vibrate(10);
+    }finally{finalizing=false;}
   }
 
   async function retake() {
@@ -666,7 +680,7 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     if (mode === 'rec') { stopRec(false); return; }
-    if (mode !== 'camera') return;
+    if (mode !== 'camera' || cameraBusy || finalizing || !stream) return;
     try { shutter.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     press = { x: e.clientX, y: e.clientY, id: e.pointerId, started: 0, up: false, timer: 0 };
     shutter.classList.add('arming');
@@ -674,7 +688,8 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
       if (!press) return;
       press.started = performance.now();
       shutter.classList.remove('arming');
-      await startRec();
+      const started=await startRec();
+      if(!started){press=null;return;}
       if (!press) return;
       if (press.up && mode === 'rec') {
         // палец уже отпустили, пока камера включалась, — закрепляем запись
@@ -718,8 +733,8 @@ export function openCircleRecorder({ onSend, onClose } = {}) {
     }
     press = null;
     clearTimeout(p.timer);
-    if (cancel) { stopRec(true); return; }
     if (locked) return;
+    if (cancel) { stopRec(true); return; }
     const held = performance.now() - (p.started || recT0);
     if (held < 650) {
       locked = true;

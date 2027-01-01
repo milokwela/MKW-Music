@@ -1,3 +1,4 @@
+import {isReferralSurveyText,circleDuration} from './social-core.js';
 // Чаты MKW: переписка с другом и групповые чаты (3–10 человек).
 //   chats/{a_b}            — с другом: { members: [a, b], last, at, read }      (a < b, только взаимные друзья)
 //   chats/{g…}             — группа:   { group: true, name, owner, members, last, at, read }
@@ -60,7 +61,24 @@ const subs = new Set();
 const notifySubs = () => subs.forEach((f) => { try { f(); } catch (e) { console.warn('chats', e); } });
 export const onChats = (f) => { subs.add(f); return () => subs.delete(f); };
 export const chatList = () => chats;
-export const isUnread = (c) => c && c.last && c.last.from !== me() && (Number(c.at) || 0) > (Number(c.read && c.read[me()]) || 0) && !(Number((c.read || {})[`b_${me()}`]) > 0);
+// Автоматическая анкета старых версий не считается личным непрочитанным сообщением.
+export const isSurveyPreview = (c) => Boolean(me() === OWNER && c && !c.group && c.last?.from !== OWNER && isReferralSurveyText(c.last?.text));
+const surveyChecked = new Map();
+export async function isSurveyOnly(c) {
+  if (!isSurveyPreview(c)) return false;
+  const key = c.id + ':' + c.at;
+  if (surveyChecked.has(key)) return surveyChecked.get(key);
+  // Скрывать только диалоги с единственным автоматическим ответом.
+  try {
+    const snap = await getDocs(query(collection(db,'chats',c.id,'msgs'),orderBy('at','desc'),limit(2)));
+    if (snap.metadata.fromCache) return false;
+    const only = snap.size === 1 && snap.docs[0].data().from === c.last.from && snap.docs[0].data().text === c.last.text;
+    if (surveyChecked.size >= 300) surveyChecked.clear();
+    surveyChecked.set(key, only);
+    return only;
+  } catch { return false; }
+}
+export const isUnread = (c) => c && c.last && !isSurveyPreview(c) && c.last.from !== me() && (Number(c.at) || 0) > (Number(c.read && c.read[me()]) || 0) && !(Number((c.read || {})[`b_${me()}`]) > 0);
 export const unreadCount = () => chats.filter(isUnread).length;
 export const chatWith = (uid) => chats.find((c) => !c.group && other(c) === uid) || null;
 export const chatById = (cid) => chats.find((c) => c.id === cid) || null;
@@ -223,23 +241,22 @@ async function sendCircle(cv, circ, re, progress) {
   if (n > CIRCLE_MAX_PARTS) { toast('Кружок слишком большой — запишите покороче'); throw new Error('too big'); }
   const vid = {
     v: CIRCLE_VER,
-    dur: Math.round((Number(circ.dur) || 0) * 10) / 10,
+    dur: circleDuration(circ.dur),
     n,
     mt: String(circ.mime || 'video/webm').split(';')[0].slice(0, 40) || 'video/webm',
     front: Boolean(circ.front),
     ready: false,
     w: Math.round(Number(circ.w) || 0),
     h: Math.round(Number(circ.h) || 0),
-    p: String(circ.poster || '').slice(0, 150000),
+    p: String(circ.poster || '').length <= 150000 ? String(circ.poster || '') : '',
   };
   const msg = { from, text: CIRCLE_TXT, at, vid };
   if (re && re.id) msg.re = { id: String(re.id), from: String(re.from || ''), text: String(re.text || '').slice(0, 120) };
   let ref;
   try { ref = await addDoc(collection(db, 'chats', cid, 'msgs'), msg); }
-  catch {
-    // правила базы ещё не обновлены — без них части видео записать некуда
-    toast('Кружки заработают после обновления правил базы');
-    throw new Error('rules');
+  catch (e) {
+    if(e?.code==='permission-denied'){toast('Не удалось отправить кружок: нет доступа к переписке');throw new Error('rules');}
+    throw e;
   }
   try {
     for (let i = 0; i < n; i += 1) {
@@ -253,7 +270,8 @@ async function sendCircle(cv, circ, re, progress) {
     throw e;
   }
   try { markDaily('msg'); } catch { /* ignore */ }
-  await announce(cv, from, at, CIRCLE_TXT);
+  // Файл уже готов. Ошибка обновления списка не должна приводить к повторной отправке того же видео.
+  try { await announce(cv, from, at, CIRCLE_TXT); } catch(e) { console.warn('circle preview',e); }
   return true;
 }
 
@@ -1024,9 +1042,10 @@ async function openConv(cv) {
       const gg = g; gg.up = true; g = null;
       micCircBtn.classList.remove('arming');
       if (gg.wait) { clearTimeout(gg.wait); gg.wait = 0;
+        if(cancel)return;
         // короткое касание — переключаем голосовое ↔ кружок
         circMode = !circMode; setMicIcon();
-        if (!cancel) hint();
+        try{if(!sessionStorage.getItem('mkw.circle.hint')){sessionStorage.setItem('mkw.circle.hint','1');hint();}}catch{}
         return;
       }
       if (!rec || !rec.ready) return; // микрофон ещё включается — отменит сам запуск (см. выше)

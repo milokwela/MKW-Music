@@ -20,14 +20,16 @@ import android.widget.RemoteViews;
  * Фон каждого — размытая обложка текущего трека; полоса перемотки — 10 зон, нажатие ставит песню на это место.
  */
 final class WidgetKit {
-    static final int MINI = 0, SEEK = 1, WAVE = 2, COVER = 3;
-    private static final Class<?>[] KINDS = {PlayerWidget.class, SeekWidget.class, WaveWidget.class, CoverWidget.class};
-    private static final int[] LAYOUTS = {R.layout.widget_player, R.layout.widget_seek, R.layout.widget_wave, R.layout.widget_cover};
+    static final int MINI = 0, SEEK = 1, WAVE = 2, COVER = 3, SNOW = 4, WINTER = 5, LYRICS = 6;
+    private static final Class<?>[] KINDS = {PlayerWidget.class, SeekWidget.class, WaveWidget.class, CoverWidget.class, SnowWidget.class, WinterWidget.class, LyricsWidget.class};
+    private static final int[] LAYOUTS = {R.layout.widget_player, R.layout.widget_seek, R.layout.widget_wave, R.layout.widget_cover, R.layout.widget_snow, R.layout.widget_winter, R.layout.widget_lyrics};
     private static final int[] ZONES = {R.id.w_z0, R.id.w_z1, R.id.w_z2, R.id.w_z3, R.id.w_z4, R.id.w_z5, R.id.w_z6, R.id.w_z7, R.id.w_z8, R.id.w_z9};
 
     /** То, что сейчас играет (последнее известное — переживает перезапуск через настройки). */
     static final class State {
-        String title = "", artist = "";
+        String title = "", artist = "", lyric = "", lyricNext = "";
+        int lyricProgress = -1;
+        long lyricAt;
         Bitmap cover, coverRound, blur;
         boolean playing, live, wave;
         long durMs, posMs, posAt;
@@ -55,13 +57,17 @@ final class WidgetKit {
         }
     }
 
-    static boolean anyWithProgress(Context c) { return ids(c, SEEK).length > 0 || ids(c, WAVE).length > 0; }
+    static boolean anyWithProgress(Context c) { return ids(c, SEEK).length > 0 || ids(c, WAVE).length > 0 || hasLyrics(c); }
+    static boolean hasLyrics(Context c) { return ids(c, LYRICS).length > 0; }
+    private static boolean coverOnly(int kind) { return kind == COVER || kind == WINTER; }
+    private static void clearLyrics() { S.lyric = S.lyricNext = ""; S.lyricProgress = -1; S.lyricAt = 0; }
 
     /** Плеер сообщает новое состояние. */
     static void push(Context c, String title, String artist, Bitmap cover, boolean playing, boolean live, boolean wave,
                      long durMs, long posMs, long posAt, float rate) {
-        S.title = title == null ? "" : title;
-        S.artist = artist == null ? "" : artist;
+        String nt=title == null ? "" : title, na=artist == null ? "" : artist;
+        if(!nt.equals(S.title)||!na.equals(S.artist)||!playing||!live) clearLyrics();
+        S.title = nt; S.artist = na;
         S.playing = playing; S.live = live; S.wave = wave;
         S.durMs = durMs; S.posMs = posMs; S.posAt = posAt; S.rate = rate;
         if (cover != lastCoverSrc) {
@@ -105,6 +111,7 @@ final class WidgetKit {
 
     /** Раз в секунду, пока играет: двигаем только полосу и время — без перерисовки всего виджета. */
     static void tick(Context c) {
+        if(S.lyricAt>0 && android.os.SystemClock.elapsedRealtime()-S.lyricAt>9000){clearLyrics();updateLyrics(c);}
         long pos = S.pos(), dur = S.durMs, progress = dur > 0 ? pos * 1000 / dur : 0;
         if (lastTickSecond == pos / 1000 && lastTickDuration == dur && lastTickProgress == progress) return;
         lastTickSecond = pos / 1000; lastTickDuration = dur; lastTickProgress = progress;
@@ -119,6 +126,30 @@ final class WidgetKit {
         }
     }
 
+    // The verified WebView supplies only the current cached line. Do not fetch lyrics from the launcher.
+    static void lyrics(Context c,String title,String artist,String line,String next,int progress) {
+        if(!hasLyrics(c)) { clearLyrics(); return; }
+        if(!S.live||!S.playing||!title.equals(S.title)||!artist.equals(S.artist)) return;
+        progress=Math.max(-1,Math.min(100,progress));
+        boolean different=!line.equals(S.lyric)||!next.equals(S.lyricNext)||progress!=S.lyricProgress;
+        S.lyric=line;S.lyricNext=next;S.lyricProgress=progress;
+        S.lyricAt=android.os.SystemClock.elapsedRealtime();
+        if(different)updateLyrics(c);
+    }
+    private static void updateLyrics(Context c) {
+        int[] installed=ids(c,LYRICS);
+        if(installed.length==0)return;
+        RemoteViews v=new RemoteViews(c.getPackageName(),LAYOUTS[LYRICS]);
+        lyricViews(v);
+        try{AppWidgetManager.getInstance(c).partiallyUpdateAppWidget(installed,v);}catch(Exception ignored){}
+    }
+    private static void lyricViews(RemoteViews v) {
+        boolean has=!S.lyric.isEmpty()&&S.playing&&S.live;
+        v.setTextViewText(R.id.w_lyric,has?S.lyric:(S.playing?"Синхронный текст пока недоступен":"Включите песню"));
+        v.setTextViewText(R.id.w_lyric_next,has?S.lyricNext:"MKW · Живой текст");
+        v.setProgressBar(R.id.w_lyric_progress,100,has?Math.max(0,S.lyricProgress):0,false);
+    }
+
     static RemoteViews build(Context c, int kind) {
         restore(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), LAYOUTS[kind]);
@@ -126,9 +157,9 @@ final class WidgetKit {
         v.setTextViewText(R.id.w_title, has ? S.title : (kind == WAVE ? "Музыка под ваш вкус" : "MKW Music"));
         v.setTextViewText(R.id.w_artist, has ? (S.artist.isEmpty() ? "MKW Music" : S.artist)
                 : (kind == WAVE ? "Нажмите «Включить» — волна подберёт треки" : "Нажмите, чтобы открыть"));
-        if (S.blur != null) v.setImageViewBitmap(R.id.w_bg, kind == COVER ? S.cover : S.blur);
+        if (S.blur != null) v.setImageViewBitmap(R.id.w_bg, coverOnly(kind) ? S.cover : S.blur);
         else v.setImageViewResource(R.id.w_bg, android.R.color.transparent);
-        if (kind != COVER) {
+        if (!coverOnly(kind)) {
             if (S.coverRound != null) v.setImageViewBitmap(R.id.w_cover, S.coverRound);
             else v.setImageViewResource(R.id.w_cover, R.drawable.widget_logo);
         }
@@ -136,9 +167,9 @@ final class WidgetKit {
 
         PendingIntent open = openApp(c, false);
         v.setOnClickPendingIntent(R.id.w_root, open);
-        if (kind != COVER) v.setOnClickPendingIntent(R.id.w_cover, open);
+        if (!coverOnly(kind)) v.setOnClickPendingIntent(R.id.w_cover, open);
         v.setOnClickPendingIntent(R.id.w_play, S.live ? act(c, S.playing ? "pause" : "play", 100 + kind) : open);
-        if (kind != COVER) {
+        if (!coverOnly(kind) && kind != LYRICS) {
             v.setOnClickPendingIntent(R.id.w_prev, S.live ? act(c, "previoustrack", 110 + kind) : open);
             v.setOnClickPendingIntent(R.id.w_next, S.live ? act(c, "nexttrack", 120 + kind) : open);
         }
@@ -150,6 +181,7 @@ final class WidgetKit {
             }
             progress(v);
         }
+        if (kind == LYRICS) lyricViews(v);
         if (kind == WAVE) {
             boolean on = S.live && S.wave;
             v.setTextViewText(R.id.w_wave, on ? (S.playing ? "В эфире" : "Пауза") : "Включить");
@@ -218,7 +250,7 @@ final class WidgetKit {
 
     /** Кнопка «Добавить виджет» из настроек: Android сам покажет окно «Добавить на главный экран». */
     static boolean pin(Context c, int kind) {
-        if (Build.VERSION.SDK_INT < 26) return false;
+        if (Build.VERSION.SDK_INT < 26 || kind < 0 || kind >= KINDS.length) return false;
         try {
             AppWidgetManager m = c.getSystemService(AppWidgetManager.class);
             if (m == null || !m.isRequestPinAppWidgetSupported()) return false;
