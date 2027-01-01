@@ -61,7 +61,7 @@ q=+q;c.push(q>=3?'q3':q===2?'q2':q===1?'q1':'lowpower');if(q<=1)c.push('lite');i
 if(!CSS.supports('backdrop-filter','blur(1px)')&&!CSS.supports('-webkit-backdrop-filter','blur(1px)'))c.push('no-blur');
 d.className+=' '+c.join(' ');})();
 </script>
-<link rel="stylesheet" href="app.css?v=0.59.1">
+<link rel="stylesheet" href="app.css?v=0.59.2">
 </head>
 <body>
 <style>
@@ -183,6 +183,7 @@ setTimeout(function(){var e=document.getElementById('mkw-splash');if(e){e.classL
         <button class="icon-btn" id="search-clear" type="button" aria-label="Очистить" hidden><svg class="icon"><use href="#i-close"/></svg></button>
         <button class="icon-btn" id="mic-btn" type="button" aria-label="Распознать песню"><svg class="icon"><use href="#i-mic"/></svg></button>
       </form>
+      <div id="region-vpn-hint" class="vpn-hint" role="status" hidden></div>
       <div class="search-chips" id="search-history"></div>
       <button class="wave-btn" id="wave-btn" type="button">
         <span class="wave-bg" aria-hidden="true"><i></i><i></i><i></i><s style="left:8%;top:22%"></s><s style="left:20%;top:70%"></s><s style="left:33%;top:30%"></s><s style="left:46%;top:76%"></s><s style="left:58%;top:18%"></s><s style="left:68%;top:62%"></s><s style="left:79%;top:28%"></s><s style="left:90%;top:70%"></s><s style="left:14%;top:46%"></s><s style="left:52%;top:46%"></s><s style="left:84%;top:48%"></s></span>
@@ -308,12 +309,12 @@ document.getElementById('bf-clr').onclick=function(){var go=function(){location.
 try{if(window.MKWNative&&window.MKWNative.ready)window.MKWNative.ready()}catch(e){}},15000)})();
 </script>
 <button id="mkw-wrapped-open" type="button" hidden>Открыть итоги</button>
-<script type="module" src="app.js?v=0.59.1"></script>
+<script type="module" src="app.js?v=0.59.2"></script>
 <script>
 (() => {
   const button = document.getElementById('mkw-wrapped-open');
   if (!button) return;
-  const moduleUrl = './mkw-newyear.js?v=0.59.1';
+  const moduleUrl = './mkw-newyear.js?v=0.59.2';
   const loadModule = (retry = false) => import(retry ? moduleUrl + '&retry=' + Date.now() : moduleUrl);
   // Не загружаем Firebase-модуль до запуска основного приложения: иначе два независимых
   // старта могут конкурировать за default app / Firestore в WebView.
