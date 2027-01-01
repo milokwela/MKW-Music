@@ -38,12 +38,13 @@ async function publish() {
 }
 
 // ждём, пока трек реально заиграет, и встаём на нужную секунду
-function settle(d, tries = 0) {
-  if (!sess || !d.track || !cur() || cur().id !== d.track.id) return;
-  if ((player.st.loading || !player.st.mode) && tries < 40) { setTimeout(() => settle(d, tries + 1), 250); return; }
+function settle(d, session, token, tries = 0) {
+  if (!sess || sess !== session || sess.remoteToken !== token || !d.track || !cur() || cur().id !== d.track.id) return;
+  if ((player.st.loading || !player.st.mode) && tries < 40) { setTimeout(() => settle(d, session, token, tries + 1), 250); return; }
+  if(!player.st.full)return;
   quiet();
   const want = expected(d);
-  if (Math.abs((player.st.time || 0) - want) > 1.5 && (!player.st.duration || want < player.st.duration - 2)) player.seek(want);
+  if (Math.abs(player.getPlaybackTime() - want) > 1.5 && (!player.st.duration || want < player.st.duration - 2)) player.seek(want);
   if (!d.playing && player.st.playing) player.pause();
   if (d.playing && !player.st.playing && player.st.mode) player.toggle();
 }
@@ -53,9 +54,9 @@ function applyRemote(d) {
   if (d.by === me() && (Number(d.v) || 0) <= (sess.v || 0)) return; // это мы сами
   sess.v = Math.max(sess.v || 0, Number(d.v) || 0);
   quiet(4000);
-  const t = cur();
-  if (!t || t.id !== d.track.id) { player.playTracks([d.track], 0); settle(d); return; }
-  settle(d);
+  const t = cur(), session=sess, token=(sess.remoteToken||0)+1; sess.remoteToken=token;
+  if (!t || t.id !== d.track.id) { player.playTracks([d.track], 0, expected(d)); settle(d,session,token); return; }
+  settle(d,session,token);
 }
 
 function watchLocal() {
@@ -66,7 +67,7 @@ function watchLocal() {
     const t = cur(), id = t ? t.id : '';
     const now = Date.now(), dt = (now - sess.lastAt) / 1000;
     const want = sess.lastT + (sess.lastPlaying ? dt : 0);
-    const jumped = id === sess.lastId && Math.abs((player.st.time || 0) - want) > 2.5 && !player.st.loading;
+    const jumped = id === sess.lastId && Math.abs(player.getPlaybackTime() - want) > 2.5 && !player.st.loading;
     const toggled = id === sess.lastId && sess.lastPlaying !== player.st.playing && !player.st.loading;
     const changed = id !== sess.lastId && id && !player.st.loading;
     sess.lastT = player.st.time || 0; sess.lastAt = now; sess.lastPlaying = player.st.playing; sess.lastId = id;

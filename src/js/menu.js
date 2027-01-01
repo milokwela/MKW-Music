@@ -5,6 +5,8 @@ import { h, icon, openSheet, closeSheet, sheetItem, askText, toast } from './ui.
 import { safeUrl, artUrl, plural } from './utils.js';
 import { trackDetails } from './catalog.js';
 import { monthPlays } from './tplays.js';
+import { openTrackPassport } from './passport.js';
+import { openConnect } from './connect.js';
 import * as store from './store.js';
 import { shareTrack } from './share.js';
 import { openArtistFor, openArtist } from './artist.js';
@@ -130,6 +132,8 @@ export function openTrackMenu(track, ctx = {}) {
   let loaded=false;details.addEventListener('toggle',()=>{if(details.open&&!loaded){loaded=true;trackDetails(track).then(t=>{if(details.isConnected)paintInfo(t);});}});
   const names = splitArtists(track.artist);
   const list = h('div', { class: 'tm-list' },
+    sheetItem('music', 'Моя история с треком', () => openTrackPassport(track)),
+    ...(player.queue.current?.id===track.id?[sheetItem('music','MKW Connect · перенести воспроизведение',openConnect)]:[]),
     sheetItem('shuffle', 'Волна по этому треку', () => { closeSheet(); startWave(track); toast('Волна по треку: дальше — похожее'); }),
     ...(globalThis.indexedDB ? [sheetItem('music',hasDeviceFile(store.state.uid,track)?'Звук с устройства · изменить':'Выбрать свой аудиофайл',()=>openFileChoice(track))] : []),
     sheetItem('plus', 'В плейлист…', () => pickPlaylist(track)),

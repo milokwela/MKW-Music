@@ -58,7 +58,7 @@ test('Android switches A → B → C → A without reloading A and warms Wave qu
     publishedRecording:t=>t.id==='owner'?'https://example.invalid/public':t.id==='owner-bad'?'https://example.invalid/short':null,
     audiusStreamUrl:()=>'',offlineSrc:()=>null,findYouTubeId:search,peekYouTubeId:t=>t.ytId,
     loadYouTubeApi:async()=>({Player:VideoMock}),youtubeEnabled:()=>true,recordActivityListening:()=>{},recordActivityPlay:()=>{},
-    logPlay:t=>logged.push(t.id),addListened:()=>{},state:{likes:[],uid:'unit',history:[]},artUrl:()=>'',prefetchTrackLimit:()=>3,canPrefetchSpare:()=>false,sparePrefetchLimit:()=>0,
+    logPlay:t=>logged.push(t.id),addListened:()=>{},addTrackListened:()=>{},state:{likes:[],uid:'unit',history:[]},artUrl:()=>'',prefetchTrackLimit:()=>3,canPrefetchSpare:()=>false,sparePrefetchLimit:()=>0,
     isAndroidApp:()=>true,networkProfile:()=>'wifi+vpn',playbackProfile:()=>({deferPrefetch:0}),proxify:x=>x,
     resolveStream:resolved,peekStream:id=>urls.get(id)||null,dropStream:()=>{},streamsOn:()=>streams,markWrong:()=>[],streamInfo:()=>null
   };

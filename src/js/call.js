@@ -1,3 +1,4 @@
+import { mixIndex, mixPosition, newerMixState } from './mix-sync.js';
 // Звонки друзьям — до 4 человек, с демонстрацией экрана. Звук и видео идут напрямую между устройствами (WebRTC),
 // а «договариваются» они через Firestore:
 //   calls/{id}           — { host, members: [до 4 uid], in: [кто сейчас в звонке], muted: {uid: true}, ping: {uid: время}, declined: [uid], screen: uid, at }
@@ -114,7 +115,11 @@ async function newPeer(uid, sid) {
       if (cur.tries) cur.tries[uid] = 0;
       if (!entry.ready) {
         entry.ready = true;
-        if (cur.mix.length && offerer(me(), uid) === me()) sendMix(uid, { op: 'sync', list: cur.mix, i: cur.mixPlaying });
+        if (cur.mix.length && offerer(me(), uid) === me()) {
+          // Send complete JSON chunks, never a sliced/truncated document.
+          for(let i=0;i<cur.mix.length;i+=10)sendMix(uid,{op:'add',list:cur.mix.slice(i,i+10)});
+          if(cur.mixLeader===me()&&cur.mixPlaying>=0)publishMix(true,uid);
+        }
         // показ экрана включили, пока соединялись, — досылаем
         if (pc.getTransceivers().some((t) => !t.mid && t.sender && t.sender.track)) pc.onnegotiationneeded();
       }
@@ -594,7 +599,7 @@ export async function leave(reason) {
 function finish(text) {
   if (!cur) return;
   const c = cur; cur = null; lastEnd = Date.now();
-  clearTimeout(loop); clearInterval(c.alive); clearTimeout(c.noAnswer); ringback(false);
+  clearTimeout(loop); clearInterval(c.alive); clearInterval(c.mixTimer); clearTimeout(c.noAnswer); ringback(false);
   try { c.unsubDoc && c.unsubDoc(); c.unsubSig && c.unsubSig(); } catch { /* ignore */ }
   c.pcs.forEach((e) => { clearTimeout(e.lost); try { e.pc.close(); } catch { /* ignore */ } if (e.audio) e.audio.remove(); });
   if (c.local) c.local.getTracks().forEach((t) => t.stop());
@@ -787,35 +792,109 @@ function askNotify() {
 // Песни передаются тем же каналом, что и звонок (не нужно ничего менять в базе).
 async function sendMix(to, op) {
   if (!cur) return;
-  try { await addDoc(collection(db, 'calls', cur.id, 'sig'), { from: me(), to, kind: `mix|${Math.random().toString(36).slice(2, 8)}`, sdp: JSON.stringify(op).slice(0, 29000), at: srvNow() }); } catch { /* ignore */ }
+  const payload=JSON.stringify(op);
+  if(payload.length>29000)return;
+  try { await addDoc(collection(db, 'calls', cur.id, 'sig'), { from: me(), to, kind: `mix|${Math.random().toString(36).slice(2, 8)}`, sdp: payload, at: srvNow() }); } catch { /* ignore */ }
 }
 function broadcastMix(op) { if (!cur) return; (cur.data.in || []).filter((x) => x !== me()).forEach((x) => sendMix(x, op)); }
 const slim = (t, by) => ({ ...pickTrack(t), by });
+function addMixTracks(list){
+  if(!cur||!Array.isArray(list))return 0;
+  let added=0;const have=new Set(cur.mix.map(t=>t.id));
+  for(const t of list.slice(0,100)){
+    if(cur.mix.length>=200||!t||typeof t.id!=='string'||!t.id||have.has(t.id)||!t.title||!t.artist)continue;
+    cur.mix.push(slim(t,String(t.by||'').slice(0,100)));have.add(t.id);added++;
+  }
+  return added;
+}
+function stateMix(c){
+  const t=player.queue.current,i=c.mix.findIndex(x=>x.id===t?.id);
+  if(i<0||c.mixPlaying<0)return null;
+  return {op:'state',i,trackId:t.id,track:slim(t,myNick()),position:player.getPlaybackTime(),
+    at:srvNow(),term:c.mixTerm,playing:Boolean(player.st.playing||player.st.loading),rate:player.getRate()};
+}
+function publishMix(force=false,to=null){
+  const c=cur;if(!c||c.mixLeader!==me())return;
+  const d=stateMix(c);if(!d)return;
+  const prev=c.mixSent;
+  const expected=prev?mixPosition(prev,d.at):null;
+  const changed=!prev||prev.trackId!==d.trackId||prev.playing!==d.playing||prev.rate!==d.rate||expected===null||Math.abs(expected-d.position)>2;
+  if(!force&&!changed&&d.at-prev.at<15000)return;
+  if(!force&&player.st.loading&&prev?.trackId===d.trackId&&d.at-prev.at<15000)return;
+  c.mixSent=d;c.mixOrder={at:d.at,term:d.term,from:me()};
+  if(to)sendMix(to,d);else broadcastMix(d);
+}
+function tickMix(c){
+  if(c.mixTimer)return;
+  c.mixTimer=setInterval(()=>{
+    if(cur!==c)return;
+    if(c.mixLeader===me()&&c.mixPlaying>=0)publishMix();
+  },1000);
+}
+function settleMix(c,d,token,attempt=0){
+  if(cur!==c||c.mixToken!==token||player.queue.current?.id!==d.trackId)return;
+  if(player.st.loading||!player.st.full){
+    if(attempt<48)setTimeout(()=>settleMix(c,d,token,attempt+1),250);
+    return;
+  }
+  const pos=mixPosition(d,srvNow(),player.st.duration||0);
+  if(pos===null)return;
+  if(Math.abs(player.getPlaybackTime()-pos)>1.1)player.seek(pos);
+  if(d.playing&&!player.st.playing)player.toggle();
+  if(!d.playing&&player.st.playing)player.pause();
+}
+function applyMix(d,from){
+  const c=cur;
+  if(!c||!newerMixState(c.mixOrder,d,from,srvNow()))return;
+  if(d.track?.id===d.trackId)addMixTracks([d.track]);
+  const i=mixIndex(c.mix,d);if(i<0)return;
+  const wasMix=c.mixPlaying>=0;
+  c.mixLeader=from;c.mixTerm=d.term;c.mixOrder={at:d.at,term:d.term,from};c.mixSent=null;
+  c.mixPlaying=i;c.resume=false;
+  const token=(c.mixToken||0)+1;c.mixToken=token;
+  if(d.rate!==player.getRate())player.setRate(d.rate);
+  if(!wasMix||player.queue.current?.id!==d.trackId||!player.st.mode&&!player.st.loading){
+    const pos=mixPosition(d,srvNow(),c.mix[i].duration);
+    if(pos===null)return;
+    player.playTracks(c.mix,i,pos);
+    if(player.getVolume()>0.55)player.setVolume(0.55);
+  }
+  settleMix(c,d,token);
+  tickMix(c);paintMix();
+}
 function onMix(op, from) {
-  if (!cur || !op) return;
+  if (!cur || !op || !(cur.data.in||[]).includes(from)) return;
   if (op.op === 'add' && Array.isArray(op.list)) {
-    const have = new Set(cur.mix.map((t) => t.id));
-    const fresh = op.list.filter((t) => t && t.id && !have.has(t.id));
-    cur.mix.push(...fresh);
-    if (fresh.length) nickOf(from).then((u) => toast(`${u.nick || 'Друг'} добавил(а) в общий альбом: ${fresh.length}`));
+    const n=addMixTracks(op.list);
+    if(n)nickOf(from).then(u=>toast(`${u.nick||'Друг'} добавил(а) в общий альбом: ${n}`));
   } else if (op.op === 'sync' && Array.isArray(op.list)) {
-    const have = new Set(cur.mix.map((t) => t.id));
-    cur.mix.push(...op.list.filter((t) => t && t.id && !have.has(t.id)));
-    if (op.i >= 0) playMix(op.i, false);
+    addMixTracks(op.list);
+    if(op.i>=0&&!cur.mixOrder)playMix(op.i,false,from);
+  } else if (op.op === 'state') {
+    applyMix(op,from);
   } else if (op.op === 'play') {
-    playMix(Number(op.i) || 0, false);
-    nickOf(from).then((u) => toast(`${u.nick || 'Друг'} включил(а) музыку для всех`));
-  } else if (op.op === 'stop') { player.pause(); cur.mixPlaying = -1; }
+    if(op.version===2)return; // Modern clients apply the timestamped state, even if it arrives first.
+    // Older clients understand the index; modern clients get a stable ID as well.
+    if(op.track?.id===op.trackId)addMixTracks([op.track]);
+    const i=mixIndex(cur.mix,op);
+    if(i>=0&&!(cur.mixOrder?.from===from&&player.queue.current?.id===cur.mix[i].id))playMix(i,false,from);
+  } else if (op.op === 'stop') { player.pause(); cur.mixPlaying=-1;cur.mixLeader='';cur.mixToken=(cur.mixToken||0)+1; }
   paintMix();
 }
-function playMix(i, tell) {
-  if (!cur || !cur.mix.length) return;
-  cur.mixPlaying = i;
-  cur.resume = false; // после звонка не включать то, что играло до него
-  player.playTracks(cur.mix, i);
-  if (player.getVolume() > 0.55) player.setVolume(0.55); // голос друга слышно поверх музыки
-  if (tell) broadcastMix({ op: 'play', i });
-  paintMix();
+function playMix(i, tell, from='') {
+  if (!cur || !cur.mix[i]) return;
+  cur.mixToken=(cur.mixToken||0)+1;
+  cur.mixPlaying=i;cur.mixLeader=tell?me():from;cur.mixSent=null;
+  if(tell)cur.mixTerm=Math.max(srvNow(),(cur.mixOrder?.term||0)+1);
+  cur.resume=false;
+  player.playTracks(cur.mix,i);
+  if(player.getVolume()>0.55)player.setVolume(0.55);
+  if(tell){
+    // Compatibility play message once; subsequent messages carry time/identity.
+    broadcastMix({op:'play',version:2,i,trackId:cur.mix[i].id,track:cur.mix[i]});
+    publishMix(true);
+  }
+  tickMix(cur);paintMix();
 }
 function paintMix() {
   if (!cur || !cur.ui) return;
@@ -825,7 +904,15 @@ function paintMix() {
   cur.ui.mixbar.replaceChildren(mi('playlist'), h('span', { text: on ? `Вместе: ${t.artist} — ${t.title}` : `Общий альбом · ${cur.mix.length} ${cur.mix.length === 1 ? 'песня' : cur.mix.length < 5 ? 'песни' : 'песен'}` }), h('i', { text: '›' }));
   if (mixList) renderMixList();
 }
-player.onPlayer((ev) => { if (ev === 'track' && cur) paintMix(); });
+player.onPlayer(ev=>{
+  if(!cur||ev!=='track')return;
+  if(cur.mixPlaying>=0){
+    const idx=cur.mix.findIndex(t=>t.id===player.queue.current?.id);
+    if(idx<0){cur.mixPlaying=-1;cur.mixLeader='';cur.mixToken=(cur.mixToken||0)+1;}
+    else cur.mixPlaying=idx;
+  }
+  paintMix();
+});
 
 let mixList = null;
 function renderMixList() {
@@ -841,10 +928,14 @@ function openMix() {
   mixList = h('div', { class: 'mix-list' });
   const addBtn = h('button', { class: 'btn tonal', type: 'button', onclick: pickLikes }, mi('heart'), ' Добавить из «Мне нравится»');
   const playBtn = h('button', { class: 'btn', type: 'button', onclick: () => { if (!cur.mix.length) { toast('Сначала добавьте песни'); return; } playMix(0, true); closeSheet(); } }, mi('play-circle'), ' Слушать вместе');
+  const pauseAll=h('button',{class:'btn tonal',type:'button',onclick:()=>{
+    if(!cur||cur.mixPlaying<0||!player.queue.current)return;
+    cur.mixLeader=me();cur.mixTerm=Math.max(srvNow(),(cur.mixOrder?.term||0)+1);cur.mixToken=(cur.mixToken||0)+1;player.toggle();publishMix(true);tickMix(cur);
+  }},mi('play-circle'),' Пауза / продолжить для всех');
   const saveBtn = h('button', { class: 'btn tonal', type: 'button', onclick: saveMix }, mi('playlist'), ' Сохранить в плейлист');
   openSheet('Музыка вместе', h('div', { class: 'pw-form mix' },
     h('p', { class: 'profile-note', text: 'Пока болтаете — соберите общий альбом: каждый добавляет песни из своих «Мне нравится», и они играют у всех сразу.' }),
-    mixList, h('div', { class: 'mix-btns' }, addBtn, playBtn), saveBtn));
+    mixList, h('div', { class: 'mix-btns' }, addBtn, playBtn), pauseAll, saveBtn));
   renderMixList();
 }
 function pickLikes() {
@@ -863,9 +954,9 @@ function pickLikes() {
   });
   go.addEventListener('click', () => {
     if (!cur) return;
-    const add = likes.filter((t) => chosen.has(t.id) && !cur.mix.some((x) => x.id === t.id)).map((t) => slim(t, myNick()));
+    const add = likes.filter((t) => chosen.has(t.id) && !cur.mix.some((x) => x.id === t.id)).slice(0,Math.max(0,200-cur.mix.length)).map((t) => slim(t, myNick()));
     cur.mix.push(...add);
-    broadcastMix({ op: 'add', list: add });
+    for(let i=0;i<add.length;i+=5)broadcastMix({op:'add',list:add.slice(i,i+5)});
     toast(`Добавлено в общий альбом: ${add.length}`);
     openMix(); paintMix();
   });

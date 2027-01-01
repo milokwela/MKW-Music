@@ -24,6 +24,7 @@ import { communityTaste, communityTracks } from './leaders.js';
 import { artistTop, artistRadio, relatedArtists, chartTracks, genreChart, genreId, artistFresh } from './reco.js';
 import { openFull } from './playerui.js';
 import { markDaily } from './daily.js';
+import { waveRequestCurrent } from './wave-core.js';
 
 const SKEY = 'mkw.wave2';
 const AKEY = 'mkw.wave3.arms';
@@ -34,7 +35,8 @@ const SEENKEY = 'mkw.wave3.seen';
 const MOODKEY = 'mkw.wave3.mood';
 const DAY = 86400000;
 let active = false;
-let filling = false;
+let filling = -1, seeding = -1, waveEpoch = 0, retries = 0;
+const validWave = token => waveRequestCurrent(token,waveEpoch,active);
 let score = {};          // исполнитель → вес
 let fresh = {};          // исполнитель → вес только из этой сессии (импульс)
 let played = new Set();  // id и «отпечатки» песен, уже бывших в этой волне
@@ -170,7 +172,7 @@ function seedScores() {
   // лайки: свежие весят больше (полураспад ~60 дней)
   for (const t of store.state.likes) add(t, 2 + 3 * Math.pow(0.5, (now - (Number(t.likedAt) || now)) / (60 * DAY)));
   // история: затухание по позиции и по времени
-  store.state.history.slice(0, 80).forEach((t, i) => add(t, (i < 15 ? 1.4 : 0.8) * Math.pow(0.5, (now - (Number(t.playedAt) || now)) / (14 * DAY))));
+  store.getWaveHistory().slice(0, 80).forEach((t, i) => add(t, (i < 15 ? 1.4 : 0.8) * Math.pow(0.5, (now - (Number(t.playedAt) || now)) / (14 * DAY))));
   // плейлисты: раз добавили, значит нравится
   let pl = 0;
   for (const p of store.state.playlists || []) for (const t of (p.tracks || [])) { if (pl++ > 200) break; add(t, 1.2); }
@@ -187,12 +189,12 @@ function seedScores() {
   genre = {}; hourArt = {};
   const nowPart = part(new Date().getHours());
   for (const t of store.state.likes) if (t.genre) genre[norm(t.genre)] = (genre[norm(t.genre)] || 0) + 1;
-  for (const t of store.state.history.slice(0, 120)) {
+  for (const t of store.getWaveHistory().slice(0, 120)) {
     if (t.genre) genre[norm(t.genre)] = (genre[norm(t.genre)] || 0) + 0.5;
     if (t.playedAt && part(new Date(Number(t.playedAt)).getHours()) === nowPart) for (const a of artistsOf(t)) hourArt[a] = (hourArt[a] || 0) + 1;
   }
   try { const g = JSON.parse(localStorage.getItem(`${SKEY}.g`) || '{}'); for (const [k, w] of Object.entries(g)) genre[k] = (genre[k] || 0) + w; } catch { /* ignore */ }
-  const sample = [...store.state.likes, ...store.state.history.slice(0, 60)];
+  const sample = [...store.state.likes, ...store.getWaveHistory().slice(0, 60)];
   if (sample.length) {
     prefs.cyr = sample.filter((t) => CYR.test(`${t.artist} ${t.title}`)).length / sample.length;
     prefs.variant = sample.filter((t) => VARIANT.test(t.title)).length / sample.length;
@@ -222,9 +224,10 @@ function pickArtist(exclude = new Set()) {
 }
 
 // люди, у которых в любимых есть ваши исполнители, часто любят и других — берём их
-async function loadCommunity() {
-  community = {};
+async function loadCommunity(token) {
+  community = {}; ctracks = [];
   const lists = await communityTaste().catch(() => []);
+  if(!validWave(token))return;
   const mine = new Set(Object.entries(score).filter(([, w]) => w > 1).map(([a]) => a));
   for (const l of lists) {
     const ns = l.map(norm);
@@ -234,6 +237,7 @@ async function loadCommunity() {
   }
   // любимые треки слушателей: сначала тех исполнителей, что близки вашему вкусу
   const all = await communityTracks().catch(() => []);
+  if(!validWave(token))return;
   const near = (t) => artistsOf(t).reduce((m, a) => Math.max(m, (community[a] || 0) + ((score[a] || 0) > 0 ? 1 : 0)), 0);
   ctracks = all.filter((t) => t && t.id && t.title && !artistsOf(t).some((a) => isArtistBlocked(a) || (score[a] || 0) < -1))
     .map((t) => { const { by, ...clean } = t; return { t: clean, w: near(t) }; }).sort((a, b) => b.w - a.w).slice(0, 30).map((x) => x.t);
@@ -434,14 +438,15 @@ function spread(list, before) {
 }
 
 async function refill(n = 10) {
-  if (!active || filling) return;
-  filling = true;
+  const token=waveEpoch;
+  if (!active || filling===token || seeding===token) return;
+  filling = token;
   try {
     const liked = new Set(store.state.likes.map((t) => t.id));
     const recent = new Set(store.state.history.slice(0, 40).flatMap((t) => [t.id, fp(t)]));
     const dis = dislikedTracks();
     let added = 0;
-    for (let round = 0; round < 3 && added < n; round++) {
+    for (let round = 0; round < 3 && added < n && validWave(token); round++) {
       const have = new Set(player.queue.items.flatMap((t) => [t.id, fp(t)]));
       const seenNow = new Set();
       const strict = round < 2;
@@ -452,14 +457,18 @@ async function refill(n = 10) {
         seenNow.add(f);
         return true;
       });
-      if (!active || !player.queue.current) break; // пока искали, музыку остановили (смахнули плеер) — ничего не добавляем
+      if (!validWave(token) || !player.queue.current?.wave) break; // пока искали, музыку остановили (смахнули плеер) — ничего не добавляем
       const pick = selectMix(pool, n - added, liked, player.queue.items, round === 2);
       for (const t of pick) { const { _src, _fx, ...clean } = t; player.addToQueue({ ...clean, wave: true, waveSrc: _src, waveNew: !isKnown(t, liked), waveFx: _fx }); }
       added += pick.length;
     }
-    if (!added && active) { played = new Set(); setTimeout(() => { if (active && remaining() < 2) refill(10); }, 4000); }
+    if (added && validWave(token)) retries=0;
+    if (!added && validWave(token) && navigator.onLine!==false && retries<2) {
+      const delay=4000 * (2 ** retries++);
+      setTimeout(() => { if (validWave(token) && remaining() < 2) refill(10); }, delay);
+    }
   } finally {
-    filling = false;
+    if(filling===token)filling=-1;
   }
 }
 
@@ -522,6 +531,7 @@ function react(kind) {
 }
 
 function setActive(on) {
+  if(!on&&active)waveEpoch++;
   active = on;
   const b = $('#wave-btn');
   if (b) b.classList.toggle('on', on);
@@ -533,6 +543,7 @@ function setActive(on) {
 
 export async function startWave(fromTrack) {
   if (active && !fromTrack) { setActive(false); toast('Волна выключена'); return; }
+  const token=++waveEpoch; retries=0;
   seedScores();
   if (!Object.keys(score).length && !fromTrack) {
     toast('Лайкните пару треков или послушайте что-нибудь, и волна подстроится');
@@ -542,16 +553,33 @@ export async function startWave(fromTrack) {
   streak = 0;
   explore = mood === 'discover' ? 0.55 : mood === 'fav' ? 0.2 : 0.35;
   flow = fromTrack ? [fromTrack] : store.state.history.slice(0, 3).reverse();
-  loadCommunity();
   setActive(true);
+  loadCommunity(token);
+  // Seed immediately from local data; older events improve this session without
+  // delaying the first track or resetting the user's fresh feedback.
+  const seeded=new Set(store.getWaveHistory().map(t=>t.hid||t.id+':'+t.playedAt));
+  void store.refreshWaveHistory().then(rows=>{
+    if(!validWave(token))return;
+    const now=Date.now();
+    for(const t of rows){
+      const k=t.hid||t.id+':'+t.playedAt;
+      if(seeded.has(k))continue;
+      seeded.add(k);
+      const w=.8*Math.pow(.5,Math.max(0,now-(Number(t.playedAt)||now))/(14*DAY));
+      for(const a of artistsOf(t))score[a]=(score[a]||0)+w;
+      if(t.genre)genre[norm(t.genre)]=(genre[norm(t.genre)]||0)+.5;
+    }
+  }).catch(()=>{});
   const sub = $('#wave-sub');
   if (sub) sub.textContent = 'Подбираю…';
   // сразу открываем большой плеер — волна начинается с песни на весь экран
   try { openFull(); } catch { /* ignore */ }
-  await seedQueue(fromTrack);
+  seeding=token;
+  try { await seedQueue(fromTrack,token); }
+  finally { if(seeding===token)seeding=-1; if(validWave(token)&&player.queue.current?.wave&&remaining()<5)refill(10); }
 }
 
-async function seedQueue(fromTrack) {
+async function seedQueue(fromTrack,token) {
   const recent = new Set(store.state.history.slice(0, 15).map((t) => t.id));
   const md = moodOf();
   let first = [];
@@ -572,10 +600,11 @@ async function seedQueue(fromTrack) {
     }
   }
   let pool = await gather(12);
+  if(!validWave(token))return;
   const liked = new Set(store.state.likes.map((t) => t.id));
   const seenF = new Set(first.map(fp));
   const dis = dislikedTracks();
-  pool = pool.filter((t) => !isJunk(t));
+  pool = pool.filter((t) => !isJunk(t) && !dis.has(t.id) && !artistsOf(t).some(a=>isArtistBlocked(a)||weight(a)<=-1.5) && !(skips[t.id]?.n>=2 && Date.now()-(skips[t.id].at||0)<30*DAY));
   const strictPool = pool.filter((t) => { const f = fp(t); if (!t.id || seenF.has(f) || recent.has(t.id) || dis.has(t.id) || (seenRecently(t) && !liked.has(t.id))) return false; seenF.add(f); return true; });
   // мало нового (слушаете одно и то же) — разрешаем и недавнее, лишь бы волна началась
   if (strictPool.length >= 4) pool = strictPool;
@@ -586,7 +615,7 @@ async function seedQueue(fromTrack) {
   const start = [...first, ...mix].slice(0, 10).map((t) => { const { _src, _fx, ...clean } = t; return { ...clean, wave: true, waveSrc: _src || clean.waveSrc, waveNew: !isKnown(t, liked), waveFx: _fx }; });
   if (quick) {
     // первая песня уже играет — просто дописываем подобранное в очередь (если волну за это время не выключили)
-    if (!active || !player.queue.current) return;
+    if (!validWave(token) || !player.queue.current?.wave) return;
     const have = new Set(player.queue.items.flatMap((t) => [t.id, fp(t)]));
     for (const t of start.slice(1)) if (!have.has(t.id) && !have.has(fp(t))) player.addToQueue(t);
     if (remaining() < 5) refill(10);
@@ -620,6 +649,9 @@ function paintMoods() {
     try { localStorage.setItem(MOODKEY, mood); } catch { /* ignore */ }
     paintMoods();
     if (active) {
+      // Cancel pending result from previous mood, even if it is still on the network.
+      if(!player.queue.current?.wave){setActive(false);startWave();return;}
+      ++waveEpoch; retries=0;
       // настроение сменили во время волны — перестраиваем то, что впереди
       const keep = player.queue.items.slice(0, player.queue.index + 1);
       if (player.queue.items.length > keep.length && player.trimQueue) player.trimQueue(keep.length);
@@ -641,7 +673,7 @@ export function initWave() {
     startWave();
   });
   const d = $('#fp-dislike');
-  let confirmId='',confirmUntil=0;
+  let confirmId='',confirmUntil=0, rewardedLike='';
   if (d) d.addEventListener('click',()=>{
     if(isSheetOpen()||document.activeElement?.closest?.('input,textarea'))return;
     const t=player.queue.current;if(!t)return;
@@ -654,7 +686,9 @@ export function initWave() {
   store.onStore((what) => {
     if (what !== 'likes' || !active) return;
     const cur = player.queue.current;
-    if (cur && cur.wave && store.isLiked(cur.id)) {
+    if (cur && cur.wave && !store.isLiked(cur.id) && rewardedLike===cur.id) rewardedLike='';
+    if (cur && cur.wave && store.isLiked(cur.id) && rewardedLike!==cur.id) {
+      rewardedLike=cur.id;
       for (const a of artistsOf(cur)) { score[a] = (score[a] || 0) + 2; fresh[a] = (fresh[a] || 0) + 2; }
       if (cur.waveNew) explore = Math.min(0.6, explore + 0.08);
       if (cur.waveSrc) rewardArm(cur.waveSrc, true, 2);

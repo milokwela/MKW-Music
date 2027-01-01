@@ -8,6 +8,7 @@ import { safeUrl } from './utils.js';
 import { db } from './firebase.js';
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, getDocs, collection, query, where, orderBy, limit, onSnapshot, deleteField } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { h, toast, openSheet, closeSheet } from './ui.js';
+import { openMatch } from './match.js';
 import { openImage } from './viewer.js';
 import { mi } from './icons2.js';
 import * as player from './player.js';
@@ -592,6 +593,7 @@ function convMenu(cv, list) {
   items.push(it('palette', 'Фон чата', () => bgMenu(list, cv.cid)));
   if (cv.group) items.push(it('group', 'Участники и настройки', () => groupSheet(cv)));
   else items.push(it('person', 'Профиль', () => openUserPage(cv.peer, cv.u)));
+  if (!cv.group && isFriend(cv.peer)) items.push(it('heart', 'Музыкальная совместимость', () => openMatch(cv.peer, cv.u.nick)));
   openSheet(cv.title, h('div', { class: 'ch-smenu' }, ...items));
 }
 
@@ -1419,3 +1421,4 @@ async function openConv(cv) {
   } catch { /* ignore */ }
   if (fine) setTimeout(() => input.focus({ preventScroll: true }), 350);
 }
+

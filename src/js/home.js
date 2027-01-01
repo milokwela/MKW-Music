@@ -1,3 +1,4 @@
+import { renderWeekly } from './weekly.js';
 // Главная: «Друзья в сети» и умные миксы, которые собираются из вашей музыки, времени суток и друзей.
 import { $, h, toast } from './ui.js';
 import * as store from './store.js';
@@ -202,6 +203,7 @@ export function initHome() {
   renderMixes();
   renderDaily();
   renderPopular();
+  void renderWeekly();
   const greeting = document.querySelector('.mkw-holiday-greeting');
   const now = new Date();
   if (!greeting && now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() <= 7) {
@@ -216,6 +218,6 @@ export function initHome() {
   renderStrip();
   clearInterval(stripTimer);
   // друзья в сети обновляются раз в 2 минуты, пока открыта главная
-  stripTimer = setInterval(() => { if (!document.hidden && !$('#view-search').hidden) renderStrip(); }, 120000);
+  stripTimer = setInterval(() => { if (!document.hidden && !$('#view-search').hidden) { renderStrip(); void renderWeekly(); } }, 120000);
 }
 

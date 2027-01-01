@@ -1,3 +1,5 @@
+import { openMatch } from './match.js';
+import { openConnect } from './connect.js';
 // Экран «Профиль»: карточка с баннером, витрина (любимые исполнители и треки), вкладки Обзор / Слушатели / Настройки / О MKW.
 import { seenOnline, realSeen } from './clock.js';
 import { nickEmo, richText, plainRich, emojiPicker, catSrc } from './stickers.js';
@@ -598,7 +600,7 @@ function editProfile() {
     const box = h('div', { class: `pe-frames ${cls}` });
     const paint = () => box.replaceChildren(...list.map((x) => {
       const on = x.id === get();
-      return h('button', { type: 'button', class: `chip pe-opt${on ? ' active' : ''}`, 'aria-pressed': String(on), onclick: (e) => { set(x.id); paint(); paintLive(); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } },
+      return h('button', { type: 'button', class: `chip pe-opt${on ? ' active' : ''}`, 'aria-pressed': String(on), onclick: (e) => { set(x.id); paint(); paintLive(); box.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } },
         sample ? sample(x) : null, h('span', { text: x.name }), on ? mi('check', 'pe-ok') : null);
     }));
     paint();
@@ -767,7 +769,7 @@ function editProfile() {
     track.style.transform = `translate3d(${-curI * 100}%,0,0)`;
     seg.style.setProperty('--i', String(curI));
     seg.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === curI));
-    panes.forEach((p, k) => p.setAttribute('aria-hidden', String(k !== curI)));
+    panes.forEach((p, k) => { p.setAttribute('aria-hidden', String(k !== curI)); if ('inert' in p) p.inert = k !== curI; });
     requestAnimationFrame(fit);
   };
   [['image', 'Карточка'], ['edit', 'Ник'], ['star', 'Витрина']].forEach(([ic, t], k) => seg.appendChild(h('button', { type: 'button', onclick: () => go(k) }, mi(ic), h('span', { text: t }))));
@@ -785,8 +787,9 @@ function editProfile() {
   view.addEventListener('touchend', () => { form.classList.remove('dragging'); if (drag === 1) { track.style.transition = ''; go(curI + (dx < -60 ? 1 : dx > 60 ? -1 : 0)); } drag = 0; });
   const ro = window.ResizeObserver ? new ResizeObserver(fit) : null;
   if (ro) panes.forEach((p) => ro.observe(p));
-  const form = h('div', { class: 'pw-form pe pe2' }, upl, h('div', { class: 'pe-side' }, live), h('div', { class: 'pe-main' }, seg, view), h('div', { class: 'pe-save' }, save));
-  openSheet('Мой профиль', form);
+  const cancel = h('button', { class: 'btn tonal', type: 'button', onclick: closeSheet }, 'Отмена');
+  const form = h('div', { class: 'pw-form pe pe2 pe-modern' }, upl, h('div', { class: 'pe-side' }, live), h('div', { class: 'pe-main' }, seg, view), h('div', { class: 'pe-save' }, cancel, save));
+  openSheet('Настроить профиль', form);
   go(0, false);
   setTimeout(fit, 50);
 }
@@ -975,6 +978,7 @@ function openProfileMenu() {
     h('div', { class: 'pm-menu' },
       item('main', 'person', 'Мой профиль', 'Статистика, задания и награды'),
       item('friends', 'group', 'Друзья', fr ? `${fr} ${plural(fr, 'друг', 'друга', 'друзей')}${req ? ' · есть заявки' : ''}` : 'Найдите друзей по нику', req ? String(req) : ''),
+      h('button',{type:'button',class:'pm-item',onclick:()=>{close();setTimeout(()=>openMatch(),60);}},h('span',{class:'pm-ic'},mi('heart')),h('span',{class:'pm-txt'},h('b',{text:'MKW Match'}),h('small',{text:'Совместимость и приватность'})),h('span',{class:'chev',text:'›'})),
       item('board', 'trophy', 'Топ слушателей', myRank ? `Ваше место: ${myRank}` : 'Кто слушает больше всех'),
       item('set', 'palette', 'Настройки', window.mkwDesktop?.isDesktop ? 'Тема, звук, остров и функции Windows' : 'Тема, звук, уведомления, приложение'),
       item('about', 'note', 'О MKW', window.mkwDesktop?.isDesktop ? 'История изменений Windows-версии' : 'Что нового и приложение для Android', !window.mkwDesktop?.isDesktop && aboutNew() ? 'новое' : '')),
@@ -1138,7 +1142,7 @@ export function buildProfile(nick) {
   const group = (title, ...kids) => h('div', { class: 'set-group' }, h('div', { class: 'set-gt', text: title }), h('div', { class: 'set-card' }, ...kids));
   const chev = () => h('span', { class: 'chev', text: '›' });
 
-  refs.hero = h('div', { class: 'phero' },
+  refs.hero = h('div', { class: 'phero mkw-profile-modern' },
     h('div', { class: 'phero-banner' }),
     h('div', { class: 'phero-row' },
       h('div', { class: 'av-wrap' },
@@ -1146,7 +1150,7 @@ export function buildProfile(nick) {
         h('button', { class: 'av-pen', type: 'button', 'aria-label': 'Сменить фото', title: 'Сменить фото', onclick: () => avatarMenu(nick) }, mi('edit'))),
       h('div', { class: 'phero-btns' },
         h('button', { class: 'btn tonal phero-edit', type: 'button', onclick: () => openUserPage(myUid(), null, true), title: 'Как видят другие' }, mi('person')),
-        h('button', { class: 'btn tonal phero-edit', type: 'button', onclick: editProfile }, mi('edit'), ' Изменить'),
+        h('button', { class: 'btn tonal phero-edit phero-edit-main', type: 'button', onclick: editProfile }, mi('edit'), ' Изменить'),
         refs.moreBtn = h('button', { class: 'btn tonal phero-edit phero-more', type: 'button', 'aria-label': 'Меню профиля', title: 'Меню', onclick: openProfileMenu }, mi('more')))),
     h('div', { class: 'phero-fx' }, ...Array.from({ length: 10 }, () => h('i'))),
     h('div', { class: 'phero-info' }, refs.nick, refs.marks = h('div', { class: 'nick-marks' }), refs.avHint = h('button', { class: 'av-hint', type: 'button', hidden: '', onclick: () => avatarMenu(nick) }, mi('edit'), h('span', { text: 'Поставьте своё фото — нажмите на аватар' })), refs.status, refs.bio, refs.since, refs.heroBadges));
@@ -1169,10 +1173,11 @@ export function buildProfile(nick) {
         h('img', { class: 'fan-star', src: 'assets/mkw-star.png', alt: '' }),
         h('div', { class: 'fan-txt' }, h('b', { text: 'Нравится MKW?' }), h('small', { text: 'Нажмите — и получите значок фаната со своим номером. Его увидят все рядом с вашим ником' })),
         h('button', { class: 'btn', type: 'button', onclick: (e) => likeMkw(e.currentTarget) }, mi('heart'), ' Мне нравится MKW')),
-      h('div', { id: 'daily-entry' }),
       h('div', { class: 'stats-grid' },
         statCard('time', 'Прослушано', 'timer'), statCard('plays', 'Треков сыграно', 'play-circle'),
         statCard('likes', 'В избранном', 'heart'), statCard('playlists', 'Плейлистов', 'playlist')),
+      h('button', {class:'mkw-connect-entry',type:'button',onclick:openConnect}, mi('headphones'), h('span',{},h('b',{text:'MKW Connect'}),h('small',{text:'Продолжить на другом устройстве'})), h('span',{class:'chev',text:'›'})),
+      h('div', { id: 'daily-entry' }),
       h('details', { class: 'profile-recap-panel' }, h('summary', {}, h('b', { text: 'Моя статистика' }), h('small', { text: 'Неделя, месяц и год' })),
         h('div', { class: 'profile-recap-body' }, recapCard(), h('button', { type: 'button', class: 'rc-btn recap-year', onclick: () => document.getElementById('mkw-wrapped-open')?.click() },
           h('span', { class: 'rc-ic' }, mi('sparkle')), h('span', {}, h('b', { text: 'MKW Wrapped 2026' }), h('small', { text: 'Итоги года' }))))),

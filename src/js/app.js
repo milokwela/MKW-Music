@@ -24,6 +24,7 @@ import { showFounderNote } from './incident.js';
 import { showIconUpdate } from './moved.js';
 import { showNews, NEWS_VER } from './news.js';
 import { initHome } from './home.js';
+import { startConnect, stopConnect } from './connect.js';
 import { startNotify, stopNotify } from './notify.js';
 import { renderChats } from './chats.js';
 import { startUpdateWatch } from './update.js';
@@ -158,6 +159,7 @@ function onUser(user) {
     $('#auth-screen').hidden = true;
     $('#app').hidden = false;
     startStore(user.uid);
+    startConnect(user.uid);
     recordVisit(user)?.catch(e=>console.warn('visit',e));
     watchContrib(user.uid);
     setTimeout(linkFonts, 2500);
@@ -192,6 +194,7 @@ function onUser(user) {
     pendingNick = null;
     flushListened();
     stopNotify();
+    stopConnect();
     player.stop();
     stopStore();
     stopVisit();

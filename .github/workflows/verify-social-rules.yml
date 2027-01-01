@@ -1,0 +1,33 @@
+name: Verify social Firestore rules
+on:
+  push:
+    branches: [main, 'fix/playback-*']
+    paths: ['firestore.rules', 'src/firestore.rules', 'scripts/check-social-rules.mjs', '.github/workflows/verify-social-rules.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify identical source and deployment rules
+        run: cmp firestore.rules src/firestore.rules
+      - name: Test rules in isolated Firebase emulator
+        run: |
+          DIR="$RUNNER_TEMP/social-rules"
+          mkdir -p "$DIR"
+          npm install --prefix "$DIR" --no-audit --no-fund firebase@10.14.1 @firebase/rules-unit-testing@3.0.4 firebase-tools@13.35.1
+          cp firestore.rules "$DIR/"
+          cp scripts/check-social-rules.mjs "$DIR/check.mjs"
+          echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > "$DIR/firebase.json"
+          cd "$DIR"
+          ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-mkw-social 'node check.mjs'

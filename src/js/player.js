@@ -8,7 +8,7 @@ import { offlineSrc } from './offline.js';
 import { findYouTubeId, peekYouTubeId, loadYouTubeApi, youtubeEnabled } from './youtube.js';
 import { recordActivityListening, recordActivityPlay } from './onboarding.js';
 import { createListeningMeter } from './activity-period.js';
-import { logPlay, addListened, state as lib } from './store.js';
+import { logPlay, addListened, addTrackListened, state as lib } from './store.js';
 import { artUrl } from './utils.js';
 import { prefetchTrackLimit, isAndroidApp, networkProfile, playbackProfile } from './android-network.js';
 import { proxify } from './bypass.js';
@@ -95,6 +95,7 @@ let loadId = 0,activityLoad=-1, counted=false;
 const listeningMeter=createListeningMeter();
 let lastStart = null, failure = '', deviceURL = '', deadline;
 export function playbackStatus() { return lastStart; }
+export function playbackGeneration(){return loadId;}
 function markActivityPlay() {
   clearTimeout(deadline);
   if (!st.full || !queue.current || activityLoad === loadId) return;
@@ -771,7 +772,7 @@ onAudio('durationchange', checkDuration);
 setInterval(() => {
   const now = Date.now();
   const actual=listeningMeter.sample({key:loadId+'|'+st.mode+'|'+st.vid,position:sourceTime(),now,rate,playing:Boolean(st.mode&&st.full&&st.playing&&!st.loading)});
-  if(actual>0&&lib.uid){recordActivityListening(lib.uid,actual,now);addListened(actual);}
+  if(actual>0&&lib.uid){recordActivityListening(lib.uid,actual,now);addListened(actual);addTrackListened(queue.current,actual);}
   if (!st.mode || !st.playing) return;
 
   if (st.mode === 'yt' && yt && yt.getDuration) {
@@ -1068,11 +1069,11 @@ export function seek(sec) {
   emit('time');
 }
 
-export function playTracks(tracks, start = 0) {
+export function playTracks(tracks, start = 0, at = 0) {
   if (!tracks.length) return;
   queue.set(tracks, start);
   emit('queue');
-  startCurrent();
+  startCurrent(at);
 }
 
 // Волна: убрать запланированные треки после позиции n (когда настроение сменилось)

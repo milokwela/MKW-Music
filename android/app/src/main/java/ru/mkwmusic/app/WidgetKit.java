@@ -41,6 +41,7 @@ final class WidgetKit {
 
     static final State S = new State();
     private static Bitmap lastCoverSrc;
+    private static long lastTickSecond = -1, lastTickDuration = -1, lastTickProgress = -1;
 
     private WidgetKit() { }
 
@@ -92,6 +93,7 @@ final class WidgetKit {
     }
 
     static void updateAll(Context c) {
+        lastTickSecond = lastTickDuration = lastTickProgress = -1;
         AppWidgetManager m;
         try { m = AppWidgetManager.getInstance(c); } catch (Exception e) { return; }
         for (int k = 0; k < KINDS.length; k++) {
@@ -103,6 +105,9 @@ final class WidgetKit {
 
     /** Раз в секунду, пока играет: двигаем только полосу и время — без перерисовки всего виджета. */
     static void tick(Context c) {
+        long pos = S.pos(), dur = S.durMs, progress = dur > 0 ? pos * 1000 / dur : 0;
+        if (lastTickSecond == pos / 1000 && lastTickDuration == dur && lastTickProgress == progress) return;
+        lastTickSecond = pos / 1000; lastTickDuration = dur; lastTickProgress = progress;
         AppWidgetManager m;
         try { m = AppWidgetManager.getInstance(c); } catch (Exception e) { return; }
         for (int k : new int[]{SEEK, WAVE}) {
@@ -148,7 +153,7 @@ final class WidgetKit {
         if (kind == WAVE) {
             boolean on = S.live && S.wave;
             v.setTextViewText(R.id.w_wave, on ? (S.playing ? "В эфире" : "Пауза") : "Включить");
-            v.setTextViewText(R.id.w_badge, on ? "СЕЙЧАС В ВОЛНЕ" : (has ? "СЕЙЧАС ИГРАЕТ" : "ПОД ВАШ ВКУС"));
+            v.setTextViewText(R.id.w_badge, on ? "Моя волна" : (has ? "Сейчас играет" : "Моя волна"));
             v.setOnClickPendingIntent(R.id.w_wave, on ? act(c, S.playing ? "pause" : "play", 190)
                     : (S.live ? act(c, "wave", 191) : openApp(c, true)));
         }

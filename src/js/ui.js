@@ -56,6 +56,7 @@ export function toast(msg) {
 // ---------- нижняя шторка ----------
 export function openSheet(title, content) {
   const sheet = $('#sheet');
+  sheet.classList.toggle('profile-editor', Boolean(content?.classList?.contains('pe-modern')));
   sheet.replaceChildren(...[h('div', { class: 'sheet-handle' }), title ? h('h2', { class: 'sheet-title', text: title }) : null, content].filter(Boolean));
   sheet.scrollTop = 0;
   $('#sheet-overlay').classList.add('open');

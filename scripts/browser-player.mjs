@@ -61,7 +61,7 @@ try {
     window.adapter={
       publishedRecording:()=>null,offlineSrc:()=>null,findYouTubeId:async()=>{queries++;return null;},
       peekYouTubeId:t=>t.ytId,youtubeEnabled:()=>true,recordActivityListening:()=>{},recordActivityPlay:()=>{},
-      logPlay:t=>logged.push(t.id),addListened:()=>{},state:{likes:[],uid:'test',history:[]},artUrl:()=>'',
+      logPlay:t=>logged.push(t.id),addListened:()=>{},addTrackListened:()=>{},state:{likes:[],uid:'test',history:[]},artUrl:()=>'',
       prefetchTrackLimit:()=>3,isAndroidApp:()=>true,networkProfile:()=>'wifi',playbackProfile:()=>({deferPrefetch:5}),
       resolveStream:async()=>null,peekStream:id=>/^[abc]{11}$/.test(id)?['/'+id[0]+'.wav']:
         id==='ddddddddddd'?['/clip.wav','/d.wav']:null,dropStream:()=>{},streamsOn:()=>true,streamInfo:()=>null

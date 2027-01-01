@@ -1,3 +1,4 @@
+import { openMatch } from './match.js';
 // Страница другого слушателя: баннер, фото, статус, значки, статистика, любимые исполнители и треки.
 import { $, h, trackRow, animateIn } from './ui.js';
 import * as player from './player.js';
@@ -63,7 +64,13 @@ export function favTracksList(tracks) {
     r.prepend(h('span', { class: 'fav-n', text: String(k + 2) }));
     return r;
   });
-  return h('div', { class: 'list fav-tracks' }, hero, ...rows,
+  const extra = h('div', { class: 'fav-extra', 'data-collapsed': 'true' }, rows.slice(3));
+  const more = rows.length > 3 ? h('button', { type:'button', class:'fav-expand', 'aria-expanded':'false', onclick:(e) => {
+    const expand = extra.dataset.collapsed === 'true'; extra.dataset.collapsed = String(!expand);
+    e.currentTarget.setAttribute('aria-expanded', String(expand));
+    e.currentTarget.textContent = expand ? 'Свернуть' : `Показать ещё ${rows.length - 3}`;
+  } }, `Показать ещё ${rows.length - 3}`) : null;
+  return h('div', { class: 'list fav-tracks' }, hero, ...rows.slice(0,3), extra, more,
     list.length > 1 ? h('button', { type: 'button', class: 'chip fav-all', onclick: () => player.playTracks(list, 0) }, mi('play'), ' Слушать всю витрину') : null);
 }
 
@@ -160,7 +167,7 @@ function render(u, isMe) {
   const t = formatListened(Number(u.sec) || 0);
   const stat = (ic, val, label) => h('div', { class: 'up-stat' }, mi(ic), h('b', { text: String(val) }), h('small', { text: label }));
   const kids = [
-    h('div', { class: `phero up-hero${showDev(u) ? ' dev' : ''}`, 'data-frame': u.frame || 'none', 'data-shape': u.shape || 'circle', 'data-effect': u.effect || 'none', 'data-bimg': u.bannerImg ? '1' : '', style: `--banner:${bannerCss(u.banner === 'img' ? 'accent' : u.banner, u.bannerImg)}` },
+    h('div', { class: `phero up-hero mkw-profile-modern${showDev(u) ? ' dev' : ''}`, 'data-frame': u.frame || 'none', 'data-shape': u.shape || 'circle', 'data-effect': u.effect || 'none', 'data-bimg': u.bannerImg ? '1' : '', style: `--banner:${bannerCss(u.banner === 'img' ? 'accent' : u.banner, u.bannerImg)}` },
       h('div', { class: 'phero-banner', onclick: () => u.bannerImg && openImage(u.bannerImg) }),
       h('div', { class: 'phero-fx' }, ...Array.from({ length: 10 }, () => h('i'))),
       h('div', { class: 'phero-row' }, h('button', { type: 'button', class: 'hero-avatar', 'aria-label': 'Открыть фото', onclick: () => openImage(avSrc(u.avatar), u.nick) }, h('img', { src: avSrc(u.avatar), alt: '' }), isOnline(u.seen) ? h('span', { class: 'online-dot' }) : null)),
@@ -193,6 +200,7 @@ function render(u, isMe) {
       return h('div', { class: 'up-actions' }, btn, chatBtn);
     })() : null,
     !isMe && u.uid && friendState(u.uid) === 'friend' ? chatActions(u.uid, u) : null,
+    !isMe && u.uid && friendState(u.uid) === 'friend' ? h('button',{class:'btn tonal up-friend',type:'button',onclick:()=>openMatch(u.uid,u.nick)},mi('heart'),' MKW Match') : null,
     h('div', { class: 'up-stats' },
       stat('timer', t.value, t.unit), stat('play-circle', u.plays || 0, 'треков'), stat('heart', u.likes || 0, 'лайков'),
       u.achCount != null ? (() => { const b = stat('medal', achTotal(u), 'наград'); b.classList.add('up-stat-btn'); b.setAttribute('role', 'button'); b.tabIndex = 0; b.addEventListener('click', () => openAchViewer(u)); return b; })() : null),

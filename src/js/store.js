@@ -3,9 +3,11 @@
 import { countPlay } from './tplays.js';
 import { db } from './firebase.js';
 import {
-  collection, doc, setDoc, deleteDoc, addDoc, updateDoc, onSnapshot, query, orderBy, limit, increment,
+  collection, doc, setDoc, deleteDoc, addDoc, updateDoc, onSnapshot, query, orderBy, limit, increment, writeBatch, getDocs,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { pickTrack } from './utils.js';
+import { trackStatId } from './passport-core.js';
+import { mergeWaveHistory } from './wave-core.js';
 import { readLibrarySnapshot,writeLibrarySnapshot,clearLibrarySnapshot } from './library-cache.js';
 
 const MAX_PLAYLIST = 300;
@@ -151,8 +153,60 @@ export function addListened(sec) {
   const d = diaryDays(); const k = dayKey(); d[k] = (d[k] || 0) + sec;
   if (!diaryT) diaryT = setTimeout(() => { diaryT = 0; try { const e = Object.entries(diary).sort().slice(-400); localStorage.setItem('mkw.diary', JSON.stringify(Object.fromEntries(e))); } catch { /* ignore */ } }, 15000);
 }
+// Private per-track real-playback measurements. One bounded batch per minute,
+// never one Firestore write per media tick; do not expose these to other accounts.
+let trackSeconds = new Map(), trackSecondsUid = '', trackFlush = false;
+export function addTrackListened(track, seconds) {
+  const uid=state.uid, id=trackStatId(String(track?.id || ''));
+  if(!uid||!id||!Number.isFinite(seconds)||seconds<=0)return;
+  if(trackSecondsUid!==uid){trackSecondsUid=uid;trackSeconds=new Map();}
+  trackSeconds.set(id,(trackSeconds.get(id)||0)+seconds);
+}
+export async function flushTrackListened(){
+  const uid=state.uid;
+  if(!uid||trackSecondsUid!==uid||trackFlush)return;
+  const entries=[...trackSeconds].filter(([,n])=>n>=1).slice(0,100).map(([id,n])=>[id,Math.floor(n)]);
+  if(!entries.length)return;
+  trackFlush=true;
+  const batch=writeBatch(db);
+  for(const [id,n] of entries){
+    trackSeconds.set(id,trackSeconds.get(id)-n);
+    if(trackSeconds.get(id)<=0)trackSeconds.delete(id);
+    batch.set(doc(db,'users',uid,'trackStats',id),{seconds:increment(n)},{merge:true});
+  }
+  try{await batch.commit();}
+  catch{
+    if(state.uid===uid&&trackSecondsUid===uid)for(const [id,n]of entries)trackSeconds.set(id,(trackSeconds.get(id)||0)+n);
+  }finally{trackFlush=false;}
+}
+// On-demand longer history for recommendations, no additional realtime listener.
+let waveHistoryCache=null;
+export function getWaveHistory(){
+  return mergeWaveHistory(state.history, waveHistoryCache?.uid===state.uid?waveHistoryCache.rows:[]);
+}
+export async function refreshWaveHistory(){
+  const uid=state.uid;
+  if(!uid)return getWaveHistory();
+  if(waveHistoryCache?.uid===uid&&Date.now()-waveHistoryCache.at<300000){
+    if(waveHistoryCache.pending)await waveHistoryCache.pending;
+    return getWaveHistory();
+  }
+  const old=waveHistoryCache?.uid===uid?waveHistoryCache.rows:[];
+  const entry={uid,at:Date.now(),rows:old,pending:null};
+  waveHistoryCache=entry;
+  entry.pending=(async()=>{
+    try{
+      const data=await getDocs(query(collection(db,'users',uid,'history'),orderBy('playedAt','desc'),limit(120)));
+      if(state.uid===uid&&waveHistoryCache===entry)entry.rows=data.docs.map(d=>({...d.data(),hid:d.id}));
+    }catch{/* the existing locally available history remains usable */}
+    finally{entry.pending=null;}
+  })();
+  await entry.pending;
+  return getWaveHistory();
+}
 export function listenedTotal() { return (Number(state.profile.listenedSec) || 0) + pendingSec; }
 export async function flushListened() {
+  void flushTrackListened();
   if (!state.uid || pendingSec < 1) return;
   const n = Math.floor(pendingSec);
   pendingSec -= n;
