@@ -50,6 +50,11 @@ def log(*a):
 
 
 # ---------- 0. есть ли у эмулятора интернет ----------
+# A freshly booted emulator may not have a default route yet.
+for _ in range(20):
+    if ' via ' in sh('shell', 'ip', 'route', 'get', '8.8.8.8'):
+        break
+    time.sleep(1)
 REPORT['net_ping_ip'] = sh('shell', 'ping', '-c', '2', '-W', '3', '8.8.8.8', timeout=30)[-300:]
 REPORT['net_ping_host'] = sh('shell', 'ping', '-c', '2', '-W', '3', 'mkwmusic.ru', timeout=30)[-300:]
 REPORT['net_dns'] = sh('shell', 'getprop', 'net.dns1').strip() + ' ' + sh('shell', 'getprop', 'net.dns2').strip()
@@ -81,19 +86,27 @@ if 'Нет соединения' in ui():
 
 # ---------- 2. страница загрузилась? ждём экран входа ----------
 pid = ''
-for _ in range(10):
-    pid = (sh('shell', 'pidof', PKG).strip().split() or [''])[0]
-    if pid:
-        break
-    time.sleep(1)
-log('pid', pid)
-sh('forward', 'tcp:9222', f'localabstract:webview_devtools_remote_{pid}')
+def app_pid():
+    return next((p for p in sh('shell','pidof',PKG).split() if p.isdigit()), '')
+
+if not app_pid():
+    # Keep evidence of an unexpected exit, even if a second launch works.
+    REPORT['process_lost'] = True
+    log('No application process after setup. Retrying AppActivity once.')
+    sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.AppActivity')
 ws = None
 try:
     import websocket
     page = None
     for _ in range(20):
         try:
+            current_pid = app_pid()
+            if not current_pid:
+                raise RuntimeError('No running app process')
+            if current_pid != pid:
+                pid = current_pid
+                log('pid', pid)
+                sh('forward', 'tcp:9222', f'localabstract:webview_devtools_remote_{pid}')
             pages = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json', timeout=10))
             page = next((p for p in pages if p.get('type') == 'page' and 'mkwmusic' in p.get('url', '')), None)
             if page:
@@ -103,7 +116,9 @@ try:
         if _ % 5 == 4 and 'Нет соединения' in ui():
             log('retry:', tap_text('Повторить'))
         time.sleep(2)
-    REPORT['page_url'] = page.get('url') if page else None
+    if not page:
+        raise RuntimeError('MKW WebView did not load, check network and app process')
+    REPORT['page_url'] = page.get('url')
     ws = websocket.create_connection(page['webSocketDebuggerUrl'], timeout=40, suppress_origin=True)
 except Exception as e:  # noqa: BLE001
     REPORT['devtools_error'] = str(e)
@@ -286,3 +301,10 @@ if ws:
 with open(f'{OUT}/report.json', 'w', encoding='utf-8') as f:
     json.dump(REPORT, f, ensure_ascii=False, indent=2)
 log(json.dumps(REPORT, ensure_ascii=False, indent=2))
+required = ('auth_screen_visible', 'playback_service_running', 'playback_foreground',
+            'media_notification', 'media_key_pause_reaches_page', 'shade_pause_reaches_page')
+failed = [key for key in required if REPORT.get(key) is not True]
+if REPORT.get('process_lost'):
+    failed.append('process_lost')
+if failed:
+    raise SystemExit('Missing or failed Android checks: ' + ', '.join(failed))
