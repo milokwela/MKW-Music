@@ -37,6 +37,15 @@ try{
     await p.addStyleTag({content:css});
     const layout=await p.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {w:document.documentElement.scrollWidth,top:r('.top1').width,second:r('.top2').width,space:r('.recognize-space').width,planet:r('.recognize-planet').width,drawer:r('.drawer-lyrics-card').width};});
     assert.ok(layout.w<=width+1&&layout.top>layout.second*1.7&&layout.planet>50&&layout.space<=width&&layout.drawer<=width,JSON.stringify(layout));
+    // Narrow drawer, real card structure, long titles, both timed line types and the dismissible hint.
+    const mini='<div class="drawer-lyrics-card" data-art="false"><div class="drawer-lyric-head"><i class="drawer-lyric-thumb drawer-lyric-fallback">♪</i><div class="drawer-lyric-info"><b>Очень длинное название синтетического трека</b><small>Исполнитель</small></div><span class="drawer-lyric-caption">По строкам</span></div><div class="drawer-lyric-stage"><div class="drawer-lyric-frame"><div class="drawer-lyric-prev">Предыдущая тестовая строка</div><div class="drawer-lyric-line"><span class="drawer-lyric-word" style="--mini-word:65%">Синтетическая</span> строка очень длинного тестового текста для маленького экрана</div><div class="drawer-lyric-next">Будущая тестовая строка</div></div></div><span class="drawer-lyric-rail" style="--line-progress:65%"><i></i></span></div>';
+    const notice='<div id="region-vpn-hint" class="vpn-hint"><span class="vpn-hint-ico">◎</span><span class="vpn-hint-copy"><b>Подключение из России</b><small>Если треки не запускаются, включите VPN.</small></span><button class="vpn-hint-dismiss" type="button">×</button></div>';
+    await p.setContent('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="view-search">'+notice+'</div><div class="pmd open"><aside class="pmd-panel"><div class="pm-menu">'+btn('pm-item','О MKW')+'</div>'+mini+'<small class="pmd-foot">MKW Music</small></aside></div>');
+    await p.addStyleTag({content:css});
+    const drawer=await p.evaluate(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {left:b.left,right:b.right,width:b.width,top:b.top,bottom:b.bottom};};return {w:document.documentElement.scrollWidth,card:r('.drawer-lyrics-card'),line:r('.drawer-lyric-line'),rail:r('.drawer-lyric-rail i'),panel:r('.pmd-panel'),hint:r('.vpn-hint'),dismiss:r('.vpn-hint-dismiss')};});
+    assert.ok(drawer.w<=width+1&&drawer.card.left>=0&&drawer.card.right<=width+1&&drawer.line.right<=drawer.card.right&&drawer.rail.width>0&&drawer.hint.width<=width&&drawer.dismiss.right<=drawer.hint.right,JSON.stringify(drawer));
+    await p.locator('#region-vpn-hint').evaluate(el=>el.hidden=true);
+    assert.equal(await p.locator('#region-vpn-hint').evaluate(el=>getComputedStyle(el).display),'none');
     console.log('Profile layout:',width,'px; compact stats, buttons, favorites, save ✓');
   }
   await c.close();

@@ -1,4 +1,5 @@
 import { renderWeekly } from './weekly.js';
+import { initVpnHint } from './vpn-hint.js';
 // Главная: «Друзья в сети» и умные миксы, которые собираются из вашей музыки, времени суток и друзей.
 import { $, h, toast } from './ui.js';
 import * as store from './store.js';
@@ -191,6 +192,7 @@ function renderDaily() {
 }
 
 export function initHome() {
+  initVpnHint();
   if (!dailyInit) {
     dailyInit = true;
     setFriendsCheck(() => friendIds().length > 0, () => friendsLoaded());

@@ -9,6 +9,7 @@ import { estimateWordTimes, estimatePlainLines, scaleTimedLyrics, parseNeteaseYr
 import { originalVersion, versionFactor, lyricMatch, lyricTitle, lyricNorm } from './lyrics-match.js';
 import { rankLyrics, lyricsText, equivalentText, recordingKey } from './lyrics-resolver.js';
 import { reportIncorrectLyrics } from './feedback.js';
+import { lyricWindow } from './drawer-lyrics-core.js';
 
 const API = 'https://lrclib.net/api';
 const MKEY = 'mkw.lyrics.mode';
@@ -435,8 +436,8 @@ export function initLyrics() {
 }
 
 
-// Miniature lyrics in the profile drawer. Consume only the main lyrics engine's
-// already-resolved cache, so opening the menu never initiates a second lookup.
+// The miniature follows the same recording and real timing as the main player.
+// It uses only an already resolved lyrics cache. Opening the menu does not fetch lyrics.
 export function drawerLyricsSnapshot() {
   const track=player.queue.current;
   if(!track||!player.st.full||!player.st.playing||player.st.loading||isInstrumental(track))return null;
@@ -444,19 +445,37 @@ export function drawerLyricsSnapshot() {
   const data=shownRecording===identity&&displayedData?displayedData:cache.get(k);
   if(!data||data.instrumental||!Array.isArray(data.synced)||!data.synced.length)return null;
   if(data.dur&&duration&&Math.abs(duration-data.dur)>Math.max(3,duration*.025))return null;
-  const time=player.getLyricsTime(),rows=data.synced,i=activeWordIndex(rows,time);
-  // No invented words during an instrumental introduction; wait for its first timed line.
-  if(i<0||!rows[i]?.text?.trim())return null;
-  const row=rows[i],words=Array.isArray(row.words)?row.words:null;
-  return {key:identity+'|'+i+'|'+row.text+'|'+(words?.length||0),index:i,text:row.text,next:rows[i+1]?.text||'',words,time,approximate:Boolean(data.adapted||row.wordTiming==='estimated'),track};
+  const time=player.getLyricsTime(),window=lyricWindow(data.synced,time,duration);
+  if(!window)return null;
+  const row=window.line,words=Array.isArray(row.words)?row.words:null;
+  return {identity,key:identity+'|'+window.index+'|'+row.text+'|'+(words?.length||0),index:window.index,text:row.text,
+    previous:window.previous,next:window.next,progress:window.progress,words,time,
+    approximate:Boolean(data.adapted||row.wordTiming==='estimated'),track};
 }
 
 export function mountDrawerLyrics(host){
-  let key='',nodes=[],timer=0,stopped=false,caption=null;
+  let key='',identity='',nodes=[],timer=0,stopped=false,stage=null,caption=null,rail=null;
+  function reset(){
+    key='';identity='';nodes=[];stage=null;caption=null;rail=null;
+    host.hidden=true;host.replaceChildren();
+  }
+  function build(snap){
+    const art=safeUrl(snap.track.artwork);
+    const cover=art?h('img',{class:'drawer-lyric-cover',src:art,alt:'',decoding:'async','aria-hidden':'true'}):null;
+    const coverArt=art?h('img',{class:'drawer-lyric-thumb',src:art,alt:'',decoding:'async'}):h('i',{class:'drawer-lyric-thumb drawer-lyric-fallback','aria-hidden':'true'},'♪');
+    const info=h('div',{class:'drawer-lyric-info'},h('b',{text:snap.track.title||''}),h('small',{text:snap.track.artist||''}));
+    caption=h('span',{class:'drawer-lyric-caption'});
+    stage=h('div',{class:'drawer-lyric-stage'});
+    rail=h('span',{class:'drawer-lyric-rail','aria-hidden':'true'},h('i'));
+    host.replaceChildren(cover,h('div',{class:'drawer-lyric-head'},coverArt,info,caption),stage,rail);
+    host.dataset.art=art?'true':'false';
+    identity=snap.identity;key='';host.hidden=false;
+  }
   function paint(){
     if(stopped||!host.isConnected)return;
     const snap=drawerLyricsSnapshot();
-    if(!snap){if(!host.hidden){host.hidden=true;host.replaceChildren();key='';nodes=[];}return;}
+    if(!snap){if(!host.hidden)reset();return;}
+    if(identity!==snap.identity||!stage)build(snap);
     host.hidden=false;
     if(key!==snap.key){
       key=snap.key;nodes=[];
@@ -467,21 +486,22 @@ export function mountDrawerLyrics(host){
           if(snap.words[index+1]&&wordSeparator(word.text,snap.words[index+1].text))line.append(document.createTextNode(' '));
         });
       }else line.textContent=snap.text;
-      const name=h('span',{class:'drawer-lyric-name',text:snap.track.title||''});
-      caption=h('span',{class:'drawer-lyric-caption',text:snap.approximate?'Тайминг ≈':snap.words?.length?'По словам':'По строкам'});
-      const header=h('div',{class:'drawer-lyric-head'},h('i',{'aria-hidden':'true'},'♪'),name,caption);
-      const next=h('div',{class:'drawer-lyric-next',text:snap.next});
-      host.replaceChildren(header,h('div',{class:'drawer-lyric-stage'},line,next));
+      const frame=h('div',{class:'drawer-lyric-frame'},h('div',{class:'drawer-lyric-prev',text:snap.previous}),line,h('div',{class:'drawer-lyric-next',text:snap.next}));
+      stage.replaceChildren(frame);
+      caption.textContent=snap.approximate?'≈ Тайминг':snap.words?.length?'Караоке':'По строкам';
     }
     for(let i=0;i<nodes.length;i++){
       const progress=Math.round(wordProgress(snap.words[i],snap.time)*100);
       if(nodes[i].dataset.progress!==String(progress)){nodes[i].dataset.progress=String(progress);nodes[i].style.setProperty('--mini-word',progress+'%');}
     }
+    // Rail is line-level progress only (no invented word times for line-timed lyrics).
+    rail.hidden=snap.progress===null;
+    if(snap.progress!==null){const value=String(Math.round(snap.progress*100));if(rail.dataset.progress!==value){rail.dataset.progress=value;rail.style.setProperty('--line-progress',value+'%');}}
   }
   function tick(){if(!document.hidden)paint();}
   host.hidden=true;
-  const unsub=player.onPlayer(ev=>{if(ev==='track'||ev==='state'||ev==='rate')tick();});
-  timer=setInterval(tick,120);
+  const unsub=player.onPlayer(ev=>{if(ev==='track'||ev==='state'||ev==='rate'||ev==='seek')tick();});
+  timer=setInterval(tick,100);
   tick();
-  return ()=>{stopped=true;clearInterval(timer);unsub();host.hidden=true;host.replaceChildren();};
+  return ()=>{stopped=true;clearInterval(timer);unsub();reset();};
 }
