@@ -94,24 +94,20 @@
 .pmd-panel{overflow-y:auto;overscroll-behavior:contain;gap:10px;}
 .pmd .pm-item{flex:none;padding-block:10px;border-radius:24px;}
 .pmd-foot{flex:none;padding-top:5px;}
-/* Recognition: GPU-light orbital illustration in place of a heavy 3D canvas. */
-.recognize-space{--space-ink:#f4edf9;--space-muted:#c6bdd9;color:var(--space-ink);padding:14px;border-radius:32px;background:radial-gradient(ellipse at 50% 25%,#342345 0%,#17162d 45%,#0d0e19 78%);overflow:hidden;isolation:isolate;display:grid;gap:12px;min-width:0;}
-.recognize-mic{color:inherit;background:none;border:0;border-radius:26px;padding:0 5px 13px;font:inherit;display:grid;justify-items:center;gap:6px;cursor:pointer;}
+/* Recognition nebula: real moving point clouds on one Canvas 2D layer. */
+.recognize-space{--space-ink:#f4edf9;--space-muted:#c6bdd9;color:var(--space-ink);padding:14px;border-radius:32px;background:radial-gradient(ellipse at 50% 32%,#29213d 0%,#17162d 45%,#0d0e19 83%);overflow:hidden;isolation:isolate;display:grid;gap:12px;min-width:0;}
+.recognize-mic{color:inherit;background:none;border:0;border-radius:26px;padding:0 5px 13px;font:inherit;display:grid;justify-items:center;gap:6px;cursor:pointer;min-width:0;width:100%;}
 .recognize-mic b{font-size:17px;}
 .recognize-mic small{font-size:12px;color:var(--space-muted);}
-.recognize-orbit{position:relative;width:min(100%,290px);height:174px;margin:auto;display:grid;place-items:center;perspective:300px;isolation:isolate;overflow:hidden;}
-.recognize-starfield{position:absolute;inset:0;background:radial-gradient(circle at 17% 23%,#ddd 0 1px,transparent 2px),radial-gradient(circle at 78% 16%,#c9b9ff 0 1px,transparent 2px),radial-gradient(circle at 89% 62%,#d1e6ff 0 1px,transparent 2px),radial-gradient(circle at 28% 87%,#d1e6ff 0 1px,transparent 2px),radial-gradient(circle at 51% 9%,#f7d8ed 0 1px,transparent 2px),radial-gradient(circle at 9% 67%,#9b93c4 0 1px,transparent 2px);}
-.recognize-ring{position:absolute;left:50%;top:50%;width:86%;height:70%;border:1px solid #b69be870;border-radius:50%;transform:translate(-50%,-50%) rotate(-24deg) rotateX(56deg);}
-.recognize-ring.ring-b{width:74%;height:83%;transform:translate(-50%,-50%) rotate(25deg) rotateX(56deg);border-color:#fac8e65c;}
-.recognize-ring.ring-c{width:60%;height:90%;transform:translate(-50%,-50%) rotate(-56deg) rotateX(62deg);border-color:#cfe3ff4d;}
-.recognize-planet{display:grid;place-items:center;z-index:1;width:102px;height:102px;border-radius:50%;color:#fff;background:radial-gradient(circle at 32% 22%,#fff5ff,#c4a4fd 19%,#7861c2 42%,#352750 70%,#1e1932 95%);box-shadow:inset -12px -14px 22px #180c2a80,0 0 37px #a785ff50;}
-.recognize-planet svg{width:40px;height:40px;filter:drop-shadow(0 2px 5px #26144790);}
-.recognize-moon{position:absolute;z-index:2;left:17%;top:58%;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 30% 25%,#fff4fa,#b785b2 40%,#503c72 86%);box-shadow:0 0 12px #fbc0e55c;}
-.recognize-orbit:not([data-mode="idle"]) .recognize-ring{animation:recognize-spin 3.2s ease-in-out infinite alternate;}
-.recognize-orbit:not([data-mode="idle"]) .recognize-ring.ring-b{animation-direction:alternate-reverse;}
-.recognize-orbit:not([data-mode="idle"]) .recognize-planet{animation:recognize-breathe 1.8s ease-in-out infinite alternate;}
-@keyframes recognize-spin{to{transform:translate(-50%,-50%) rotate(20deg) rotateX(66deg);}}
-@keyframes recognize-breathe{to{transform:scale(1.055);}}
+.recognize-orbit{position:relative;width:min(100%,360px);height:clamp(182px,56vw,224px);margin:auto;display:grid;place-items:center;isolation:isolate;overflow:hidden;border-radius:30px;}
+.recognize-orbit::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 50%,#b5a0ff20,transparent 58%);}
+.recognize-orbit:not(.particles-ready)::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 20% 27%,#ddd 0 1px,transparent 2px),radial-gradient(circle at 75% 16%,#c9b9ff 0 1px,transparent 2px),radial-gradient(circle at 87% 68%,#d1e6ff 0 1px,transparent 2px),radial-gradient(circle at 28% 87%,#d1e6ff 0 1px,transparent 2px);}
+.recognize-particles{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;}
+.recognize-planet{display:grid;place-items:center;z-index:1;width:54px;height:54px;border-radius:50%;color:#fff;background:#1f193bd6;border:1px solid #d5c6fd70;box-shadow:0 0 20px #c4a4fd45;transition:background .3s,border-color .3s,box-shadow .3s;}
+.recognize-planet svg{width:26px;height:26px;}
+.recognize-orbit:not([data-mode="idle"]) .recognize-planet{background:#271d43dc;border-color:#e7d8ff;box-shadow:0 0 23px #bdadff70;}
+.recognize-orbit[data-mode="search"] .recognize-planet{background:#231b38e8;}
+.recognize-progress .recognize-orbit{margin-block:0;}
 .recognize-upload{display:flex;align-items:center;gap:11px;text-align:left;color:inherit;background:#ffffff0b;border:1px dashed #dccdf35b;border-radius:23px;padding:12px;min-height:62px;font:inherit;cursor:pointer;width:100%;}
 .recognize-upload.drop{border-color:#fff;background:#b89aff30;}
 .recognize-upload>span:nth-child(2){flex:1;min-width:0;display:grid;gap:4px;}

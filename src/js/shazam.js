@@ -2,6 +2,7 @@
 import { RECOGNIZE_URL } from './shazam-config.js';
 import { $, h, toast, openSheet, closeSheet, icon } from './ui.js';
 import { mi } from './icons2.js';
+import { createParticleField } from './recognize-particles.js';
 
 const REC_SECONDS = 9;
 const MAX_FILE=7*1024*1024;
@@ -45,15 +46,20 @@ async function ask(blob,signal) {
 }
 
 function orbit(mode){
-  return h('div',{class:'recognize-orbit','data-mode':mode,'aria-hidden':'true'},
-    h('i',{class:'recognize-starfield'}),
-    h('i',{class:'recognize-ring ring-a'}),h('i',{class:'recognize-ring ring-b'}),h('i',{class:'recognize-ring ring-c'}),
-    h('span',{class:'recognize-planet'},icon(mode==='search'?'search':'mic')),
-    h('i',{class:'recognize-moon'}));
+  const canvas=h('canvas',{class:'recognize-particles','aria-hidden':'true'});
+  const symbol=h('span',{class:'recognize-planet'},icon(mode==='search'?'search':'mic'));
+  const el=h('div',{class:'recognize-orbit','data-mode':mode,'aria-hidden':'true'},canvas,symbol);
+  const field=createParticleField(canvas,el);
+  return {el,start:()=>field.start(),destroy:()=>field.destroy(),setMode(next){
+    el.dataset.mode=next;
+    const name=next==='search'?'search':'mic';
+    if(symbol.dataset.icon!==name){symbol.dataset.icon=name;symbol.replaceChildren(icon(name));}
+    field.setMode(next);
+  }};
 }
 function release(op){
   if(op!==operation)return;
-  operation=null;op.cancelled=true;op.observer?.disconnect();
+  operation=null;op.cancelled=true;op.observer?.disconnect();op.visual.destroy();
   clearInterval(op.tick);clearTimeout(op.stopTimer);clearTimeout(op.netTimer);
   op.controller.abort();
   if(op.rec&&op.rec.state!=='inactive')try{op.rec.stop();}catch{}
@@ -72,16 +78,17 @@ function fail(op,e){
   if(op!==operation)return;
   release(op);closeSheet();toast(e?.message||'Не получилось распознать');
 }
-function begin(mode,text){
+function begin(mode,text,visual=null){
   if(operation)return null;
   const label=h('div',{class:'recognize-state-text',role:'status',text});
   const meter=h('span',{class:'recognize-meter','aria-hidden':'true'},h('i'));
-  const sphere=orbit(mode);
-  const op={controller:new AbortController(),cancelled:false,label,meter,sphere};
-  const body=h('div',{class:'recognize-space recognize-progress'},sphere,label,meter,
+  visual=visual?.el.isConnected&&$('#sheet')?.classList.contains('open')?visual:orbit('idle');
+  visual.setMode(mode);
+  const op={controller:new AbortController(),cancelled:false,label,meter,visual};
+  const body=h('div',{class:'recognize-space recognize-progress'},visual.el,label,meter,
     h('button',{class:'btn tonal recognize-cancel',type:'button',onclick:()=>cancel(op)},'Отмена'));
   operation=op;op.body=body;op.abort=()=>cancel(op,false);
-  openSheet('Распознать песню',body);
+  openSheet('Распознать песню',body);visual.start();
   const sheet=$('#sheet');
   op.observer=new MutationObserver(()=>{if(!sheet.classList.contains('open')||!body.isConnected)cancel(op,false);});
   op.observer.observe(sheet,{attributes:true,attributeFilter:['class'],childList:true});
@@ -91,16 +98,16 @@ function begin(mode,text){
 async function recognize(op,blob,onFound){
   if(op!==operation)return;
   if(!blob?.size){fail(op,new Error('Не удалось записать звук.'));return;}
-  op.sphere.dataset.mode='search';op.label.textContent='Ищем совпадение…';op.meter.classList.add('indeterminate');
+  op.visual.setMode('search');op.label.textContent='Ищем совпадение…';op.meter.classList.add('indeterminate');
   op.meter.style.setProperty('--capture','100%');
   op.netTimer=setTimeout(()=>{if(op===operation){op.controller.abort();fail(op,new Error('Сервер не ответил вовремя. Попробуйте снова.'));}},20000);
   try{const result=await ask(blob,op.controller.signal);finish(op,result,onFound);}catch(e){if(op===operation)fail(op,e);}
 }
-export async function listenMic(onFound){
+export async function listenMic(onFound,visual=null){
   if(operation)return;
   if(!RECOGNIZE_URL){toast('Распознавание пока не настроено');return;}
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast('На этом устройстве запись недоступна');return;}
-  const op=begin('permission','Разрешите доступ к микрофону');
+  const op=begin('permission','Разрешите доступ к микрофону',visual);
   if(!op)return;
   let stream;
   try{
@@ -114,7 +121,7 @@ export async function listenMic(onFound){
       clearInterval(op.tick);clearTimeout(op.stopTimer);stream.getTracks().forEach(t=>t.stop());
       if(op===operation)void recognize(op,new Blob(chunks,{type:rec.mimeType||'audio/webm'}),onFound);
     };
-    op.sphere.dataset.mode='listen';op.label.textContent='Слушаем · 9 с';
+    op.visual.setMode('listen');op.label.textContent='Слушаем · 9 с';
     rec.start();
     op.tick=setInterval(()=>{
       if(op!==operation)return;
@@ -125,31 +132,33 @@ export async function listenMic(onFound){
     op.stopTimer=setTimeout(()=>{if(op===operation&&rec.state!=='inactive')try{rec.stop();}catch{fail(op,new Error('Не удалось завершить запись.'));}},REC_SECONDS*1000);
   }catch{if(stream&&op!==operation)stream.getTracks().forEach(t=>t.stop());else fail(op,new Error('Нет доступа к микрофону. Проверьте разрешение.'));}
 }
-async function recognizeFile(file,onFound){
+async function recognizeFile(file,onFound,visual=null){
   if(!file||operation)return;
+  if(visual&&(!visual.el.isConnected||!$('#sheet')?.classList.contains('open')))return;
   if(!RECOGNIZE_URL){toast('Распознавание пока не настроено');return;}
   if(!file.size||file.size>MAX_FILE){toast('Выберите аудио или видео до 7 МБ');return;}
   if(!/^(audio|video)\//.test(file.type||'')&&!/\.(mp3|wav|m4a|ogg|opus|aac|flac|mp4|mov|webm|mkv|3gp)$/i.test(file.name||'')){toast('Нужен аудио- или видеофайл');return;}
-  const op=begin('search','Готовим файл…');
+  const op=begin('search','Готовим файл…',visual);
   if(op)await recognize(op,file,onFound);
 }
-export function pickFile(onFound){
+export function pickFile(onFound,visual=null){
   if(operation)return;
   const input=h('input',{type:'file',accept:'audio/*,video/*'});
-  input.addEventListener('change',()=>void recognizeFile(input.files?.[0],onFound),{once:true});
+  input.addEventListener('change',()=>void recognizeFile(input.files?.[0],onFound,visual),{once:true});
   input.click();
 }
 export function initShazam(onFound){
   const b=$('#mic-btn');
   if(b)b.addEventListener('click',()=>{
     if(operation)return;
-    const upload=h('button',{class:'recognize-upload',type:'button',onclick:()=>pickFile(onFound)},
+    const visual=orbit('idle');
+    const upload=h('button',{class:'recognize-upload',type:'button',onclick:()=>pickFile(onFound,visual)},
       h('span',{class:'recognize-file-icon'},mi('folder')),h('span',{},h('b',{text:'Выбрать файл или видео'}),h('small',{text:'До 7 МБ'})),h('span',{'aria-hidden':'true',text:'›'}));
     upload.addEventListener('dragover',e=>{e.preventDefault();upload.classList.add('drop');});
     upload.addEventListener('dragleave',()=>upload.classList.remove('drop'));
-    upload.addEventListener('drop',e=>{e.preventDefault();upload.classList.remove('drop');void recognizeFile(e.dataTransfer?.files?.[0],onFound);});
-    const mic=h('button',{class:'recognize-mic',type:'button',onclick:()=>void listenMic(onFound),'aria-label':'Послушать микрофоном'},
-      orbit('idle'),h('b',{text:'Послушать микрофоном'}),h('small',{text:'9 секунд звука'}));
-    openSheet('Распознать песню',h('div',{class:'recognize-space recognize-menu'},mic,upload));
+    upload.addEventListener('drop',e=>{e.preventDefault();upload.classList.remove('drop');void recognizeFile(e.dataTransfer?.files?.[0],onFound,visual);});
+    const mic=h('button',{class:'recognize-mic',type:'button',onclick:()=>void listenMic(onFound,visual),'aria-label':'Послушать микрофоном'},
+      visual.el,h('b',{text:'Послушать микрофоном'}),h('small',{text:'9 секунд звука'}));
+    openSheet('Распознать песню',h('div',{class:'recognize-space recognize-menu'},mic,upload));visual.start();
   });
 }

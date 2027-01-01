@@ -9,6 +9,7 @@ on:
       - "scripts/test-*.mjs"
       - "scripts/browser-player.mjs"
       - "scripts/browser-profile.mjs"
+      - "scripts/browser-recognition.mjs"
       - ".github/workflows/build-site.yml"
   workflow_dispatch:
 
@@ -63,6 +64,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/player-test" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
           NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-player.mjs
           NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-profile.mjs
+          NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-recognition.mjs
 
       - name: Commit generated website files
         if: github.ref == 'refs/heads/main'
