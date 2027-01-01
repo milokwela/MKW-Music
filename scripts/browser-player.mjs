@@ -95,5 +95,30 @@ try {
     const result=await probeAudio();
     check(result.ok&&result.range,'silent 250 ms WAV, HTTP 206 and real decoder');
   });
+  // Real CSS transitions on a synthetic phone-sized gesture fixture (no network or audio).
+  const dragPage=await context.newPage();await dragPage.setViewportSize({width:390,height:780});
+  const cssFiles=await Promise.all(['player.css','v33.css','v34.css','social-widgets.css'].map(name=>readFile(new URL('../src/css/'+name,import.meta.url),'utf8')));
+  await dragPage.setContent('<style>'+cssFiles.join('\n')+'\n#mini-player{position:fixed;bottom:0;height:65px;width:100%;touch-action:none} #full-player{background:#24212a}.fp-inner{height:400px}.fp-top{height:64px}</style><div id="mini-player"></div><div id="full-player"><div class="fp-top"></div><div class="fp-inner"></div></div>');
+  const raw=await read('playerui.js');
+  const dragCode=raw.slice(raw.indexOf('let scrim = null;'),raw.indexOf('// Высота дока'));
+  await dragPage.addScriptTag({content:`const $=q=>document.querySelector(q), h=(tag,attrs)=>{const el=document.createElement(tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;};
+    const renderTime=()=>{},dismissMini=()=>{};`+dragCode+'\ninitDrag();window.__open=openFull;window.__close=closeFull;'});
+  await dragPage.evaluate(async()=>{
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const full=document.querySelector('#full-player'),mini=document.querySelector('#mini-player'),head=full.querySelector('.fp-top');
+    const touch=(el,type,y)=>el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'||type==='touchcancel'?[]:[new Touch({identifier:1,target:el,clientX:150,clientY:y})]}));
+    const check=(ok,msg)=>{if(!ok)throw Error(msg);console.log('PASS '+msg);};
+    touch(mini,'touchstart',730);touch(mini,'touchmove',420);await wait(60);
+    check(full.classList.contains('dragging')&&getComputedStyle(full).visibility==='visible','full player follows swipe');
+    touch(mini,'touchend',420);await wait(80);
+    check(full.classList.contains('settling')&&getComputedStyle(full).visibility==='visible','opening keeps compositor layer');
+    await wait(500);check(full.classList.contains('open')&&!full.classList.contains('settling'),'swipe opens full player');
+    touch(head,'touchstart',40);touch(head,'touchmove',360);await wait(40);touch(head,'touchcancel',360);
+    await wait(550);check(full.classList.contains('open'),'cancelled down swipe stays open');
+    touch(head,'touchstart',40);touch(head,'touchmove',360);await wait(40);touch(head,'touchend',360);await wait(80);
+    check(full.classList.contains('settling')&&getComputedStyle(full).visibility==='visible','closing stays visible while moving');
+    await wait(500);check(!full.classList.contains('open')&&getComputedStyle(full).visibility==='hidden','closed player finally hides');
+  });
+  await dragPage.close();
   assert.deepEqual(problems,[]);
 } finally { await browser.close(); }

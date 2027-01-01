@@ -58,7 +58,7 @@ const visible = () => player2On() && !inBg() && $('#full-player').classList.cont
 // The progress itself is read from the media clock, not the old 500 ms UI tick.
 function tick(t){
   raf=0;if(!visible())return;
-  if(fpEl().classList.contains('dragging'))return;
+  if(fpEl().classList.contains('dragging')||fpEl().classList.contains('settling'))return;
   const interval=quality()<=1?33:16;
   if(t-lastDraw>=interval-2){
     const dt=Math.min(.08,(t-last)/1000||.016);last=t;lastDraw=t;
@@ -267,8 +267,8 @@ export function initPlayer2() {
     const fp = fpEl();
     if (fp.classList.contains('lyrics-on') && fp.classList.contains('queue-on')) { fp.classList.remove('queue-on'); $('#fp-queue').classList.remove('on'); }
     if (!fp.classList.contains('open') && fp.classList.contains('out-on')) hideOutPanel();
-    const mode=[fp.classList.contains('open'),panelOpen(),fp.classList.contains('dragging')].join('|');
-    if(useStage()&&mode!==stageMode){stageMode=mode;if(!stageRaf)stageRaf=requestAnimationFrame(()=>{stageRaf=0;syncStage(false);kick();});}
+    const mode=[fp.classList.contains('open'),panelOpen(),fp.classList.contains('dragging'),fp.classList.contains('settling')].join('|');
+    if(useStage()&&!fp.classList.contains('dragging')&&!fp.classList.contains('settling')){if(mode!==stageMode){stageMode=mode;if(!stageRaf)stageRaf=requestAnimationFrame(()=>{stageRaf=0;syncStage(false);kick();});}else kick();}
   }).observe(fpEl(), { attributes: true, attributeFilter: ['class'] });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { mountStage(useStage()); syncStage(true); }, 120); });
@@ -287,11 +287,11 @@ export function initPlayer2() {
   new MutationObserver(() => {
     // замирание снимаем, только когда плеер закрыт совсем (не в начале жеста — иначе оживление всей страницы даёт рывок)
     // пока шторку тянут — ничего не меняем (любая смена посреди жеста даёт рывок)
-    const fp = fpEl(), open = fp.classList.contains('open'), drag = fp.classList.contains('dragging');
+    const fp = fpEl(), open = fp.classList.contains('open'), drag = fp.classList.contains('dragging')||fp.classList.contains('settling');
     clearTimeout(coverT);
     if (drag) return;
-    if (open) coverT = setTimeout(() => document.documentElement.classList.add('fp-cover'), 470);
-    else coverT = setTimeout(() => document.documentElement.classList.remove('fp-cover'), 450); // после того как плеер уехал
+    if (open) document.documentElement.classList.add('fp-cover');
+    else document.documentElement.classList.remove('fp-cover'); // после того как плеер уехал
   }).observe(fpEl(), { attributes: true, attributeFilter: ['class'] });
   // открытие плеера и возвращение на вкладку — перерисовать и запустить волну
 

@@ -1012,7 +1012,8 @@ function openProfileMenu() {
   document.body.appendChild(wrap);
   stopDrawerLyrics=mountDrawerLyrics(lyricsCard,()=>animationReady&&!settling&&!wrap.classList.contains('dragging'));
   // свайп вправо по шторке — закрыть (шторка едет за пальцем)
-  let x0=0,y0=0,dx=0,t0=0,drag='',width=1;
+  let x0=0,y0=0,dx=0,t0=0,drag='',width=1,swallowUntil=0;
+  panel.addEventListener('click',e=>{if(settling||performance.now()<swallowUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
   panel.addEventListener('touchstart',e=>{
     if(settling||e.touches.length!==1)return;
     const t=e.touches[0];x0=t.clientX;y0=t.clientY;dx=0;t0=performance.now();drag='wait';width=panel.offsetWidth||1;
@@ -1030,7 +1031,7 @@ function openProfileMenu() {
   },{passive:true});
   const up=(cancel)=>{
     if(drag!=='active'){drag='';return;}
-    drag='';cancelAnimationFrame(swipeFrame);paint();wrap.classList.remove('dragging');
+    drag='';swallowUntil=performance.now()+350;cancelAnimationFrame(swipeFrame);paint();wrap.classList.remove('dragging');
     if(shouldCloseDrawer(dx,width,performance.now()-t0,cancel)){close();return;}
     panel.style.transition='';bg.style.transition='';
     requestAnimationFrame(()=>{if(!settling){panel.style.transform='translate3d(0,0,0)';bg.style.opacity='1';}});

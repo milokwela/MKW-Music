@@ -27,8 +27,27 @@ function dim(k, live) {
   scrim.style.opacity = String(o);
 }
 let scrimT = 0;
-function openFull() { const f = $('#full-player'); f.style.transform = ''; f.classList.remove('dragging'); f.classList.add('open'); dim(1); renderTime(); }
-function closeFull() { const f = $('#full-player'); f.style.transform = ''; f.classList.remove('dragging'); f.classList.remove('open'); dim(0); }
+let transitionFrame=0,transitionTimer=0;
+function settleFull(open,fromDrag=false){
+  const f=$('#full-player');
+  if(!f)return;
+  if(!fromDrag&&!f.classList.contains('dragging')&&!f.classList.contains('settling')&&f.classList.contains('open')===open)return;
+  cancelAnimationFrame(transitionFrame);clearTimeout(transitionTimer);
+  f.classList.add('settling');
+  // Keep the layer visible until its compositor transition finishes. A cancelled swipe returns to its starting side.
+  const apply=()=>{
+    f.classList.remove('dragging','warm');
+    f.classList.toggle('open',open);
+    f.style.transform=open?'translate3d(0,0,0)':'translate3d(0,100%,0)';
+    dim(open?1:0);
+    if(open)renderTime();
+    transitionTimer=setTimeout(()=>{f.classList.remove('settling');f.style.transform='';},460);
+  };
+  if(fromDrag)transitionFrame=requestAnimationFrame(()=>{transitionFrame=requestAnimationFrame(apply);});
+  else apply();
+}
+function openFull(){settleFull(true);}
+function closeFull(){settleFull(false);}
 
 // Жест: тянем мини-плеер вверх — шторка открывается; тянем большой вниз — закрывается.
 function initDrag() {
@@ -37,6 +56,7 @@ function initDrag() {
   const H = () => window.innerHeight;
   let sx0 = 0, sy = 0, dy = 0, dx = 0, t0 = 0, mode = null, on = false, hs = false;
   const start = (m) => (e) => {
+    if(full.classList.contains('settling')||e.touches.length!==1)return;
     if (m === 'close' && e.target.closest('button, input, .fp-seek') && !e.target.closest('.fp-top')) return;
     if (m === 'close' && e.target.closest('#fp-art') && !e.target.closest('.fp-top')) { /* вертикаль разрешена, горизонталь отменит move */ }
     if (m === 'close' && full.querySelector('.fp-inner').scrollTop > 0) return;
@@ -44,15 +64,15 @@ function initDrag() {
     if (m === 'close' && e.target.closest('#fp-q2, #fp-lyrics, .p2q-list, #fp-out2')) return;
     const pt = e.touches[0]; sy = pt.clientY; sx0 = pt.clientX; dy = 0; dx = 0; hs = false; t0 = Date.now(); mode = m; on = true;
     // готовим заранее, пока палец ещё не сдвинулся: плеер (или приложение под ним) уже нарисован к началу жеста
-    if (m === 'open' && !full.classList.contains('open')) { full.style.transform = `translateY(${H()}px)`; full.classList.add('warm'); }
+    if (m === 'open' && !full.classList.contains('open')) { full.style.transform = `translate3d(0,${H()}px,0)`; full.classList.add('warm'); }
   };
   let pY = 0, pK = 0, pRaf = 0;
   const place = (y, k) => {
     pY = y; pK = k;
-    if (!pRaf) pRaf = requestAnimationFrame(() => { pRaf = 0; if (full.classList.contains('dragging')) { full.style.transform = `translateY(${pY}px)`; dim(pK, true); } });
+    if (!pRaf) pRaf = requestAnimationFrame(() => { pRaf = 0; if (full.classList.contains('dragging')) { full.style.transform = `translate3d(0,${pY}px,0)`; dim(pK, true); } });
   };
   const move = (e) => {
-    if (!on) return;
+    if (!on||e.touches.length!==1||full.classList.contains('settling')) return;
     dy = e.touches[0].clientY - sy;
     dx = e.touches[0].clientX - sx0;
     // мини-плеер вбок — смахнуть (убрать и поставить на паузу)
@@ -65,7 +85,7 @@ function initDrag() {
       mini.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / (mini.offsetWidth || 360)));
       return;
     }
-    if (mode === 'close' && !full.classList.contains('dragging') && Math.abs(e.touches[0].clientX - sx0) > Math.abs(dy)) { on = false; return; }
+    if (mode === 'close' && !full.classList.contains('dragging') && Math.abs(dx)>10&&Math.abs(dx) > Math.abs(dy)*1.25) { on = false; return; }
     if (mode === 'open') {
       if (dy > 0) dy = 0;
       if (dy < -8) { const was = full.classList.contains('dragging'); full.classList.add('dragging'); if (!was) renderTime(); if (e.cancelable) e.preventDefault(); }
@@ -80,29 +100,28 @@ function initDrag() {
     full.classList.remove('warm');
     if (!full.classList.contains('open') && !full.classList.contains('dragging')) full.style.transform = '';
   };
-  const end = () => {
+  const end = (cancel=false) => {
     if (!on) return; on = false;
     if (pRaf) { cancelAnimationFrame(pRaf); pRaf = 0; }
-    setTimeout(unwarm, 0);
+    if(!full.classList.contains('dragging'))unwarm();
     if (hs) {
       hs = false;
       const w = mini.offsetWidth || 360;
       const v = Math.abs(dx) / Math.max(1, Date.now() - t0);
       mini.classList.remove('hswipe');
       swallow = true; setTimeout(() => { swallow = false; }, 350);
-      if (Math.abs(dx) > w * 0.33 || (v > 0.6 && Math.abs(dx) > 40)) dismissMini(dx > 0 ? 1 : -1);
+      if (!cancel&&(Math.abs(dx) > w * 0.33 || (v > 0.6 && Math.abs(dx) > 40))) dismissMini(dx > 0 ? 1 : -1);
       else { mini.style.translate = ''; mini.style.rotate = ''; mini.style.opacity = ''; }
       return;
     }
     const dragging = full.classList.contains('dragging');
     const v = Math.abs(dy) / Math.max(1, Date.now() - t0);
     if (!dragging) return;
-    const far = Math.abs(dy) > H() * 0.25 || v > 0.6;
-    full.classList.remove('dragging');
-    full.style.transform = '';
-    if (mode === 'open') { if (far) full.classList.add('open'); else full.classList.remove('open'); }
-    else if (far) full.classList.remove('open');
-    dim(full.classList.contains('open') ? 1 : 0);
+    const far = !cancel&&(Math.abs(dy)>H()*.25||(Math.abs(dy)>42&&v>.6));
+    // Flush the last input position before starting the transition, even if its RAF was cancelled.
+    full.style.transform=`translate3d(0,${Math.max(0,Math.min(H(),pY))}px,0)`;
+    dim(pK,true);
+    settleFull(mode==='open'?far:!far,true);
     swallow = true; setTimeout(() => { swallow = false; }, 350);
   };
   // плеер могут закрыть и не жестом (открыли профиль, исполнителя) — затемнение всегда следует за его состоянием
@@ -112,8 +131,8 @@ function initDrag() {
   full.addEventListener('touchstart', start('close'), { passive: true });
   for (const el of [mini, full]) {
     el.addEventListener('touchmove', move, { passive: false });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
+    el.addEventListener('touchend',()=>end(false));
+    el.addEventListener('touchcancel',()=>end(true));
   }
   mini.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
   full.addEventListener('click', (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -126,9 +145,8 @@ function initDrag() {
     if (m === 'open' && e.target.closest('#mini-toggle, #mini-next')) return;
     start(m)(fake(e));
     const mv = (ev) => { move(fake(ev)); if (full.classList.contains('dragging')) document.body.classList.add('drag-mouse'); };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); document.body.classList.remove('drag-mouse'); end(); };
-    window.addEventListener('pointermove', mv);
-    window.addEventListener('pointerup', up);
+    const up = (ev) => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel',up); document.body.classList.remove('drag-mouse'); end(ev?.type==='pointercancel'); };
+    if(on){window.addEventListener('pointermove', mv);window.addEventListener('pointerup', up);window.addEventListener('pointercancel',up);}
   };
   mini.addEventListener('pointerdown', mouseStart('open'));
   full.addEventListener('pointerdown', mouseStart('close'));
