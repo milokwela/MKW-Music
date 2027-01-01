@@ -2,10 +2,12 @@ name: Build and publish MKW Music website
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/playback-*']
     paths:
       - "src/**"
       - "scripts/build.sh"
+      - "scripts/test-*.mjs"
+      - "scripts/browser-player.mjs"
       - ".github/workflows/build-site.yml"
   workflow_dispatch:
 
@@ -48,16 +50,20 @@ jobs:
           node --check app.js
           node --check mkw-newyear.js
           node --check sw.js
-          node --experimental-default-type=module --test scripts/test-playback-clock.mjs
-          node --experimental-default-type=module --test scripts/test-lyrics-timing.mjs
-          node --experimental-default-type=module --test scripts/test-lyrics-network.mjs scripts/test-admin-perf.mjs
-          node --experimental-default-type=module --test scripts/test-import-format.mjs
+          node --experimental-default-type=module --test scripts/test-*.mjs
           node -e "const v=require('./version.json').v;if(v!==process.env.VERSION)throw new Error('version.json mismatch: '+v)"
           grep -F "mkw-newyear.js?v=$VERSION" index.html
           grep -F "mkw-v$VERSION" sw.js
           git diff --check
 
+      - name: Check media playback in Chrome with silent fixtures
+        timeout-minutes: 3
+        run: |
+          npm install --prefix "$RUNNER_TEMP/player-test" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-player.mjs
+
       - name: Commit generated website files
+        if: github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
