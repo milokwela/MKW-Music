@@ -186,14 +186,40 @@ async function fetchTracksFresh(q, signal) {
   }
 }
 
-function refreshSearchCache(q) {
+function refreshSearchCache(q, signal) {
   const key = queryKey(q);
-  if (searchRefreshes.has(key)) return searchRefreshes.get(key);
-  const task = fetchTracksFresh(q).then((tracks) => { rememberSearch(q, tracks); return tracks; }).finally(() => searchRefreshes.delete(key));
-  searchRefreshes.set(key, task);
-  return task;
+  let job = searchRefreshes.get(key);
+  if (!job) {
+    const controller = new AbortController();
+    job = { controller, readers: 0, keep: false };
+    job.task = fetchTracksFresh(q, controller.signal).then(tracks => {
+      if (!controller.signal.aborted) rememberSearch(q, tracks);
+      return tracks;
+    }).finally(() => {
+      if (searchRefreshes.get(key) === job) searchRefreshes.delete(key);
+    });
+    searchRefreshes.set(key, job);
+  }
+  // Recommendations and cache refreshes have no cancellation signal.
+  if (!signal) { job.keep = true; return job.task; }
+  job.readers++;
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      reject(new DOMException('aborted','AbortError'));
+      job.readers--;
+      // Enter cancels live search before subscribing again in the same turn.
+      queueMicrotask(() => {
+        if (job.readers || job.keep || searchRefreshes.get(key) !== job) return;
+        searchRefreshes.delete(key);
+        job.controller.abort();
+      });
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    job.task.then(resolve,reject).finally(() => signal.removeEventListener('abort',cancel));
+  });
 }
 export async function searchTracks(term, signal) {
+  if (signal?.aborted) throw new DOMException('aborted','AbortError');
   const q = String(term).trim();
   if (!q) return [];
   const cached = readSearchCache()[queryKey(q)];
@@ -201,10 +227,7 @@ export async function searchTracks(term, signal) {
     if (Date.now() - Number(cached.at || 0) > SEARCH_REFRESH_AGE) refreshSearchCache(q).catch(()=>{});
     return cached.tracks;
   }
-  if (!signal) return refreshSearchCache(q);
-  const tracks = await fetchTracksFresh(q, signal);
-  rememberSearch(q, tracks);
-  return tracks;
+  return refreshSearchCache(q, signal);
 }
 
 export function mapDeezer(r) {

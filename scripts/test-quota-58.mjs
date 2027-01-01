@@ -14,13 +14,13 @@ const quotaModule = new URL('../src/js/youtube-quota.js',import.meta.url);
 const {searchBlock,noteSearchError,searchProblem} = await import(quotaModule.href);
 const err=reason=>({error:{errors:[{reason}]}});
 const fakeModule=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
-async function loadYT() {
+async function loadYT(instance='main') {
   const source = (await readFile(new URL('../src/js/youtube.js',import.meta.url),'utf8'))
     .replace(/import .* from '.\/config.js';/,"const YOUTUBE_API_KEY='test-key';")
     .replace(/import .* from '.\/shazam-config.js';/,"const RECOGNIZE_URL='';")
     .replace(/import .* from '.\/android-network.js';/,"const mirrorDelayMs=()=>0, mirrorLimit=()=>0, recordNetworkLatency=()=>{};")
     .replace("'./youtube-quota.js'",JSON.stringify(quotaModule.href));
-  return import(fakeModule(source));
+  return import(fakeModule(source+'\n// '+instance));
 }
 test('403 for referrer, 429 with Retry-After and quotaExceeded are different states', async()=>{
   const now = Date.parse('2027-01-01T07:56:00Z');
@@ -38,6 +38,41 @@ test('403 for referrer, 429 with Retry-After and quotaExceeded are different sta
   noteSearchError(403,err('dailyLimitExceeded'),null,summer);
   assert.equal(searchBlock(summer+59999),'daily');
   assert.equal(searchBlock(summer+60000),'');
+});
+test('a different tab can report quota exhaustion and a late error cannot shorten Retry-After',async t=>{
+  const win=globalThis.window=new EventTarget();
+  const key='mkw.yt.search.break.v1';
+  t.after(()=>{delete globalThis.window;localStorage.removeItem(key);});
+  const tab=await import(quotaModule.href+'?second-tab');
+  const now=Date.parse('2027-01-01T04:30:00Z');
+  tab.noteSearchError(429,null,'120',now);
+  tab.noteSearchError(403,err('forbidden'),null,now+1000);
+  assert.equal(tab.searchBlock(now+90000),'busy');
+  const other=await import(quotaModule.href+'?first-tab');
+  other.noteSearchError(403,err('quotaExceeded'),null,now+91000);
+  win.dispatchEvent(Object.assign(new Event('storage'),{key}));
+  assert.equal(tab.searchBlock(now+92000),'daily');
+  assert.equal(tab.searchBlock(now+130000),'daily');
+});
+test('a failed lookup does not block a retry after connection returns',async t=>{
+  const savedFetch=globalThis.fetch;
+  const win=globalThis.window=new EventTarget();
+  t.after(()=>{globalThis.fetch=savedFetch;delete globalThis.window;});
+  const yt=await loadYT('reconnect');
+  const track={id:'offline-test',title:'Connection',artist:'Test'};
+  let calls=0;
+  globalThis.fetch=async url=>{
+    if(url.includes('/videos?'))return Response.json({items:[]});
+    calls++;
+    if(calls===1)throw Error('offline');
+    return Response.json({items:[{id:{videoId:'123456789ab'},snippet:{title:'Connection',channelTitle:'Test'}}]});
+  };
+  assert.equal(await yt.findYouTubeId(track),null);
+  assert.equal(await yt.findYouTubeId(track),null);
+  assert.equal(calls,1);
+  win.dispatchEvent(new Event('online'));
+  assert.equal(await yt.findYouTubeId(track),'123456789ab');
+  assert.equal(calls,2);
 });
 test('one request per selected recording, no quota used for known ID, expired and unrelated IDs do not leak',async t=>{
   const savedFetch=globalThis.fetch;
@@ -116,15 +151,18 @@ test('a catalogue URL can only be supplied by a trusted release entry and an exa
   assert.throws(()=>recordingIndex([{...base,url:base.url+'?key=test'}]));
 });
 
-test('fast country results cancel backup catalogue requests and concurrent callers share one lookup',async t=>{
-  const savedFetch=globalThis.fetch;
-  t.after(()=>{globalThis.fetch=savedFetch;});
+async function loadCatalog(){
   const source=(await readFile(new URL('../src/js/catalog.js',import.meta.url),'utf8'))
     .replace(/import .* from '.\/jsonp.js';/,'const jsonp=async()=>{throw Error("unexpected network")};')
     .replace(/import .* from '.\/config.js';/,"const ITUNES_COUNTRIES=['RU','US','GB'];")
     .replace(/import .* from '.\/shazam-config.js';/,"const RECOGNIZE_URL='https://example.invalid';")
     .replace(/import .* from '.\/android-network.js';/,"const leanNetworkMode=()=>false,searchCountryLimit=()=>3,recordNetworkLatency=()=>{};");
-  const {searchTracks}=await import(fakeModule(source));
+  return import(fakeModule(source));
+}
+test('fast country results cancel backup catalogue requests and concurrent callers share one lookup',async t=>{
+  const savedFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=savedFetch;});
+  const {searchTracks}=await loadCatalog();
   const seen=[];
   globalThis.fetch=async url=>{
     seen.push(url);
@@ -138,6 +176,51 @@ test('fast country results cancel backup catalogue requests and concurrent calle
   await new Promise(r=>setTimeout(r,550));
   assert.equal(seen.length,3,'cancelled backup must never be sent');
   assert.ok(seen.every(s=>s.includes('country=RU')));
+});
+test('live search, Enter and recommendations share work while callers cancel independently',async t=>{
+  const savedFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=savedFetch;});
+  const {searchTracks}=await loadCatalog();
+  const requests=[];
+  globalThis.fetch=(_, {signal})=>new Promise((resolve,reject)=>{
+    requests.push({signal,resolve});
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+  });
+  const ac=new AbortController(), next=new AbortController();
+  const live=searchTracks('live artist',ac.signal);
+  const cancelled=assert.rejects(live,{name:'AbortError'});
+  ac.abort();
+  const explicit=searchTracks(' Live   Artist ',next.signal);
+  const feed=searchTracks('LIVE ARTIST');
+  await cancelled;
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].signal.aborted,false);
+  requests[0].resolve(Response.json({results:[{trackId:17,trackName:'Sample'}]}));
+  assert.deepEqual(await explicit,await feed);
+  next.abort();
+  await assert.rejects(searchTracks('live artist',next.signal),{name:'AbortError'});
+});
+test('the last cancelled search stops its network requests, and a later retry is fresh',async t=>{
+  const savedFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=savedFetch;});
+  const {searchTracks}=await loadCatalog();
+  const signals=[];
+  globalThis.fetch=(_, {signal})=>new Promise((resolve,reject)=>{
+    signals.push(signal);
+    if(signals.length===2)resolve(Response.json({results:[{trackId:42}]}));
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+  });
+  const first=new AbortController(), second=new AbortController();
+  const one=searchTracks('another artist',first.signal);
+  const two=searchTracks('another artist',second.signal);
+  first.abort();
+  await assert.rejects(one,{name:'AbortError'});
+  assert.equal(signals[0].aborted,false);
+  second.abort();
+  await assert.rejects(two,{name:'AbortError'});
+  assert.equal(signals[0].aborted,true);
+  assert.equal((await searchTracks('another artist'))[0].id,'42');
+  assert.equal(signals.length,2);
 });
 test('a known video link remains usable when metadata cannot load', async t=>{
   const savedFetch=globalThis.fetch;

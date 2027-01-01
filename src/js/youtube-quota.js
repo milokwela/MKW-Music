@@ -2,6 +2,10 @@
 // Ошибка сети, недоступное видео и запрет для конкретного сайта — не лимит.
 const key = 'mkw.yt.search.break.v1';
 let current;
+// Other tabs share this origin's quota. Read the latest value on next use.
+globalThis.window?.addEventListener('storage', e => {
+  if (e.key === key || e.key === null) current = undefined;
+});
 const pacific = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'});
 export function searchBlock(now = Date.now()) {
   if (current === undefined) {
@@ -19,8 +23,10 @@ export function noteSearchError(status, data, retryAfter, now = Date.now()) {
   const busy = status === 429 || reason.some(r => r === 'rateLimitExceeded' || r === 'userRateLimitExceeded');
   if (searchBlock(now) === 'daily' || !(daily || busy || status === 403 || status === 400 || status === 401)) return;
   const ms = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : retryAfter ? Date.parse(retryAfter) - now : 0;
+  const until = now + Math.max(1000, ms || 60000);
+  if (!daily && current?.until > until) return;
   current = daily ? {kind:'daily', day:pacific.format(now)}
-    : {kind:busy ? 'busy' : 'denied', until:now + Math.max(1000, ms || 60000)};
+    : {kind:busy ? 'busy' : 'denied', until};
   try { localStorage.setItem(key, JSON.stringify(current)); } catch {}
 }
 export function searchProblem(kind = searchBlock()) {

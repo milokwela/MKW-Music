@@ -142,6 +142,9 @@ export function canonKey(track) {
 }
 const findPending = new Map();
 const misses = new Map();
+// A transient failure belongs to the old connection. Keep the actual API
+// cooldown and successful matches in place when connectivity returns.
+globalThis.window?.addEventListener('online', () => misses.clear());
 export function peekYouTubeId(track) {
   if (!track) return null;
   if (validId(track.ytId)) return track.ytId;
