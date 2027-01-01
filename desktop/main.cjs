@@ -2,6 +2,8 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+const { DEFAULT_ROUTE, validateRoute, applyRoute, checkConnection } = require('./connection.cjs');
 const { createDiscordPresence } = require('./discord.cjs');
 const { createUpdater } = require('./updater.cjs');
 const { fitWindowBounds } = require('./window-layout.cjs');
@@ -39,6 +41,12 @@ const DEFAULT_SETTINGS = Object.freeze({
 let desktopSettings = { ...DEFAULT_SETTINGS };
 let mainWindow = null;
 let islandWindow = null;
+let connectionWindow = null;
+let connectionRoute = { ...DEFAULT_ROUTE };
+let connectionWarning = '';
+let connectionBusy = false;
+const CONNECTION_PAGE = pathToFileURL(path.join(__dirname, 'connection.html')).href;
+const OFFLINE_PAGE = pathToFileURL(path.join(__dirname, 'offline.html')).href;
 let tray = null;
 let quitting = false;
 let launchHidden = false;
@@ -508,6 +516,112 @@ function openSettingsWindow() {
   mainWindow.webContents.send('mkw:settings:open');
 }
 
+function connectionPath() { return path.join(app.getPath('userData'), 'connection.json'); }
+
+function saveConnectionRoute(route) {
+  const file = connectionPath();
+  const temp = file + '.tmp';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(temp, JSON.stringify(route, null, 2), 'utf8');
+    fs.renameSync(temp, file);
+  } finally { if (fs.existsSync(temp)) fs.rmSync(temp, { force: true }); }
+}
+
+async function restoreConnectionRoute(ses) {
+  try {
+    let saved = DEFAULT_ROUTE;
+    if (fs.existsSync(connectionPath())) saved = JSON.parse(fs.readFileSync(connectionPath(), 'utf8'));
+    connectionRoute = await applyRoute(ses, saved);
+  } catch (error) {
+    console.warn('Не удалось восстановить маршрут подключения:', error.message);
+    connectionRoute = { ...DEFAULT_ROUTE };
+    connectionWarning = 'Сохранённый маршрут не удалось восстановить. Выбран обычный режим; проверь параметры.';
+    try { await applyRoute(ses, DEFAULT_ROUTE); }
+    catch { connectionWarning = 'Не удалось настроить подключение. Перезапусти MKW.'; }
+  }
+}
+
+function openConnectionWindow() {
+  if (connectionWindow && !connectionWindow.isDestroyed()) {
+    connectionWindow.show(); connectionWindow.focus(); return;
+  }
+  showMainWindow();
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const win = new BrowserWindow({
+    parent: mainWindow, modal: true, width: 540, height: 720,
+    minWidth: 420, minHeight: 420, show: false, title: 'Подключение MKW',
+    autoHideMenuBar: true, backgroundColor: '#15121b', icon: getIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, 'connection-preload.cjs'),
+      partition: 'mkw-connection-ui', contextIsolation: true, nodeIntegration: false,
+      sandbox: true, webSecurity: true
+    }
+  });
+  connectionWindow = win;
+  win.removeMenu();
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.on('closed', () => { if (connectionWindow === win) connectionWindow = null; });
+  win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show(); });
+  win.loadFile(path.join(__dirname, 'connection.html')).catch(() => { if (!win.isDestroyed()) win.destroy(); });
+}
+
+function isConnectionSender(event) {
+  return connectionWindow && !connectionWindow.isDestroyed() &&
+    event.sender === connectionWindow.webContents &&
+    event.senderFrame === connectionWindow.webContents.mainFrame &&
+    event.senderFrame.url === CONNECTION_PAGE;
+}
+
+ipcMain.on('mkw:connection:open', event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame) return;
+  if (isAppUrl(event.senderFrame.url) || event.senderFrame.url === OFFLINE_PAGE) openConnectionWindow();
+});
+
+ipcMain.handle('mkw:connection:get', event => {
+  if (!isConnectionSender(event)) throw new Error('Недоступно');
+  return { route: connectionRoute, warning: connectionWarning };
+});
+
+ipcMain.handle('mkw:connection:apply', async (event, input) => {
+  if (!isConnectionSender(event)) throw new Error('Недоступно');
+  if (connectionBusy) return { ok: false, route: connectionRoute, message: 'Уже выполняется проверка или изменение маршрута.' };
+  connectionBusy = true;
+  const previous = connectionRoute;
+  const ses = session.defaultSession;
+  try {
+    const next = validateRoute(input);
+    if (JSON.stringify(previous) !== JSON.stringify(next) || connectionWarning) {
+      try {
+        await applyRoute(ses, next, { close: true });
+        saveConnectionRoute(next);
+      } catch (error) {
+        try { await applyRoute(ses, previous, { close: true }); }
+        catch {
+          connectionRoute = { ...DEFAULT_ROUTE };
+          try { await applyRoute(ses, DEFAULT_ROUTE, { close: true }); } catch {}
+          connectionWarning = 'Не удалось восстановить предыдущий маршрут. Перезапусти MKW.';
+        }
+        throw new Error('Маршрут не сохранён. ' + (connectionWarning || 'Проверь настройки и повтори.'));
+      }
+    }
+    connectionRoute = next;
+    connectionWarning = '';
+    return { ok: true, route: connectionRoute };
+  } catch (error) {
+    return { ok: false, route: connectionRoute, message: error.message };
+  } finally { connectionBusy = false; }
+});
+
+ipcMain.handle('mkw:connection:check', async event => {
+  if (!isConnectionSender(event) || connectionBusy) throw new Error('Недоступно');
+  connectionBusy = true;
+  try { return await checkConnection(session.defaultSession); }
+  finally { connectionBusy = false; }
+});
+
 function createTray() {
   if (tray) return;
   tray = new Tray(getIcon().resize({ width: 16, height: 16 }));
@@ -515,6 +629,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Открыть MKW Music', click: showMainWindow },
     { label: 'Настройки Windows', click: openSettingsWindow },
+    { label: 'Подключение MKW', click: openConnectionWindow },
     { label: 'Проверить обновления Windows', click: () => updater && updater.check() },
     { type: 'separator' },
     { label: 'Предыдущий трек', click: () => sendMediaAction('previous') },
@@ -596,8 +711,10 @@ ipcMain.handle('mkw:window:action', (event, action) => {
 });
 
 const allowedPermissions = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   loadDesktopSettings();
+  const ses = session.defaultSession;
+  await restoreConnectionRoute(ses);
   updater = createUpdater({
     app,
     Notification,
@@ -617,7 +734,6 @@ app.whenReady().then(() => {
   });
   updater.setEnabled(desktopSettings.autoUpdate);
   discordPresence.setEnabled(desktopSettings.discordEnabled);
-  const ses = session.defaultSession;
   ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
     let origin = '';
     try { origin = new URL(details.requestingUrl || '').origin; }

@@ -20,8 +20,9 @@ a{display:inline-flex;align-items:center;background:#ffffff12;color:#f7f2fa}
 #message{min-height:18px;margin-top:14px;color:#aaa4b2;font-size:11px}
 </style>
 </head>
-<body><main><div class="mark">M</div><h1>Не удалось подключиться</h1><p>Проверь интернет-соединение. Музыкальный каталог MKW Music загружается с сайта.</p><div class="actions"><button id="retry" type="button">Повторить подключение</button><a href="https://mkwmusic.ru/" target="_blank" rel="noreferrer">Открыть в браузере</a></div><div id="message" role="status" aria-live="polite"></div></main>
+<body><main><div class="mark">M</div><h1>Не удалось подключиться</h1><p>Проверь интернет-соединение. Музыкальный каталог MKW Music загружается с сайта.</p><div class="actions"><button id="retry" type="button">Повторить подключение</button><button id="connection" type="button">Настроить подключение</button><a href="https://mkwmusic.ru/" target="_blank" rel="noreferrer">Открыть в браузере</a></div><div id="message" role="status" aria-live="polite"></div></main>
 <script>
+document.getElementById('connection').addEventListener('click',()=>window.mkwDesktop?.openConnection());
 document.getElementById('retry').addEventListener('click',()=>{
   const button=document.getElementById('retry');
   button.disabled=true;button.textContent='Подключаемся…';

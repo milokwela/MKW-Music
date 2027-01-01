@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Подключение · MKW Music</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;color:#f8f2f8;background:radial-gradient(ellipse at 100% 0%,#3b253d,transparent 65%),#15121b;font:14px/1.5 "Segoe UI",sans-serif}h1{font-size:25px;letter-spacing:-.04em;margin:0 0 6px}p{color:#c8becd;margin:0 0 16px;font-size:13px}fieldset{border:1px solid #ffffff24;border-radius:20px;margin:12px 0;padding:16px;background:#ffffff06}legend{padding:0 6px;color:#f1a8cd;font-weight:650}label{display:block;margin:10px 0}label span{display:block;font-size:12px;color:#d4cbd7;margin-bottom:4px}select,input{font:inherit;color:#fff;accent-color:#ed8abb}select,input:not([type=radio]){width:100%;padding:10px 12px;border:1px solid #ffffff28;border-radius:12px;background:#25202c}input[type=radio]{margin-right:8px}small{display:block;color:#b1a7b5;font-size:12px}#proxy:not([hidden]){display:grid;grid-template-columns:1fr 100px;gap:8px}#proxy label:first-child,#proxy small{grid-column:1/-1}button{border:0;border-radius:14px;padding:12px 15px;cursor:pointer;background:#ffffff16;color:#fff;font:650 13px "Segoe UI",sans-serif}button.primary{background:#ee91c0;color:#23121e}button:disabled,fieldset:disabled{opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f4a8d1;outline-offset:3px}.buttons{display:flex;flex-wrap:wrap;gap:8px}#status{margin-top:14px;min-height:22px;white-space:pre-line;font-size:12px;color:#d5c8da;overflow-wrap:anywhere}#results{list-style:none;padding:0;margin:12px 0}#results li{border-top:1px solid #ffffff16;padding:8px 0;color:#ddd4e2}#results li.ok{color:#a7e8c3}
+</style>
+</head>
+<body>
+<h1>Подключение MKW</h1>
+<p>Если плеер YouTube недоступен, проверь соединение или укажи доверенный прокси. Настройка действует только в MKW Music.</p>
+<fieldset id="route"><legend>Маршрут</legend>
+<label><input name="mode" type="radio" value="system" checked>Обычный (настройки Windows)</label>
+<label><input name="mode" type="radio" value="direct">Напрямую, без системного прокси</label>
+<label><input name="mode" type="radio" value="proxy">Прокси для YouTube</label>
+<div id="proxy" hidden>
+<label><span>Тип</span><select id="type"><option value="socks5">SOCKS5 (локальный)</option><option value="http">HTTP (локальный)</option><option value="https">HTTPS (доверенный сервер)</option></select></label>
+<label><span>Адрес</span><input id="host" type="text" value="127.0.0.1" maxlength="253" spellcheck="false" autocomplete="off"></label>
+<label><span>Порт</span><input id="port" inputmode="numeric" type="text" value="1080" maxlength="5"></label>
+<small>Требуется уже работающий прокси; MKW не запускает сторонние программы и не меняет сеть Windows. Другие соединения MKW идут напрямую. Пароль не поддерживается.</small>
+</div></fieldset>
+<div class="buttons"><button class="primary" id="apply" disabled>Сохранить маршрут</button><button id="check" disabled>Проверить подключение</button></div>
+<div id="status" role="status" aria-live="polite">Загрузка…</div>
+<ul id="results" aria-live="polite"></ul>
+<small>Проверка проверяет сайт и официальный скрипт плеера, не скачивает песни и не гарантирует доступность конкретных записей.</small>
+<script src="connection-ui.js"></script>
+</body></html>

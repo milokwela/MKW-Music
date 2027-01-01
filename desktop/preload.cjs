@@ -89,8 +89,9 @@ function attachWheelScrollBridge(doc, view) {
 
 contextBridge.exposeInMainWorld('mkwDesktop', {
   isDesktop: true,
-  version: '0.8.1', // Keep in sync with desktop/package.json; verified by preload-sandbox.test.cjs
+  version: '0.8.2', // Keep in sync with desktop/package.json; verified by preload-sandbox.test.cjs
   openSettings: () => ipcRenderer.send('mkw:open-settings'),
+  openConnection: () => ipcRenderer.send('mkw:connection:open'),
   getSettings: () => ipcRenderer.invoke('mkw:settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('mkw:settings:set', patch),
   checkUpdates: () => ipcRenderer.invoke('mkw:updates:check'),
@@ -164,6 +165,9 @@ function openWindowsSettingsPanel() {
             <label><span><b>Discord Rich Presence</b><small>Трек, исполнитель и живая шкала времени.</small></span><input type="checkbox" data-setting="discordEnabled"></label>
             <label><span><b>Глобальные клавиши</b><small>Управление музыкой из других приложений.</small></span><input type="checkbox" data-setting="globalHotkeys"></label>
             <div class="mkw-ws-discord" id="mkw-ws-discord" role="status">Подключение к Discord…</div>
+          </section>
+          <section class="mkw-ws-group"><h3>ПОДКЛЮЧЕНИЕ</h3>
+            <label><span><b>Доступ к плееру</b><small>Проверка соединения, обычный режим или доверенный прокси для YouTube.</small></span><button id="mkw-ws-connection" type="button">Настроить</button></label>
           </section>
           <section class="mkw-ws-group"><h3>ОБНОВЛЕНИЯ</h3>
             <label><span><b>Загружать автоматически</b><small>Проверять при запуске и затем раз в 4 часа.</small></span><input type="checkbox" data-setting="autoUpdate"></label>
@@ -295,6 +299,7 @@ function openWindowsSettingsPanel() {
     } catch { status.textContent = 'Не удалось сохранить настройку'; }
     finally { control.disabled = false; }
   }));
+  root.querySelector('#mkw-ws-connection').addEventListener('click', () => window.mkwDesktop?.openConnection());
   root.querySelector('#mkw-ws-check').addEventListener('click', async () => {
     status.textContent = 'Проверяем обновления…';
     root.querySelector('#mkw-ws-check').disabled = true;
