@@ -20,6 +20,16 @@ const artistKeys = /^(artist name s|artist name|artist s|artist|artists|artists 
 const header = s => normalize(s).replace(/_/g,' ');
 function fromJson(data) {
   let found=[];
+  // MKW exports preserve playlist membership in JSON. The existing import
+  // wizard imports the chosen file as one list; the original groups stay in
+  // the portable archive. Accept titles without an artist as well.
+  if(data?.format==='mkw-library-v1'&&Array.isArray(data.collections)){
+    for(const c of data.collections)if(Array.isArray(c?.tracks))for(const t of c.tracks){
+      if(typeof t?.title==='string'&&t.title.trim())found.push({title:clean(t.title),artist:name(t.artist)});
+      if(found.length>20000)return found;
+    }
+    return found;
+  }
   const walk=(v,depth=0)=>{
     if(depth>8||found.length>20000||!v||typeof v!=='object') return;
     if(Array.isArray(v)){v.forEach(x=>walk(x,depth+1));return;}

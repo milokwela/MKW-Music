@@ -1,0 +1,74 @@
+/* MKW Transfer — two compact actions and one-shot arrivals. */
+.lib-transfer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:5px 0 14px}
+.lib-transfer-card{position:relative;min-width:0;min-height:66px;display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:22px;text-align:left;color:var(--on-surface);border:1px solid color-mix(in srgb,var(--on-surface) 10%,transparent);background:linear-gradient(130deg,color-mix(in srgb,var(--primary) 17%,var(--surface)),var(--surface) 85%);transition:transform .17s,background .2s}
+.lib-transfer-card.out{background:linear-gradient(130deg,color-mix(in srgb,var(--primary) 7%,var(--surface)),var(--surface) 95%)}
+.lib-transfer-card:active{transform:scale(.975)}
+.lib-transfer-card:focus-visible,.exp-format:focus-visible,.exp-select-all:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.lib-transfer-symbol{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:15px;background:var(--primary-container);color:var(--on-primary-container)}
+.lib-transfer-symbol .mi{width:22px;height:22px}
+.lib-transfer-card.out .lib-transfer-symbol{background:color-mix(in srgb,var(--on-surface) 9%,transparent);color:var(--on-surface)}
+.lib-transfer-card.out .lib-transfer-symbol .mi{transform:rotate(180deg)}
+.lib-transfer-copy{display:grid;gap:3px;flex:1;min-width:0}
+.lib-transfer-copy b{font-size:14px;font-weight:760;line-height:1.25}
+.lib-transfer-copy small{font-size:11px;line-height:1.25;color:var(--on-surface-var);overflow-wrap:anywhere}
+.lib-transfer-chevron{font-size:22px;line-height:1;color:var(--on-surface-var);flex:none}
+.imp-arrival-hero,.exp-hero{position:relative;display:flex;align-items:center;gap:13px;min-height:92px;padding:14px;border-radius:24px;border:1px solid color-mix(in srgb,var(--primary) 18%,transparent);background:radial-gradient(ellipse at 3% 0%,color-mix(in srgb,var(--primary) 25%,transparent),transparent 80%),var(--surface);overflow:hidden}
+.imp-arrival-hero h3,.exp-hero h3{font-size:15px;line-height:1.27;margin:0 0 5px;font-weight:780}
+.imp-arrival-hero p,.exp-hero p{font-size:12px;color:var(--on-surface-var);line-height:1.42;margin:0}
+.imp-arrival-art{position:relative;display:grid;place-items:center;width:90px;height:76px;flex:none}
+.imp-arrival-art img,.exp-hero-logo img{display:block;width:56px;height:56px;object-fit:contain;border-radius:18px;position:relative;z-index:1;background:var(--surface)}
+.imp-arrival-orbit{position:absolute;width:85px;height:36px;border:1px solid color-mix(in srgb,var(--primary) 44%,transparent);border-radius:50%;transform:rotate(-26deg)}
+.imp-arrival-orbit.second{transform:rotate(33deg);opacity:.65}
+.imp-arrival-star{position:absolute;color:var(--primary);z-index:2;line-height:1;font-size:15px}
+.imp-arrival-star.first{left:2px;top:7px}.imp-arrival-star.last{right:3px;bottom:8px}
+.imp-v2 .imp-services.imp-service-arrival{gap:9px}
+.imp-v2 .imp-service-arrival .imp-service{min-height:68px;border-radius:21px;background:linear-gradient(130deg,color-mix(in srgb,var(--service) 11%,var(--surface)),var(--surface) 90%);border-color:color-mix(in srgb,var(--service) 19%,transparent);overflow:hidden;min-width:0;gap:9px}
+.imp-v2 .imp-service-arrival .imp-service:last-child{grid-column:1/-1;min-height:52px}
+.imp-v2 .imp-service-arrival .imp-service b{overflow-wrap:anywhere;font-weight:740}
+.imp-v2 .imp-service-arrival .imp-service .imp-service-logo,.imp-v2 .imp-service-arrival .imp-service .imp-service-mark{animation:mkw-service-drop .57s cubic-bezier(.22,.75,.22,1.1) both;animation-delay:calc(65ms + var(--arrival,0)*55ms)}
+.imp-v2 .imp-service-arrival .imp-service b{animation:mkw-service-label .32s ease both;animation-delay:calc(80ms + var(--arrival,0)*55ms)}
+.imp-arrival-art img{animation:mkw-logo-settle .5s cubic-bezier(.2,.8,.25,1.15) both}
+.imp-arrival-star{animation:mkw-arrival-star .7s .17s ease both}
+@keyframes mkw-service-drop{0%{opacity:0;transform:translate3d(0,-46px,0) scale(.58) rotate(-16deg)}62%{opacity:1;transform:translate3d(0,5px,0) scale(1.1) rotate(4deg)}85%{opacity:1;transform:translate3d(0,-2px,0) scale(.99) rotate(-2deg)}100%{opacity:1;transform:none}}
+@keyframes mkw-service-label{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:none}}
+@keyframes mkw-logo-settle{from{opacity:0;transform:translateY(-24px) scale(.7) rotate(-10deg)}to{opacity:1;transform:none}}
+@keyframes mkw-arrival-star{0%{opacity:0;transform:scale(.2) rotate(-30deg)}55%{opacity:1;transform:scale(1.35) rotate(12deg)}100%{opacity:1;transform:none}}
+.mkw-export{display:grid;gap:11px}
+.mkw-export h3{font-size:14px;font-weight:760;line-height:1.3;margin:0}
+.exp-hero-logo{display:grid;place-items:center;width:66px;height:66px;border-radius:22px;flex:none;background:color-mix(in srgb,var(--primary) 15%,var(--surface))}
+.exp-hero-logo img{width:50px;height:50px;border-radius:15px}
+.exp-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.exp-select-all{color:var(--primary);font-size:12px;font-weight:750;min-height:34px;padding:4px 6px;border-radius:10px;text-align:right}
+.exp-select-all:disabled{opacity:.45}
+.exp-collections{display:grid;gap:6px;max-height:216px;overflow-y:auto;overscroll-behavior:contain}
+.exp-collection{display:flex;align-items:center;gap:10px;min-width:0;padding:9px 11px;background:var(--surface);border-radius:18px;border:1px solid color-mix(in srgb,var(--on-surface) 9%,transparent);cursor:pointer}
+.exp-collection:has(input:checked){border-color:color-mix(in srgb,var(--primary) 44%,transparent);background:color-mix(in srgb,var(--primary) 8%,var(--surface))}
+.exp-collection-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:13px;flex:none;color:var(--on-primary-container);background:var(--primary-container)}
+.exp-collection-icon .mi{width:19px;height:19px}.exp-collection-icon.is-likes{color:var(--primary);background:color-mix(in srgb,var(--primary) 15%,var(--surface))}
+.exp-collection-name{display:grid;min-width:0;flex:1;gap:3px}
+.exp-collection-name b,.exp-collection-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-collection-name b{font-size:14px;line-height:1.25}.exp-collection-name small{color:var(--on-surface-var);font-size:12px}
+.exp-collection input{width:21px;height:21px;accent-color:var(--primary);flex:none;cursor:pointer}
+.exp-formats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.exp-format{display:grid;justify-items:start;gap:4px;text-align:left;padding:10px 9px;border:1px solid color-mix(in srgb,var(--on-surface) 11%,transparent);border-radius:16px;background:var(--surface);color:var(--on-surface);min-height:62px;min-width:0}
+.exp-format.active{background:var(--primary-container);color:var(--on-primary-container);border-color:var(--primary)}
+.exp-format b{font-size:15px;font-weight:800}.exp-format small{font-size:10px;line-height:1.3;overflow-wrap:anywhere}
+.exp-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;font-variant-numeric:tabular-nums;padding:4px 2px;color:var(--on-surface-var);font-size:13px}
+.exp-summary b{color:var(--on-surface);font-weight:750}
+.exp-preview{display:grid;gap:5px;padding:9px 11px;border-radius:18px;background:var(--surface)}
+.exp-preview-line{display:flex;align-items:center;gap:9px;min-width:0}
+.exp-preview-note{display:grid;place-items:center;flex:none;color:var(--primary);width:24px;height:24px}.exp-preview-note .mi{width:17px;height:17px}
+.exp-preview-line>div{min-width:0;display:grid;gap:1px}
+.exp-preview-line b,.exp-preview-line small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-preview-line b{font-size:12px;line-height:1.2}.exp-preview-line small,.exp-preview-more{font-size:11px;color:var(--on-surface-var)}
+.exp-preview-more{padding-left:33px}
+.exp-description,.exp-status,.exp-sync,.exp-empty{font-size:12px;line-height:1.5;color:var(--on-surface-var);margin:0;overflow-wrap:anywhere}
+.exp-sync{padding:9px 11px;border-radius:12px;background:color-mix(in srgb,var(--primary) 9%,var(--surface));color:var(--on-surface)}
+.exp-status:empty{display:none}.exp-status:not(:empty){color:var(--on-surface);text-align:center}
+.exp-save,.exp-copy{width:100%;min-height:48px;justify-content:center;gap:8px}
+.exp-save .mi,.exp-copy .mi{width:19px;height:19px}
+.mkw-export [hidden]{display:none!important}
+.exp-manual{width:100%;resize:vertical;font-size:13px}
+@media(max-width:360px){.lib-transfer-card{padding:9px 8px;gap:7px;border-radius:19px}.lib-transfer-symbol{width:34px;height:34px;border-radius:12px}.lib-transfer-chevron{display:none}.lib-transfer-copy b{font-size:13px}.imp-arrival-art{width:76px}.exp-format{padding:9px 7px}.exp-format small{font-size:9.5px}}
+@media(prefers-reduced-motion:reduce){.imp-v2 .imp-service-arrival .imp-service *, .imp-arrival-art img,.imp-arrival-star{animation:none!important;transition:none!important;opacity:1!important;transform:none!important}}
+.lowpower .imp-v2 .imp-service-arrival .imp-service *, .lowpower .imp-arrival-art img,.lowpower .imp-arrival-star{animation:none!important;transition:none!important;opacity:1!important;transform:none!important}

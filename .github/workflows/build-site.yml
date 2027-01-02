@@ -10,6 +10,7 @@ on:
       - "scripts/browser-player.mjs"
       - "scripts/browser-profile.mjs"
       - "scripts/browser-recognition.mjs"
+      - "scripts/browser-transfer.mjs"
       - ".github/workflows/build-site.yml"
   workflow_dispatch:
 
@@ -65,6 +66,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-player.mjs
           NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-profile.mjs
           NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-recognition.mjs
+          NODE_PATH="$RUNNER_TEMP/player-test/node_modules" node scripts/browser-transfer.mjs
 
       - name: Commit generated website files
         if: github.ref == 'refs/heads/main'
@@ -78,4 +80,5 @@ jobs:
           fi
           git commit -m "Build MKW Music website ${{ steps.version.outputs.v }}"
           git push origin HEAD:main
+
 

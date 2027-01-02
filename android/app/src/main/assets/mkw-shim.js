@@ -138,6 +138,7 @@
     btPair: function (a) { send({ t: 'btpair', a: String(a || '') }); },
     outputSwitch: function () { send({ t: 'outswitch' }); },
     checkUpdate: function () { send({ t: 'checkupdate' }); },
+    saveLibraryExport: function (name, data, id) { B.postMessage(JSON.stringify({t:'savelibrary',name:String(name),data:String(data),id:String(id)})); },
     saveImage: function (d, n) { send({ t: 'saveimg', d: String(d || ''), n: String(n || 'MKW') }); },
     ready: function () { send({ t: 'ready' }); },
     /* частота экрана: true — самая плавная, false — спокойные 60 Гц (нагрев, энергосбережение) */

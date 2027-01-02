@@ -75,6 +75,8 @@ public class AppActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_PERM = 1002;
     private static final int REQ_NOTIF = 1003;
+    private static final int REQ_LIBRARY_EXPORT = 1004;
+    private static final int MAX_LIBRARY_EXPORT = 5 * 1024 * 1024;
     private static final long UPDATE_EVERY_MS = 15L * 60 * 1000; // раз в 15 минут: обязательное обновление доходит до всех быстро
     private static final Pattern LOCAL_IMG = Pattern.compile("/mkw-[a-z0-9-]+\\.webp");
 
@@ -106,6 +108,9 @@ public class AppActivity extends Activity {
     private boolean setupShowing;
 
     private ValueCallback<Uri[]> fileCallback;
+    private byte[] pendingLibraryExport;
+    private String pendingLibraryExportId;
+    private boolean libraryExportWriting;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private PermissionRequest pendingRequest;
@@ -342,6 +347,85 @@ public class AppActivity extends Activity {
             final boolean done = ok;
             runOnUiThread(() -> toastShort(done ? "Фото сохранено в галерею" : "Не получилось сохранить фото"));
         }).start();
+    }
+
+    /** Explicit, user-initiated library metadata export via Android's Storage Access Framework.
+     * No broad storage permission, no download of recordings, no automatic upload. */
+    private void libraryExportResult(String id, String status) {
+        if (id == null || id.isEmpty()) return;
+        runJs("window.dispatchEvent(new CustomEvent('mkw-library-export',{detail:{id:"
+                + JSONObject.quote(id) + ",status:" + JSONObject.quote(status) + "}}));");
+    }
+
+    private void saveLibraryExport(JSONObject request) {
+        final String id = request.optString("id", "");
+        final String name = request.optString("name", "");
+        final String text = request.optString("data", "");
+        if (!id.matches("exp-[0-9]{1,16}-[a-z0-9]{1,16}")) return;
+        if (pendingLibraryExport != null || libraryExportWriting) {
+            libraryExportResult(id, "error");
+            return;
+        }
+        if (!name.matches("MKW-(likes|playlists|library)-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.(csv|txt|json)")
+                || text.isEmpty() || text.length() > MAX_LIBRARY_EXPORT) {
+            libraryExportResult(id, "error");
+            return;
+        }
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_LIBRARY_EXPORT) {
+            libraryExportResult(id, "error");
+            return;
+        }
+        final String mime = name.endsWith(".csv") ? "text/csv" : name.endsWith(".json") ? "application/json" : "text/plain";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mime);
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        pendingLibraryExport = bytes;
+        pendingLibraryExportId = id;
+        try {
+            startActivityForResult(intent, REQ_LIBRARY_EXPORT);
+        } catch (Exception e) {
+            pendingLibraryExport = null;
+            pendingLibraryExportId = null;
+            libraryExportResult(id, "error");
+            toastShort("Не удалось открыть выбор папки");
+        }
+    }
+
+    private void finishLibraryExport(int resultCode, Intent data) {
+        final byte[] bytes = pendingLibraryExport;
+        final String id = pendingLibraryExportId;
+        pendingLibraryExport = null;
+        pendingLibraryExportId = null;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            libraryExportResult(id, "cancelled");
+            return;
+        }
+        if (bytes == null) {
+            toastShort("Повторите экспорт: приложение было перезапущено");
+            libraryExportResult(id, "error");
+            return;
+        }
+        final Uri uri = data.getData();
+        libraryExportWriting = true;
+        new Thread(() -> {
+            boolean saved = false;
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
+                if (out == null) throw new IOException("no output");
+                out.write(bytes);
+                out.flush();
+                saved = true;
+            } catch (Exception e) {
+                saved = false; // Do not log the library contents, path, or account data.
+            }
+            final boolean ok = saved;
+            runOnUiThread(() -> {
+                libraryExportWriting = false;
+                libraryExportResult(id, ok ? "ok" : "error");
+                toastShort(ok ? "Файл MKW сохранён" : "Не удалось сохранить файл MKW");
+            });
+        }, "MKW-library-export").start();
     }
 
     private void toastShort(String t) { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show(); }
@@ -926,6 +1010,9 @@ public class AppActivity extends Activity {
                 break;
             case "checkupdate":
                 checkUpdateNow();
+                break;
+            case "savelibrary":
+                saveLibraryExport(o);
                 break;
             case "saveimg":
                 saveImage(o.optString("d", ""), clip(o.optString("n", "MKW"), 60));
@@ -1515,6 +1602,7 @@ public class AppActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LIBRARY_EXPORT) { finishLibraryExport(resultCode, data); return; }
         if (requestCode != REQ_FILE || fileCallback == null) return;
         // выбор нескольких фото (Google Фото, «Готово») приходит списком ClipData — стандартный разбор его не видит
         Uri[] res = null;

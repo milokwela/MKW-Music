@@ -45,12 +45,12 @@ export function openImport() {
   const name=h('input',{type:'text',maxlength:'60',class:'sheet-input',placeholder:'Название нового плейлиста',value:'Импорт музыки','aria-label':'Название плейлиста'});
   const targetRow=h('div',{class:'imp-targets'});
   const step=h('div',{class:'imp-steps'});
-  const source=h('div',{class:'imp-services'});
+  const source=h('div',{class:'imp-services imp-service-arrival'});
   const go=btn('Найти треки',start,'btn block');
   const selectOrder=h('select',{class:'sheet-input','aria-label':'Порядок текста'},h('option',{value:'artist-first',text:'Исполнитель — Название'}),h('option',{value:'title-first',text:'Название — Исполнитель'}),h('option',{value:'title-lines',text:'Название и исполнитель на разных строках'}),h('option',{value:'artist-lines',text:'Исполнитель и название на разных строках'}));
   selectOrder.addEventListener('change',()=>{order=selectOrder.value;refresh();});
   function sourceButtons() {
-    source.replaceChildren(...SERVICES.map(s=>h('button',{class:'imp-service'+(s.id===service?.id?' active':''),type:'button','aria-pressed':String(s.id===service?.id),onclick:()=>{service=s;name.value='Импорт '+s.name;paintInput();}},logo(s),h('b',{text:s.name}))));
+    source.replaceChildren(...SERVICES.map((s,i)=>h('button',{class:'imp-service'+(s.id===service?.id?' active':''),type:'button',style:'--arrival:'+i+';--service:'+s.color,'aria-pressed':String(s.id===service?.id),onclick:()=>{service=s;name.value='Импорт '+s.name;paintInput();}},logo(s),h('b',{text:s.name}))));
   }
   function paintInput() {
     step.textContent='2 / 3 · Добавьте песни';
@@ -78,7 +78,10 @@ export function openImport() {
   file.addEventListener('change',async()=>{const f=file.files?.[0];if(!f)return;if(f.size>5*1024*1024){toast('Файл слишком большой — до 5 МБ');return;}try{let text=await f.text();if(text.includes('\uFFFD')){try{text=new TextDecoder('windows-1251').decode(await f.arrayBuffer());}catch{}}area.value=text;refresh();}catch{toast('Не удалось прочитать файл');}});
   function paintStart() {
     busy=false;sourceButtons();step.textContent='1 / 3 · Источник';
-    box.replaceChildren(step,h('h3',{text:'Откуда перенести музыку?'}),source);
+    box.replaceChildren(h('div',{class:'imp-arrival-hero'},
+      h('div',{class:'imp-arrival-art','aria-hidden':'true'},h('i',{class:'imp-arrival-orbit'}),h('i',{class:'imp-arrival-orbit second'}),h('img',{src:'assets/mkw-logo.png',width:58,height:58,alt:''}),h('span',{class:'imp-arrival-star first',text:'✦'}),h('span',{class:'imp-arrival-star last',text:'✧'})),
+      h('div',{},h('h3',{text:'Вся ваша музыка в MKW'}),h('p',{text:'Выберите сервис, затем перенесите список песен.'}))),
+      step,h('h3',{text:'Откуда перенести музыку?'}),source);
   }
   async function start() {
     if(busy)return;

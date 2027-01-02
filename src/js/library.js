@@ -1,7 +1,9 @@
-import {tr} from './i18n.js';
+import {tr,isEnglish} from './i18n.js';
+import {mi} from './icons2.js';
 import { deviceTracks } from './device-files.js';
 // Экран «Библиотека»: лайки, плейлисты, история.
 import { openImport } from './import.js';
+import { openExport } from './export.js';
 import { $, $$, h, icon, trackRow, emptyState, askText, toast, openSheet, closeSheet, sheetItem, animateIn, setKids } from './ui.js';
 import * as store from './store.js';
 import * as player from './player.js';
@@ -34,16 +36,24 @@ function rows(tracks, ctx = {}, subFn) {
   })));
 }
 
+function transferActions(scope) {
+  const t=(ru,en)=>isEnglish()?en:ru;
+  const card=(label,sub,kind,handler)=>h('button',{class:'lib-transfer-card '+kind,type:'button',onclick:handler},
+    h('span',{class:'lib-transfer-symbol'},mi('download')),h('span',{class:'lib-transfer-copy'},h('b',{text:label}),h('small',{text:sub})),h('span',{class:'lib-transfer-chevron','aria-hidden':'true',text:'›'}));
+  return h('div',{class:'lib-transfer'},
+    card(t('Импорт','Import'),t('В MKW','Into MKW'),'in',openImport),
+    card(t('Экспорт','Export'),t('Ваши списки','Your lists'),'out',()=>openExport(scope)));
+}
 function pendingLibrary(key){if(store.state.ready[key])return null;return h('div',{class:'lib-sync',role:'status'},store.state.errors[key]?'Не удалось обновить библиотеку. Проверьте соединение.':'Загружаем библиотеку…');}
 function renderLikes(box) {
   const list = store.state.likes;
   if (!list.length) {
     // без интернета лайки могут не загрузиться — тогда показываем скачанное
     const dl = offlineSupported() ? downloadedTracks() : [];
-    if (dl.length) { box.replaceChildren(...[offlineCard(), h('div', { class: 'section-title', text: `Скачано · ${tracksWord(dl.length)}` }), playButtons(dl), rows(dl)].filter(Boolean)); return; }
-    box.replaceChildren(...[offlineCard(), pendingLibrary('likes')||emptyState('heart', 'Пока нет лайков. Нажмите ⋮ у трека → «В лайки»')].filter(Boolean)); return;
+    if (dl.length) { box.replaceChildren(...[transferActions('likes'),offlineCard(), h('div', { class: 'section-title', text: `Скачано · ${tracksWord(dl.length)}` }), playButtons(dl), rows(dl)].filter(Boolean)); return; }
+    box.replaceChildren(...[transferActions('likes'),offlineCard(), pendingLibrary('likes')||emptyState('heart', 'Пока нет лайков. Нажмите ⋮ у трека → «В лайки»')].filter(Boolean)); return;
   }
-  box.replaceChildren(...[offlineCard(), h('div', { class: 'section-title', text: tracksWord(list.length) }), playButtons(list), rows(list)].filter(Boolean));
+  box.replaceChildren(...[transferActions('likes'),offlineCard(), h('div', { class: 'section-title', text: tracksWord(list.length) }), playButtons(list), rows(list)].filter(Boolean));
 }
 
 function renderHistory(box) {
@@ -79,16 +89,15 @@ function renderPlaylists(box) {
     if (!name) return;
     try { await store.createPlaylist(name); toast('Плейлист создан'); } catch (e) { console.error(e); toast('Не получилось создать'); }
   } }, icon('plus'), 'Новый плейлист');
-  const imp = h('button', { class: 'btn tonal', type: 'button', onclick: openImport }, icon('music'), 'Импорт');
   const files = globalThis.indexedDB ? [sheetItem('music','На устройстве',showDeviceTracks)] : [];
   watchShared();
   const sh = sharedList();
   const shared = sh.length ? [h('div', { class: 'section-title', text: 'Общие с друзьями' }), ...sh.map((pl) => h('button', { class: 'pl-card shared', type: 'button', onclick: () => openSharedSheet(pl.id) },
     cover({ tracks: pl.tracks || [] }),
     h('div', { class: 'track-info' }, h('div', { class: 'track-title', text: pl.name || 'Общий плейлист' }), h('div', { class: 'track-sub', text: `${tracksWord((pl.tracks || []).length)} · ${(pl.members || []).length} ${plural((pl.members || []).length, 'участник', 'участника', 'участников')}` }))))] : [];
-  if (!pls.length) { box.replaceChildren(h('div', { class: 'lib-actions' }, create, imp), ...files, pendingLibrary('playlists')||emptyState('library', 'Плейлистов нет'), ...shared); return; }
+  if (!pls.length) { box.replaceChildren(transferActions('playlists'), h('div', { class: 'lib-actions' }, create), ...files, pendingLibrary('playlists')||emptyState('library', 'Плейлистов нет'), ...shared); return; }
   box.replaceChildren(
-    h('div', { class: 'lib-actions' }, create, imp), ...files,
+    transferActions('playlists'), h('div', { class: 'lib-actions' }, create), ...files,
     ...pls.map((pl) => h('button', { class: 'pl-card', type: 'button', onclick: () => { openPid = pl.pid; render(); } },
       cover(pl),
       h('div', { class: 'track-info' }, h('div', { class: 'track-title', text: pl.name }), h('div', { class: 'track-sub', text: tracksWord(pl.tracks.length) })))),
@@ -99,6 +108,7 @@ function renderPlaylistPage(box) {
   const pl = store.getPlaylist(openPid);
   if (!pl) { openPid = null; render(); return; }
   const more = () => openSheet(pl.name, h('div',
+    sheetItem('share', isEnglish()?'Export playlist':'Экспорт плейлиста',()=>openExport('playlist',pl.pid)),
     sheetItem('edit', 'Переименовать', async () => {
       const name = await askText('Переименовать', 'Название', pl.name, 'Сохранить');
       if (name) store.renamePlaylist(pl.pid, name).catch(() => toast('Не получилось'));

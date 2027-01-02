@@ -13,7 +13,7 @@ import { readLibrarySnapshot,writeLibrarySnapshot,clearLibrarySnapshot } from '.
 const MAX_PLAYLIST = 300;
 const HISTORY_LIMIT = 50;
 
-export const state = { uid: null, likes: [], playlists: [], history: [], profile: {}, ready:{likes:false,playlists:false,history:false}, errors:{} };
+export const state = { uid: null, likes: [], playlists: [], history: [], profile: {}, ready:{likes:false,playlists:false,history:false}, fresh:{likes:false,playlists:false,history:false}, errors:{} };
 const listeners = new Set();
 let unsubs = [],snapshotTimer=0,pendingSnapshot={};
 function flushSnapshot(){
@@ -41,13 +41,15 @@ export function startStore(uid) {
   const watch = (q, key, map) => onSnapshot(
     q,{includeMetadataChanges:true},
     (snap) => { if(state.uid!==uid)return;const next=snap.docs.map(map);
+      const fresh=!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites;
+      const freshnessChanged=state.fresh[key]!==fresh;state.fresh[key]=fresh;
       // The first Firestore cache snapshot can be empty while the server is
       // still connecting. Never overwrite a known library with that placeholder.
       if(snap.metadata?.fromCache&&!next.length&&!state.ready[key])return;
-      if(state.ready[key]&&!state.errors[key]&&!snap.docChanges().length)return;
+      if(state.ready[key]&&!state.errors[key]&&!snap.docChanges().length){if(freshnessChanged)emit(key);return;}
       state[key]=next;state.ready[key]=true;delete state.errors[key];
       if(!snap.metadata?.fromCache||next.length)queueSnapshot(key,next);emit(key);},
-    (err) => {if(state.uid!==uid)return;state.errors[key]=true;emit(key);console.error('Firestore',key,err);} ,
+    (err) => {if(state.uid!==uid)return;state.errors[key]=true;state.fresh[key]=false;emit(key);console.error('Firestore',key,err);} ,
   );
   unsubs = [
     watch(query(base('likes'), orderBy('likedAt', 'desc')), 'likes', (d) => ({ ...d.data(), id: d.id })),
@@ -66,7 +68,7 @@ export function stopStore(clear=true) {
   state.likes = [];
   state.playlists = [];
   state.history = [];
-  state.profile = {};state.ready={likes:false,playlists:false,history:false};state.errors={};
+  state.profile = {};state.ready={likes:false,playlists:false,history:false};state.fresh={likes:false,playlists:false,history:false};state.errors={};
   pendingSec = 0;
 }
 
@@ -243,4 +245,5 @@ export async function devSetListened(sec) {
 }
 export function devOrigListened() { try { const v = localStorage.getItem('mkw.devsec.' + state.uid); return v == null ? null : Number(v); } catch { return null; } }
 export function devClearBackup() { try { localStorage.removeItem('mkw.devsec.' + state.uid); } catch { /* ignore */ } }
+
 
