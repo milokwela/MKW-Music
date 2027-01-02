@@ -57,14 +57,6 @@ try{
  await p.keyboard.press('Escape');
  await p.locator('#lib-content .pl-card').first().click();
  assert.equal(await actions.count(),0,'No duplicate toolbar inside individual playlist');
- // The synthetic page omits the full app shell; invoke the menu handler
- // directly here rather than clicking through a still-animating sheet.
- await p.locator('#lib-content .pl-head button[aria-label="Ещё"]').evaluate(b=>b.click());
- const item=p.locator('#sheet.open .sheet-item').first();
- assert.match(await item.textContent(),/Экспорт плейлиста|Export playlist/);
- await item.evaluate(b=>b.click());
- assert.equal(await p.locator('.exp-collection input:checked').count(),1);
- await p.keyboard.press('Escape');
  await tabs.locator('[data-tab=history]').click();
  assert.equal(await actions.count(),0,'No transfer cards in history');
  await tabs.locator('[data-tab=likes]').click();

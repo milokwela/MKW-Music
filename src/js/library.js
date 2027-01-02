@@ -108,7 +108,6 @@ function renderPlaylistPage(box) {
   const pl = store.getPlaylist(openPid);
   if (!pl) { openPid = null; render(); return; }
   const more = () => openSheet(pl.name, h('div',
-    sheetItem('share', isEnglish()?'Export playlist':'Экспорт плейлиста',()=>openExport('playlist',pl.pid)),
     sheetItem('edit', 'Переименовать', async () => {
       const name = await askText('Переименовать', 'Название', pl.name, 'Сохранить');
       if (name) store.renamePlaylist(pl.pid, name).catch(() => toast('Не получилось'));
