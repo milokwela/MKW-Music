@@ -18,7 +18,7 @@ const SERVICES = [
 ];
 const logo=s=>s.id==='other'?h('span',{class:'imp-service-mark',text:'♪',style:'--service:'+s.color}):h('img',{class:'imp-service-logo',src:'assets/import-'+s.id+'.webp',alt:'',width:42,height:42});
 function transfer(s,done=false){
-  return h('div',{class:'imp-transfer'+(done?' complete':''),'aria-hidden':'true'},logo(s),h('div',{class:'imp-transfer-path'},...Array.from({length:4},(_,i)=>h('i',{style:'--i:'+i}))),h('img',{class:'imp-service-logo mkw',src:'assets/mkw-logo.png',width:48,height:48,alt:''}));
+  return h('div',{class:'imp-transfer'+(done?' complete':''),'aria-hidden':'true'},logo(s),h('div',{class:'imp-transfer-path'},...Array.from({length:4},(_,i)=>h('i',{style:'--i:'+i}))),h('img',{class:'imp-service-logo mkw',src:'assets/appicon-launcher.webp',width:48,height:48,alt:''}));
 }
 const btn=(text,callback,cls='btn tonal')=>h('button',{class:cls,type:'button',text,onclick:callback});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -79,7 +79,7 @@ export function openImport() {
   function paintStart() {
     busy=false;sourceButtons();step.textContent='1 / 3 · Источник';
     box.replaceChildren(h('div',{class:'imp-arrival-hero'},
-      h('div',{class:'imp-arrival-art','aria-hidden':'true'},h('i',{class:'imp-arrival-orbit'}),h('i',{class:'imp-arrival-orbit second'}),h('img',{src:'assets/mkw-logo.png',width:58,height:58,alt:''}),h('span',{class:'imp-arrival-star first',text:'✦'}),h('span',{class:'imp-arrival-star last',text:'✧'})),
+      h('div',{class:'imp-arrival-art','aria-hidden':'true'},h('i',{class:'imp-arrival-orbit'}),h('i',{class:'imp-arrival-orbit second'}),h('img',{src:'assets/appicon-launcher.webp',width:58,height:58,alt:''}),h('span',{class:'imp-arrival-star first',text:'✦'}),h('span',{class:'imp-arrival-star last',text:'✧'})),
       h('div',{},h('h3',{text:'Вся ваша музыка в MKW'}),h('p',{text:'Выберите сервис, затем перенесите список песен.'}))),
       step,h('h3',{text:'Откуда перенести музыку?'}),source);
   }

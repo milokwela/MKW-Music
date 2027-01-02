@@ -125,7 +125,7 @@ export function openExport(initial='likes', pid=null) {
     status.textContent=t('Список выделен — нажмите «Копировать» в системном меню.','List selected — choose Copy in the system menu.');
   }
   box.append(
-    h('div',{class:'exp-hero'},h('div',{class:'exp-hero-logo'},h('img',{src:'assets/mkw-logo.png',alt:'',width:52,height:52})),h('div',{},h('h3',{text:t('Музыка остаётся с вами','Your music goes with you')}),h('p',{text:t('Заберите списки песен в другой сервис или сохраните их себе.','Take your song lists to another service or keep a local copy.')}))),
+    h('div',{class:'exp-hero'},h('div',{class:'exp-hero-logo'},h('img',{src:'assets/appicon-launcher.webp',alt:'',width:52,height:52})),h('div',{},h('h3',{text:t('Музыка остаётся с вами','Your music goes with you')}),h('p',{text:t('Заберите списки песен в другой сервис или сохраните их себе.','Take your song lists to another service or keep a local copy.')}))),
     sync,
     h('div',{class:'exp-heading'},h('h3',{text:t('Что экспортировать?','What to export?')}),all),
     chosen,

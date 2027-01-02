@@ -6,14 +6,16 @@ import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const css=await readFile(new URL('../app.css',import.meta.url),'utf8');
 const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:['--no-sandbox']}:{channel:'chrome'});
-const store=`export const state={uid:'fixture',likes:[{id:'one',title:'Song, One',artist:'Test Artist',album:'Test Album'}],playlists:[{pid:'a',name:'Night Mix',tracks:[{id:'two',title:'Another Song',artist:'Test Artist'}]},{pid:'b',name:'Empty List',tracks:[]}],ready:{likes:true,playlists:true},fresh:{likes:true,playlists:true},errors:{}};
+const store=`export const state={uid:'fixture',likes:[{id:'one',title:'Song, One',artist:'Test Artist',album:'Test Album'}],playlists:[{pid:'a',name:'Night Mix',tracks:[{id:'two',title:'Another Song',artist:'Test Artist'}]},{pid:'b',name:'Empty List',tracks:[]}],ready:{likes:true,playlists:true},fresh:{likes:true,playlists:true},errors:{},history:[]};
+export function getPlaylist(pid){return state.playlists.find(p=>p.pid===pid)};
 const callbacks=new Set();export function onStore(f){callbacks.add(f);return()=>callbacks.delete(f)};export function emit(k){for(const f of callbacks)f(k)}`;
-const fixture=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><button id="imp">Import</button><button id="exp">Export</button><div id="toast"></div><div id="sheet-overlay"></div><div id="sheet"></div><script type="module">
-import {openImport} from '/src/js/import.js';import {openExport} from '/src/js/export.js';import {state,emit} from '/src/js/store.js';
+const fixture=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><section id="view-library"><div id="lib-tabs"><button data-tab="likes">Лайки<span data-cnt="likes"></span></button><button data-tab="playlists">Плейлисты<span data-cnt="playlists"></span></button><button data-tab="history">История</button></div><div id="lib-content"></div></section><button id="imp">Import</button><button id="exp">Export</button><div id="toast"></div><div id="sheet-overlay"></div><div id="sheet"></div><script type="module">
+import {openImport} from '/src/js/import.js';import {openExport} from '/src/js/export.js';import {state,emit} from '/src/js/store.js';import {initLibrary,render} from '/src/js/library.js';
+initLibrary();render();
 document.querySelector('#imp').addEventListener('click',openImport);document.querySelector('#exp').addEventListener('click',()=>openExport());
 window.__transferFixture={state,emit}; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__copied=value;}}});
 </script>`;
-const modules=new Set(['import.js','import-format.js','export.js','library-export.js','icons2.js','ui.js','i18n.js']);
+const modules=new Set(['import.js','import-format.js','export.js','library-export.js','icons2.js','ui.js','i18n.js','library.js']);
 try{
  const context=await browser.newContext({acceptDownloads:true,serviceWorkers:'block',viewport:{width:412,height:800}});
  await context.route('**/*',async r=>{
@@ -22,7 +24,14 @@ try{
    if(path==='/transfer-test')return r.fulfill({contentType:'text/html',body:fixture});
    if(path==='/app.css')return r.fulfill({contentType:'text/css',body:css});
    if(path.startsWith('/src/js/')){
-     const stubs={'store.js':store,'utils.js':'export const artUrl=x=>x;','catalog.js':'export const searchTracks=async()=>[];','reco.js':'export const dz=async()=>({data:[]});'};
+     const stubs={'store.js':store,'utils.js':'export const artUrl=x=>x, plural=(n,a,b,c)=>c, tracksWord=n=>n+" треков", timeAgo=x=>"сейчас";',
+       'device-files.js':'export const deviceTracks=async()=>[];',
+       'player.js':'export const queue={}, playTracks=()=>{}, toggleShuffle=()=>{};',
+       'menu.js':'export const openTrackMenu=()=>{};',
+       'shared.js':'export const sharedList=()=>[], onShared=()=>{}, watchShared=()=>{};',
+       'sharedui.js':'export const openSharedSheet=()=>{};',
+       'offui.js':'export const offlineCard=()=>null;',
+       'offline.js':'export const offlineSupported=()=>false, downloadedTracks=()=>[];','catalog.js':'export const searchTracks=async()=>[];','reco.js':'export const dz=async()=>({data:[]});'};
      if(Object.hasOwn(stubs,file))return r.fulfill({contentType:'text/javascript',body:stubs[file]});
      if(modules.has(file))return r.fulfill({contentType:'text/javascript',body:await readFile(new URL('../src/js/'+file,import.meta.url),'utf8')});
    }
@@ -33,6 +42,33 @@ try{
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto('https://mkwmusic.ru/transfer-test');
  await p.waitForFunction(()=>!!window.__transferFixture);
+ const tabs=p.locator('#lib-tabs'), actions=p.locator('#lib-content .lib-transfer');
+ assert.equal(await actions.count(),0,'No transfer cards in likes');
+ await tabs.locator('[data-tab=playlists]').click();
+ assert.equal(await actions.count(),1);
+ assert.equal(await actions.locator('button').count(),2);
+ await actions.locator('button.in').click();
+ assert.equal(await p.locator('.imp-arrival-art img').getAttribute('src'),'assets/appicon-launcher.webp');
+ await p.keyboard.press('Escape');
+ await actions.locator('button.out').click();
+ assert.equal(await p.locator('.exp-hero-logo img').getAttribute('src'),'assets/appicon-launcher.webp');
+ assert.equal(await p.locator('.exp-collection').count(),3,'Likes still available from Playlists');
+ assert.equal(await p.locator('.exp-collection input:checked').count(),2);
+ await p.keyboard.press('Escape');
+ await p.locator('#lib-content .pl-card').first().click();
+ assert.equal(await actions.count(),0,'No duplicate toolbar inside individual playlist');
+ await p.locator('#lib-content .pl-head button').last().click();
+ await p.getByText('Экспорт плейлиста',{exact:true}).click();
+ assert.equal(await p.locator('.exp-collection input:checked').count(),1);
+ await p.keyboard.press('Escape');
+ await tabs.locator('[data-tab=history]').click();
+ assert.equal(await actions.count(),0,'No transfer cards in history');
+ await tabs.locator('[data-tab=likes]').click();
+ assert.equal(await actions.count(),0,'No transfer cards on returning to likes');
+ await p.evaluate(()=>{window.__transferFixture.state.likes=[];window.__transferFixture.emit('likes')});
+ assert.equal(await actions.count(),0,'No transfer cards in empty likes');
+ await p.evaluate(()=>{window.__transferFixture.state.likes=[{id:'one',title:'Song, One',artist:'Test Artist',album:'Test Album'}];window.__transferFixture.emit('likes')});
+
  for(const width of [320,412,1280]){
    await p.setViewportSize({width,height:800});
    await p.locator('#imp').click();
@@ -76,6 +112,6 @@ try{
  await p.getByRole('button',{name:'Сохранить файл'}).click();
  assert.equal(await p.evaluate(()=>window.__nativeFile.id),priorId);
  assert.deepEqual(errors,[]);
- console.log('MKW Transfer: 320/412/1280px, service arrival, reduced motion, CSV download, clipboard, Android bridge ✓');
+ console.log('MKW Transfer: playlist-only actions, current flower icon, 320/412/1280px, service arrival, reduced motion, CSV download, clipboard, Android bridge ✓');
  await context.close();
 }finally{await browser.close();}
